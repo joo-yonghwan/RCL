@@ -26,8 +26,22 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
     meaning: '선택한 시즌 동안 라이딩으로 올라간 오르막 고도의 총합입니다.',
     formula: 'Σ(activity.total_elevation_gain)',
     interpretation: [
-      '남산 1회 약 262m, 한라산 약 1,947m, 에베레스트 8,848m 기준 환산',
+      '남산 1회 약 262m, 삼막사 약 300m, 에베레스트 8,848m 기준 환산',
       '거리 대비 획득고도가 높을수록 업힐 특화 훈련 비중이 높음',
+    ],
+  },
+  movingTime: {
+    id: 'movingTime',
+    name: '총 이동시간 (안장위 앉은시간)',
+    shortLabel: '총 이동시간',
+    category: 'basic',
+    categoryLabel: '기본 지표',
+    unit: '시간',
+    meaning: '신호 대기·카페 보급 등 정차 시간을 제외하고 실제로 페달을 밟아 움직인 순수 주행 시간(moving_time)의 합계입니다.',
+    formula: 'Σ(activity.moving_time ÷ 3600)',
+    interpretation: [
+      '전체 경과시간(elapsed_time)에서 정차·휴식 시간을 뺀 순수 안장 시간',
+      '크루 합산 시간과 함께 내 이동시간 및 크루 내 비중(%)을 오버뷰에서 확인',
     ],
   },
   climbingIndex: {
@@ -76,7 +90,7 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
   coffeeRatio: {
     id: 'coffeeRatio',
     name: '커피라이딩 (휴식) 비율',
-    shortLabel: '커피비율',
+    shortLabel: '커피 비율',
     category: 'style',
     categoryLabel: '라이딩 스타일',
     unit: '%',
@@ -104,16 +118,17 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
   },
   riderClass: {
     id: 'riderClass',
-    name: '라이더 클래스 6축 (역량 · 성향)',
-    shortLabel: '클래스 역량·성향',
+    name: '라이더 클래스 6축 (성향 · 역량)',
+    shortLabel: '클래스 성향·역량',
     category: 'style',
     categoryLabel: '라이딩 스타일',
     unit: '점 / 100',
-    meaning: '6개 사이클링 클래스(클라이머·펀쳐·올라운더·타임트라이얼·로드스프린터·트랙스프린터)별로 크루 대비 절대 기량(역량)과 내 안의 상대적 특화 성향(성향)을 분석합니다.',
-    formula: '업힐밀도·보정거리·평속·최장거리·휴식비율 + 파워/심박(W/kg·VI·펀치력·한계심박) 조합 산출',
+    meaning: '6개 사이클링 클래스(클라이머·펀처·올라운더·타임트라이얼·로드스프린터·트랙스프린터)별로 내 안의 상대적 특화 성향(성향)과 크루 대비 절대 기량(역량)을 분석합니다.',
+    formula: '업힐 밀도·업힐 보정 거리·평속·최장거리·커피 비율 + 파워/심박(W/kg·VI·펀치력·한계심박) 조합 산출',
     interpretation: [
-      '역량 모드: 크루 내 다른 라이더들과 비교한 각 클래스별 절대 실력 수준(0~100)',
+      '동시 보기(나 단독 선택 전용): 굵은 실선(성향)과 얇은 보색 실선(역량)을 한 그래프에서 동시에 비교',
       '성향 모드: 내 6개 축 중 어떤 클래스가 상대적으로 가장 도드라지는지 특화 성향 확인',
+      '역량 모드: 크루 내 다른 라이더들과 비교한 각 클래스별 절대 실력 수준(0~100)',
     ],
   },
   eddington: {

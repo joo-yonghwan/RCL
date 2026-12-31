@@ -389,33 +389,94 @@ export function CompareRhythmTab({
     });
   }, [CLASS_META, activeRiders, selectedRiders]);
 
+  const isSoloCompare = selectedRiders.length <= 1;
+
+  useEffect(() => {
+    if (!isSoloCompare && classRadarMode === 'both') {
+      setClassRadarMode('tendency');
+    }
+  }, [classRadarMode, isSoloCompare]);
+
+  const effectiveClassRadarMode =
+    !isSoloCompare && classRadarMode === 'both' ? 'tendency' : classRadarMode;
+
+  const getComplementaryHex = (hex: string): string => {
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return '#0EA5E9';
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    let h = 0;
+    let s = 0;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      switch (max) {
+        case r:
+          h = (g - b) / d + (g < b ? 6 : 0);
+          break;
+        case g:
+          h = (b - r) / d + 2;
+          break;
+        default:
+          h = (r - g) / d + 4;
+      }
+      h /= 6;
+    }
+    const compH = (h + 0.5) % 1;
+    const compS = Math.max(0.65, s);
+    const compL = Math.min(0.56, Math.max(0.42, l));
+    const hue2rgb = (p: number, q: number, t: number) => {
+      let tt = t;
+      if (tt < 0) tt += 1;
+      if (tt > 1) tt -= 1;
+      if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+      if (tt < 1 / 2) return q;
+      if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+      return p;
+    };
+    const q = compL < 0.5 ? compL * (1 + compS) : compL + compS - compL * compS;
+    const p = 2 * compL - q;
+    const toHex = (x: number) =>
+      Math.round(x * 255)
+        .toString(16)
+        .padStart(2, '0');
+    return `#${toHex(hue2rgb(p, q, compH + 1 / 3))}${toHex(hue2rgb(p, q, compH))}${toHex(hue2rgb(p, q, compH - 1 / 3))}`;
+  };
+
   const classRadarOption = useMemo<echarts.EChartsOption>(() => {
     const ct = getChartTheme(theme);
     const seriesData =
-      classRadarMode === 'both'
-        ? riderClassProfiles.flatMap((p) => [
-            {
-              name: `${p.rider.name} (성향)`,
-              value: p.tendency,
-              lineStyle: { color: p.rider.color, width: 2.2, type: 'solid' as const },
-              itemStyle: { color: p.rider.color },
-              areaStyle: { color: p.rider.color, opacity: 0.16 },
-            },
-            {
-              name: `${p.rider.name} (역량)`,
-              value: p.ability,
-              lineStyle: { color: p.rider.color, width: 1.8, type: 'dashed' as const },
-              itemStyle: { color: p.rider.color },
-              areaStyle: { color: p.rider.color, opacity: 0.05 },
-            },
-          ])
+      effectiveClassRadarMode === 'both'
+        ? riderClassProfiles.flatMap((p) => {
+            const compColor = getComplementaryHex(p.rider.color);
+            return [
+              {
+                name: `${p.rider.name} (성향)`,
+                value: p.tendency,
+                lineStyle: { color: p.rider.color, width: 2.6, type: 'solid' as const },
+                itemStyle: { color: p.rider.color },
+                areaStyle: { color: p.rider.color, opacity: 0.16 },
+              },
+              {
+                name: `${p.rider.name} (역량)`,
+                value: p.ability,
+                lineStyle: { color: compColor, width: 1.4, type: 'solid' as const },
+                itemStyle: { color: compColor },
+                areaStyle: { color: compColor, opacity: 0.1 },
+              },
+            ];
+          })
         : riderClassProfiles.map((p) => ({
             name: p.rider.name,
-            value: classRadarMode === 'ability' ? p.ability : p.tendency,
+            value: effectiveClassRadarMode === 'ability' ? p.ability : p.tendency,
             lineStyle: {
               color: p.rider.color,
               width: 2,
-              type: classRadarMode === 'ability' ? ('dashed' as const) : ('solid' as const),
+              type: 'solid' as const,
             },
             itemStyle: { color: p.rider.color },
             areaStyle: { color: p.rider.color, opacity: 0.16 },
@@ -444,7 +505,7 @@ export function CompareRhythmTab({
         },
       ],
     };
-  }, [CLASS_META, classRadarMode, riderClassProfiles, theme]);
+  }, [CLASS_META, effectiveClassRadarMode, riderClassProfiles, theme]);
 
   // Chart 8: 2027 Season Calendar Heatmap (Crew Meetup / Individual)
   const calendarOption = useMemo<echarts.EChartsOption>(() => {
@@ -849,9 +910,9 @@ export function CompareRhythmTab({
                 <div className="flex items-center gap-1.5">
                   <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
                     라이더 클래스 6축 레이더 (
-                    {classRadarMode === 'both'
+                    {effectiveClassRadarMode === 'both'
                       ? '성향 + 역량'
-                      : classRadarMode === 'tendency'
+                      : effectiveClassRadarMode === 'tendency'
                         ? '성향'
                         : '역량'}
                     )
@@ -859,11 +920,11 @@ export function CompareRhythmTab({
                   <MetricInfoButton metricId="riderClass" onSelect={onSelectMetricInfo} />
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {classRadarMode === 'both'
-                    ? '실선=성향(상대적 특화) · 점선=역량(절대 기량)을 한 그래프에서 동시에 비교합니다.'
-                    : classRadarMode === 'tendency'
-                      ? '성향 모드: 내 6개 클래스 중 어떤 스타일이 상대적으로 가장 강한지 특화 프로필을 보여줍니다.'
-                      : '역량 모드: 6개 클래스(클라이머·펀쳐·올라운더·TT·로드/트랙스프린터)별 절대 기량 점수를 비교합니다.'}
+                  {effectiveClassRadarMode === 'both'
+                    ? '굵은 선=성향(상대적 특화) · 얇은 보색 선=역량(절대 기량)을 한 그래프에서 동시에 비교합니다. (나 단독 보기 전용)'
+                    : effectiveClassRadarMode === 'tendency'
+                      ? '성향 모드: 6개 클래스 중 어떤 스타일이 상대적으로 가장 강한지 특화 프로필을 보여줍니다.'
+                      : '역량 모드: 6개 클래스(클라이머·펀처·올라운더·TT·로드/트랙스프린터)별 절대 기량 점수를 비교합니다.'}
                 </p>
               </div>
               <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)] self-start">
@@ -873,20 +934,34 @@ export function CompareRhythmTab({
                     { id: 'tendency', label: '성향' },
                     { id: 'ability', label: '역량' },
                   ] as const
-                ).map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => setClassRadarMode(mode.id)}
-                    className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
-                      classRadarMode === mode.id
-                        ? 'bg-[var(--brand)] text-white'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
+                ).map((mode) => {
+                  const isDisabled = mode.id === 'both' && !isSoloCompare;
+                  const isActive = effectiveClassRadarMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      disabled={isDisabled}
+                      title={
+                        isDisabled
+                          ? '동시 보기는 나만 단독 선택했을 때 사용할 수 있습니다'
+                          : undefined
+                      }
+                      onClick={() => {
+                        if (!isDisabled) setClassRadarMode(mode.id);
+                      }}
+                      className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                        isDisabled
+                          ? 'opacity-35 cursor-not-allowed text-[var(--text-muted)]'
+                          : isActive
+                            ? 'bg-[var(--brand)] text-white cursor-pointer'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -918,7 +993,7 @@ export function CompareRhythmTab({
             const styleCards = [
               {
                 key: 'climbingIndex',
-                title: '업힐밀도',
+                title: '업힐 밀도',
                 metricId: 'climbingIndex',
                 items: [...activeRiders]
                   .sort((a, b) => b.totals.climbingIndexMPerKm - a.totals.climbingIndexMPerKm)
@@ -966,7 +1041,7 @@ export function CompareRhythmTab({
               },
               {
                 key: 'coffeeRatio',
-                title: '커피비율 (휴식 비중)',
+                title: '커피 비율 (휴식 비중)',
                 metricId: 'coffeeRatio',
                 items: [...activeRiders]
                   .sort((a, b) => b.totals.coffeeRatioPct - a.totals.coffeeRatioPct)
@@ -978,7 +1053,7 @@ export function CompareRhythmTab({
               },
               {
                 key: 'gradeAdjustedSpeed',
-                title: '고도보정 평속',
+                title: '고도 보정 평속',
                 metricId: 'gradeAdjustedSpeed',
                 items: [...activeRiders]
                   .sort((a, b) => b.totals.gradeAdjustedSpeedKmh - a.totals.gradeAdjustedSpeedKmh)
@@ -1405,17 +1480,18 @@ export function CompareRhythmTab({
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
                     전체 {activeRiders.length}명 누적 거리{' '}
-                    <strong className="num text-[var(--text-primary)]">{Math.round(crewTotalKm).toLocaleString()} km</strong> · 누적 고도{' '}
+                    <strong className="num text-[var(--text-primary)]">{Math.round(crewTotalKm).toLocaleString()} km</strong> · 획득고도{' '}
                     <strong className="num text-[var(--text-primary)]">{Math.round(crewTotalElevM).toLocaleString()} m</strong>
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 {[
                   { emoji: '🚄', title: '서울 ↔ 부산 (400km)', val: `${(crewTotalKm / 400).toFixed(1)}회`, sub: '편도 기준' },
                   { emoji: '🗺️', title: '국토종주 (633km)', val: `${(crewTotalKm / 633).toFixed(1)}회`, sub: '인천~부산' },
                   { emoji: '🗼', title: '남산 업힐 (262m)', val: `${Math.round(crewTotalElevM / 262).toLocaleString()}회`, sub: '고도 환산' },
+                  { emoji: '⛰️', title: '삼막사 업힐 (300m)', val: `${Math.round(crewTotalElevM / 300).toLocaleString()}회`, sub: '고도 환산' },
                   { emoji: '🏔️', title: '에베레스트 (8,848m)', val: `${(crewTotalElevM / 8848).toFixed(1)}회`, sub: '에베레스팅' },
                 ].map((m) => (
                   <div
@@ -1440,7 +1516,7 @@ export function CompareRhythmTab({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                    {seasonYear} 목표 달성률 & 연말 완주 페이스
+                    {seasonYear} 목표 달성률 {seasonYear >= 2027 ? '& 연말 완주 페이스' : '(시즌 결산)'}
                   </h3>
                   <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
                 </div>
@@ -1451,8 +1527,9 @@ export function CompareRhythmTab({
                   const elevGoal = Math.max(1, r.goals2027.elevationM || 70000);
                   const distPct = Math.round((r.totals.distanceKm / distGoal) * 100);
                   const elevPct = Math.round((r.totals.elevationM / elevGoal) * 100);
+                  const isPastSeason = seasonYear < 2027;
                   const projKm = Math.round(r.totals.projectedYearEndKm || 0);
-                  const onTrack = projKm >= distGoal;
+                  const onTrack = isPastSeason ? r.totals.distanceKm >= distGoal : projKm >= distGoal;
                   return (
                     <div
                       key={r.uid}
@@ -1471,7 +1548,9 @@ export function CompareRhythmTab({
                               : 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
                           }`}
                         >
-                          연말 예상 {projKm.toLocaleString()} km
+                          {isPastSeason
+                            ? `시즌 최종 ${Math.round(r.totals.distanceKm).toLocaleString()} km`
+                            : `연말 예상 ${projKm.toLocaleString()} km`}
                         </span>
                       </div>
 

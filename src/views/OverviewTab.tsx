@@ -62,8 +62,9 @@ export function OverviewTab({
 
   const featuredDDay = featuredEvent ? daysBetween(todayIso, featuredEvent.eventDate) : 0;
   const featuredMyRsvp = featuredEvent?.rsvps.find((r) => r.uid === currentUser.uid);
+  const riderIdSet = useMemo(() => new Set(riders.map((r) => r.uid)), [riders]);
   const featuredAttendees = featuredEvent
-    ? featuredEvent.rsvps.filter((r) => r.attending)
+    ? featuredEvent.rsvps.filter((r) => r.attending && riderIdSet.has(r.uid))
     : [];
 
   // Team aggregate KPIs
@@ -453,7 +454,7 @@ export function OverviewTab({
                 <Clock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span>총 이동시간(안장위 앉은시간)</span>
               </span>
-              <MetricInfoButton metricId="coffeeRatio" onSelect={onSelectMetricInfo} />
+              <MetricInfoButton metricId="movingTime" onSelect={onSelectMetricInfo} />
             </div>
             <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] mt-1.5">
               {teamTotals.hours.toLocaleString()}{' '}

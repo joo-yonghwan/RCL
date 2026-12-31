@@ -160,8 +160,8 @@ export function Shell({
             <button
               type="button"
               onClick={() => onChangeTab('myride')}
-              aria-label="설정 및 내 기록"
-              title="설정 · 내 기록"
+              aria-label="설정"
+              title="설정"
               className={`inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'myride'
                   ? 'border-[#FC4C02] bg-[#FC4C02] text-white'

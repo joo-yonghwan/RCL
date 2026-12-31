@@ -881,35 +881,17 @@ export function MyRideTab({
             {APP_VERSION}
           </span>
         </div>
-        {(() => {
-          const devProfile = crewMembers.find((m) => m.role === 'admin') ?? currentUser;
-          return (
-            <div className="flex items-center gap-1.5">
-              {devProfile.stravaAvatarUrl ? (
-                <img
-                  src={devProfile.stravaAvatarUrl}
-                  alt={APP_DEVELOPER}
-                  className="w-5 h-5 rounded-full object-cover border border-[var(--border-color)] shrink-0"
-                />
-              ) : (
-                <span
-                  className="w-5 h-5 rounded-full text-[9px] font-extrabold text-white inline-flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: devProfile.color }}
-                >
-                  {devProfile.initials}
-                </span>
-              )}
-              <a
-                href={APP_DEVELOPER_INSTAGRAM_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center px-2 py-0.5 rounded bg-[#FC4C02] hover:bg-[#e54400] text-white font-black text-[11px] tracking-wide transition-colors"
-              >
-                {APP_DEVELOPER}
-              </a>
-            </div>
-          );
-        })()}
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-medium text-[var(--text-muted)]">Made by</span>
+          <a
+            href={APP_DEVELOPER_INSTAGRAM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] hover:border-[#FC4C02] hover:text-[#FC4C02] text-[11px] font-bold text-[var(--text-primary)] transition-colors"
+          >
+            {APP_DEVELOPER}
+          </a>
+        </div>
       </footer>
     </div>
   );

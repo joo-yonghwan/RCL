@@ -114,7 +114,10 @@ export function GranFondoTab({
   const [newFeatured, setNewFeatured] = useState(false);
 
   const myRsvp = event?.rsvps.find((r) => r.uid === currentUser.uid);
-  const attendingRsvps = event ? event.rsvps.filter((r) => r.attending) : [];
+  const riderIdSet = useMemo(() => new Set(riders.map((r) => r.uid)), [riders]);
+  const attendingRsvps = event
+    ? event.rsvps.filter((r) => r.attending && riderIdSet.has(r.uid))
+    : [];
 
   // Compute readiness for each attending rider
   const readinessRows = useMemo(() => {
@@ -522,7 +525,10 @@ export function GranFondoTab({
             {seasonYear}년 그란폰도 없음
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
-            {seasonYear}년에 등록된 그란폰도 대회가 없습니다. 상단 연도 뱃지를 2027로 전환하거나 새 대회를 추가해 보세요.
+            {seasonYear}년에 등록된 그란폰도 대회가 없습니다.{' '}
+            {seasonYear === 2026
+              ? '상단 연도 뱃지를 2027로 전환하거나 새 대회를 추가해 보세요.'
+              : '우측 상단 버튼으로 새 대회를 추가하거나 등록 요청해 보세요.'}
           </p>
         </section>
       ) : (

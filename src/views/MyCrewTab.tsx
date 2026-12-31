@@ -280,9 +280,9 @@ export function MyCrewTab({
               </div>
             </div>
             <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
-              <div className="text-[10px] text-[var(--text-muted)]">라이딩 / 팩</div>
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 총 라이딩</div>
               <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
-                {currentUser.totals.rides}회 · {computePackRideCount(currentUser)}팩
+                {currentUser.totals.rides.toLocaleString()}회
               </div>
             </div>
           </div>
@@ -297,7 +297,7 @@ export function MyCrewTab({
             </p>
           </section>
         ) : (
-          peers.map(({ peer, coRides, packRides }) => {
+          peers.map(({ peer, coRides }) => {
             const isSelected = selectedSet.has(peer.uid);
             return (
               <div
@@ -391,9 +391,9 @@ export function MyCrewTab({
                     </div>
                   </div>
                   <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
-                    <div className="text-[10px] text-[var(--text-muted)]">합동 / 팩</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 총 라이딩</div>
                     <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
-                      {coRides}회 · {packRides}팩
+                      {peer.totals.rides.toLocaleString()}회
                     </div>
                   </div>
                 </div>
