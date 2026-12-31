@@ -491,6 +491,34 @@ app.get('/api/invites', requireAuth, requireCrew, requireAdmin, async (_req, res
   }
 });
 
+// ---------- Admin Crew Member Removal ----------
+app.delete('/api/admin/users/:uid', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const targetUid = String(req.params.uid || '').trim();
+    if (!targetUid) return res.status(400).json({ error: '대상 사용자가 올바르지 않습니다.' });
+    if (targetUid === req.authUser.uid) {
+      return res.status(400).json({ error: '본인 계정은 삭제할 수 없습니다.' });
+    }
+    await purgeUserStravaData(targetUid).catch(() => {});
+    await Promise.all([
+      db.collection('seasonSummaries').doc(`2026_${targetUid}`).delete().catch(() => {}),
+      db.collection('seasonSummaries').doc(`2027_${targetUid}`).delete().catch(() => {}),
+      db.collection('userPrivateSettings').doc(targetUid).delete().catch(() => {}),
+      db.collection('users').doc(targetUid).delete(),
+    ]);
+    const rsvpSnap = await db.collection('granFondoRsvps').where('ownerId', '==', targetUid).get();
+    if (!rsvpSnap.empty) {
+      const batch = db.batch();
+      rsvpSnap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    return res.json({ ok: true, removedUid: targetUid });
+  } catch (err) {
+    console.error('remove crew member error:', err);
+    return res.status(500).json({ error: '크루원 삭제 중 오류가 발생했습니다.' });
+  }
+});
+
 app.post('/api/invites', requireAuth, requireCrew, requireAdmin, async (req, res) => {
   try {
     const email = String(req.body?.email || '').trim().toLowerCase();

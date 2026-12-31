@@ -106,4 +106,9 @@ export const api = {
 
   disconnectStrava: () =>
     apiRequest<{ ok: boolean }>('/api/strava/disconnect', { method: 'POST' }),
+
+  removeCrewMember: (uid: string) =>
+    apiRequest<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+    }),
 };

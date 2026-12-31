@@ -861,6 +861,12 @@ export function App() {
               onDisconnectStrava={handleDisconnectStrava}
               invites={effectiveInvites}
               onCreateInvite={handleCreateInvite}
+              crewMembers={effectiveRiders}
+              onRemoveCrewMember={async (uid) => {
+                if (!(await ensureSignedInForWrite())) return;
+                await api.removeCrewMember(uid);
+                setAuthBanner({ message: '선택한 크루원이 목록에서 삭제되었습니다.' });
+              }}
               onOpenOnboardingPreview={() => setOnboardingOpen(true)}
               feedbackItems={effectiveFeedback}
               onCreateFeedback={handleCreateFeedback}

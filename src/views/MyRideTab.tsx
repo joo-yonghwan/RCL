@@ -50,6 +50,8 @@ interface MyRideTabProps {
   onDisconnectStrava: () => Promise<void> | void;
   invites: CrewInvite[];
   onCreateInvite: (email: string) => Promise<InviteCreateResult | null>;
+  crewMembers: RiderProfile[];
+  onRemoveCrewMember: (uid: string) => Promise<void> | void;
   onOpenOnboardingPreview: () => void;
   feedbackItems: FeedbackItem[];
   onCreateFeedback: (payload: {
@@ -80,6 +82,8 @@ export function MyRideTab({
   onDisconnectStrava,
   invites,
   onCreateInvite,
+  crewMembers,
+  onRemoveCrewMember,
   onOpenOnboardingPreview,
   feedbackItems,
   onCreateFeedback,
@@ -677,6 +681,69 @@ export function MyRideTab({
                 </div>
               ))
             )}
+          </div>
+
+          {/* Registered Crew Members Management */}
+          <div className="pt-3 border-t border-[var(--border-color)] space-y-2">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-[var(--text-primary)]">
+                등록된 크루원 관리 ({crewMembers.length}명)
+              </h4>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                중복·미사용 계정을 즉시 제거할 수 있습니다
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {crewMembers.map((m) => {
+                const isSelf = m.uid === currentUser.uid;
+                return (
+                  <div
+                    key={m.uid}
+                    className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: m.color }}
+                      />
+                      <span className="font-bold text-[var(--text-primary)] truncate">
+                        {m.name}
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] shrink-0">
+                        {m.role === 'admin' ? '크루장' : '크루원'}
+                      </span>
+                      {isSelf && (
+                        <span className="text-[10px] font-bold text-[var(--brand)] shrink-0">
+                          (나)
+                        </span>
+                      )}
+                    </div>
+                    {!isSelf && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `'${m.name}' 계정을 크루에서 삭제할까요? (관련 기록이 함께 삭제됩니다)`
+                            )
+                          ) {
+                            Promise.resolve(onRemoveCrewMember(m.uid)).catch((err) => {
+                              setErrorNotice(
+                                err instanceof Error ? err.message : '크루원 삭제 실패'
+                              );
+                            });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-semibold text-[11px] shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        삭제
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <p className="text-[11px] text-[var(--text-muted)]">
