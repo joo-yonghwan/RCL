@@ -5,8 +5,6 @@ import {
   Info,
   MapPin,
   Save,
-  UserCheck,
-  UserPlus,
   Users,
 } from 'lucide-react';
 import type { RiderProfile, SeasonYear } from '../types';
@@ -14,8 +12,7 @@ import type { RiderProfile, SeasonYear } from '../types';
 export const MAX_CREW_SELECTION = 5;
 
 /**
- * Computes how many days `selfRider` and `peer` rode on the same date,
- * plus an estimated pack-ride score as a tiebreaker.
+ * Computes how many days `selfRider` and `peer` rode on the same date.
  */
 export function computeCoRideCount(selfRider: RiderProfile | undefined, peer: RiderProfile): number {
   if (!selfRider) return 0;
@@ -41,43 +38,33 @@ export function computePackRideCount(rider: RiderProfile): number {
 
 /**
  * Computes the default Top 5 crew selection when the user has not saved a custom selection yet:
- * Prioritizes Strava friends sorted by pack/co-riding frequency, then fills remaining slots
- * from other RCL members by pack/co-riding frequency.
+ * Sorted by same-day co-riding count with me, then pack ride count, then season distance.
  */
 export function computeDefaultTop5Crew(
   allRiders: RiderProfile[],
-  currentUserUid: string,
-  stravaFriendUids: string[]
+  currentUserUid: string
 ): { selectedUids: string[]; reasonText: string } {
   const selfRider = allRiders.find((r) => r.uid === currentUserUid);
-  const friendSet = new Set(stravaFriendUids);
   const peers = allRiders.filter((r) => r.shareInCrew && r.uid !== currentUserUid);
 
   const scored = peers.map((peer) => {
     const coRides = computeCoRideCount(selfRider, peer);
     const packRides = computePackRideCount(peer);
-    const isFriend = friendSet.has(peer.uid);
-    return { peer, coRides, packRides, isFriend };
+    return { peer, coRides, packRides };
   });
 
   scored.sort((a, b) => {
-    if (a.isFriend !== b.isFriend) return a.isFriend ? -1 : 1;
     if (b.coRides !== a.coRides) return b.coRides - a.coRides;
     if (b.packRides !== a.packRides) return b.packRides - a.packRides;
     return (b.peer.totals.distanceKm || 0) - (a.peer.totals.distanceKm || 0);
   });
 
   const top5 = scored.slice(0, MAX_CREW_SELECTION).map((s) => s.peer.uid);
-  const friendCountInTop = scored.slice(0, MAX_CREW_SELECTION).filter((s) => s.isFriend).length;
 
-  let reasonText = '';
-  if (peers.length === 0) {
-    reasonText = '아직 다른 크루원이 없습니다. 크루원이 합류하면 여기에서 최대 5명을 선택할 수 있습니다.';
-  } else if (friendCountInTop > 0) {
-    reasonText = `초기 기본 선택 근거: 스트라바 친구 중 팩(합동) 라이딩 횟수가 가장 많은 순서로 TOP ${top5.length}명이 자동 선택되었습니다. 원하는 크루원(최대 5명)으로 변경 후 저장하세요.`;
-  } else {
-    reasonText = `초기 기본 선택 근거: 아직 지정된 스트라바 친구가 없어, 전체 크루원 중 팩(합동) 라이딩 횟수가 가장 많은 순서로 TOP ${top5.length}명이 자동 선택되었습니다. 친구 뱃지를 설정하거나 원하는 크루원(최대 5명)을 선택해 저장하세요.`;
-  }
+  const reasonText =
+    peers.length === 0
+      ? '아직 다른 크루원이 없습니다. 크루원이 합류하면 여기에서 최대 5명을 선택할 수 있습니다.'
+      : `초기 기본 선택 근거: 나와 함께 달린 합동·팩 라이딩 횟수가 가장 많은 순서로 TOP ${top5.length}명이 자동 선택되었습니다. 원하는 크루원(최대 5명)을 선택 후 저장하세요.`;
 
   return { selectedUids: top5, reasonText };
 }
@@ -88,8 +75,7 @@ interface MyCrewTabProps {
   seasonYear: SeasonYear;
   savedSelectedUids: string[];
   hasSavedSelection: boolean;
-  stravaFriendUids: string[];
-  onSaveCrewSelection: (selectedUids: string[], friendUids: string[]) => Promise<void> | void;
+  onSaveCrewSelection: (selectedUids: string[]) => Promise<void> | void;
 }
 
 export function MyCrewTab({
@@ -98,12 +84,11 @@ export function MyCrewTab({
   seasonYear,
   savedSelectedUids,
   hasSavedSelection,
-  stravaFriendUids,
   onSaveCrewSelection,
 }: MyCrewTabProps) {
   const defaultTop5 = useMemo(
-    () => computeDefaultTop5Crew(allRiders, currentUser.uid, stravaFriendUids),
-    [allRiders, currentUser.uid, stravaFriendUids]
+    () => computeDefaultTop5Crew(allRiders, currentUser.uid),
+    [allRiders, currentUser.uid]
   );
 
   const effectiveInitialSelection = useMemo(
@@ -112,7 +97,6 @@ export function MyCrewTab({
   );
 
   const [draftSelected, setDraftSelected] = useState<string[]>(effectiveInitialSelection);
-  const [draftFriends, setDraftFriends] = useState<string[]>(stravaFriendUids);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -120,37 +104,28 @@ export function MyCrewTab({
     setDraftSelected(effectiveInitialSelection);
   }, [effectiveInitialSelection]);
 
-  useEffect(() => {
-    setDraftFriends(stravaFriendUids);
-  }, [stravaFriendUids]);
-
-  const friendSet = useMemo(() => new Set(draftFriends), [draftFriends]);
   const selectedSet = useMemo(() => new Set(draftSelected), [draftSelected]);
 
   const peers = useMemo(() => {
     const others = allRiders.filter((r) => r.shareInCrew && r.uid !== currentUser.uid);
     return others
       .map((peer) => {
-        const isFriend = friendSet.has(peer.uid);
         const coRides = computeCoRideCount(currentUser, peer);
         const packRides = computePackRideCount(peer);
-        return { peer, isFriend, coRides, packRides };
+        return { peer, coRides, packRides };
       })
       .sort((a, b) => {
-        if (a.isFriend !== b.isFriend) return a.isFriend ? -1 : 1;
         if (b.coRides !== a.coRides) return b.coRides - a.coRides;
         if (b.packRides !== a.packRides) return b.packRides - a.packRides;
         return (b.peer.totals.distanceKm || 0) - (a.peer.totals.distanceKm || 0);
       });
-  }, [allRiders, currentUser, friendSet]);
+  }, [allRiders, currentUser]);
 
   const isDirty = useMemo(() => {
     const aSel = [...draftSelected].sort().join(',');
     const bSel = [...effectiveInitialSelection].sort().join(',');
-    const aFri = [...draftFriends].sort().join(',');
-    const bFri = [...stravaFriendUids].sort().join(',');
-    return aSel !== bSel || aFri !== bFri || !hasSavedSelection;
-  }, [draftSelected, effectiveInitialSelection, draftFriends, stravaFriendUids, hasSavedSelection]);
+    return aSel !== bSel || !hasSavedSelection;
+  }, [draftSelected, effectiveInitialSelection, hasSavedSelection]);
 
   const showToast = (msg: string) => {
     setNotice(msg);
@@ -170,16 +145,10 @@ export function MyCrewTab({
     });
   };
 
-  const toggleFriend = (uid: string) => {
-    setDraftFriends((prev) =>
-      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
-    );
-  };
-
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onSaveCrewSelection(draftSelected, draftFriends);
+      await onSaveCrewSelection(draftSelected);
       showToast(`내 크루 선택(${draftSelected.length}명)이 저장되었습니다.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '저장에 실패했습니다.');
@@ -187,8 +156,6 @@ export function MyCrewTab({
       setSaving(false);
     }
   };
-
-  const friendPeersCount = peers.filter((p) => p.isFriend).length;
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -238,11 +205,9 @@ export function MyCrewTab({
         )}
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
-          <span>전체 RCL 멤버 {peers.length}명</span>
+          <span>전체 RCL 크루원 {peers.length}명</span>
           <span>·</span>
-          <span>스트라바 친구 {friendPeersCount}명</span>
-          <span>·</span>
-          <span>왼쪽 뱃지를 눌러 친구 상태를 전환할 수 있습니다</span>
+          <span>합동·팩 라이딩이 많은 순서로 정렬됩니다</span>
         </div>
       </section>
 
@@ -252,12 +217,12 @@ export function MyCrewTab({
           <Users className="w-8 h-8 mx-auto text-[var(--text-muted)] opacity-60" />
           <p className="text-sm font-bold text-[var(--text-primary)]">아직 다른 크루원이 없습니다</p>
           <p className="text-xs text-[var(--text-muted)]">
-            크루원이 RCL에 가입하고 승인되면 이곳에서 친구 지정 및 비교할 크루원(최대 5명)을 선택할 수 있습니다.
+            크루원이 RCL에 가입하고 승인되면 이곳에서 비교할 크루원(최대 5명)을 선택할 수 있습니다.
           </p>
         </section>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {peers.map(({ peer, isFriend, coRides, packRides }) => {
+          {peers.map(({ peer, coRides, packRides }) => {
             const isSelected = selectedSet.has(peer.uid);
             return (
               <div
@@ -268,29 +233,17 @@ export function MyCrewTab({
                     : 'border-[var(--border-color)] bg-[var(--bg-card)]'
                 }`}
               >
-                {/* Top Row: Leftmost Friend Badge + Right Select Button */}
+                {/* Top Row: Real Co-ride Badge + Select Button */}
                 <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => toggleFriend(peer.uid)}
-                    title={
-                      isFriend
-                        ? '클릭하여 친구 아님으로 변경'
-                        : '클릭하여 스트라바 친구로 지정'
-                    }
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
-                      isFriend
-                        ? 'bg-[#FC4C02]/15 text-[#FC4C02] border-[#FC4C02]/40'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${
+                      coRides > 0
+                        ? 'bg-[#FC4C02]/15 text-[#FC4C02] border-[#FC4C02]/35'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
                     }`}
                   >
-                    {isFriend ? (
-                      <UserCheck className="w-3 h-3" />
-                    ) : (
-                      <UserPlus className="w-3 h-3" />
-                    )}
-                    <span>{isFriend ? '스트라바 친구' : '친구 아님'}</span>
-                  </button>
+                    {coRides > 0 ? `함께 탄 크루 · ${coRides}회` : 'RCL 크루원'}
+                  </span>
 
                   <button
                     type="button"

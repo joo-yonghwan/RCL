@@ -71,6 +71,7 @@ interface MyRideTabProps {
   signedInUser?: { displayName: string; email: string } | null;
   onSignIn?: () => void;
   onSignOut?: () => void;
+  onEnterPreview?: () => void;
 }
 
 export function MyRideTab({
@@ -101,6 +102,7 @@ export function MyRideTab({
   signedInUser,
   onSignIn,
   onSignOut,
+  onEnterPreview,
 }: MyRideTabProps) {
   const [goalKm, setGoalKm] = useState(currentUser.goals2027.distanceKm);
   const [goalElev, setGoalElev] = useState(currentUser.goals2027.elevationM);
@@ -260,6 +262,16 @@ export function MyRideTab({
                 </div>
               </div>
             </div>
+
+            {signedInUser && onEnterPreview && (
+              <button
+                type="button"
+                onClick={onEnterPreview}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>미리보기</span>
+              </button>
+            )}
 
             {signedInUser && onSignOut ? (
               <button
@@ -502,7 +514,7 @@ export function MyRideTab({
                     : 'bg-slate-500/15 text-[var(--text-muted)]'
                 }`}
               >
-                {currentUser.stravaConnected ? '연결됨 (read, activity:read)' : '미연결'}
+                {currentUser.stravaConnected ? '연결됨 (read, profile:read_all, activity:read)' : '미연결'}
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
@@ -537,6 +549,20 @@ export function MyRideTab({
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
                   {syncing ? '동기화 중...' : '지금 동기화'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await onConnectStrava();
+                    } catch (err) {
+                      showError(err);
+                    }
+                  }}
+                  title="자전거(gear)·프로필 사진·지역 권한을 다시 동의하고 최신화합니다"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#FC4C02]/45 bg-[var(--brand-soft)]/50 text-[var(--brand)] hover:bg-[var(--brand-soft)] text-xs font-bold cursor-pointer"
+                >
+                  Strava 권한 재연동
                 </button>
                 <button
                   type="button"

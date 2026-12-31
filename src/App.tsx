@@ -249,6 +249,7 @@ export function App() {
   } | null>(null);
 
   // Live Firestore collections (only populated after auth + crew approval)
+  const [liveUsersLoaded, setLiveUsersLoaded] = useState(false);
   const [liveUserDocs, setLiveUserDocs] = useState<Record<string, Record<string, unknown>>>({});
   const [liveSummaryDocs, setLiveSummaryDocs] = useState<Record<string, Record<string, unknown>>>({});
   const [liveMyPrivate, setLiveMyPrivate] = useState<{
@@ -274,7 +275,7 @@ export function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
-  const isLiveMode = !IS_PREVIEW_HOST && Boolean(fbUser && isCrewApproved);
+  const isLiveMode = !IS_PREVIEW_HOST && Boolean(fbUser && isCrewApproved) && !previewMode;
   const showLandingGate = !IS_PREVIEW_HOST && authReady && !fbUser && !previewMode;
   const showInviteGate = Boolean(!IS_PREVIEW_HOST && fbUser && needsInvite);
   const isGateLocked = showLandingGate || showInviteGate;
@@ -332,6 +333,7 @@ export function App() {
         setNeedsInvite(false);
         setApprovalStatus('code_required');
         setLiveRole('member');
+        setLiveUsersLoaded(false);
         setLiveUserDocs({});
         setLiveSummaryDocs({});
         setLiveMyPrivate({});
@@ -344,8 +346,9 @@ export function App() {
         setAuthReady(true);
         return;
       }
+      setLiveUsersLoaded(false);
       try {
-        const dismissed = localStorage.getItem(`rcl.stravaPromptDismissed.${user.uid}`) === '1';
+        const dismissed = sessionStorage.getItem(`rcl.welcomeConfirmed.${user.uid}`) === '1';
         setStravaPromptDismissed(dismissed);
       } catch {
         setStravaPromptDismissed(false);
@@ -378,6 +381,7 @@ export function App() {
             next[d.id] = d.data();
           });
           setLiveUserDocs(next);
+          setLiveUsersLoaded(true);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'users')
       )
@@ -531,21 +535,19 @@ export function App() {
     return sampleRidersForSeason.find((r) => r.uid === CURRENT_USER_UID) ?? sampleRidersForSeason[0];
   }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole, sampleRidersForSeason]);
 
-  // Preview-mode local crew selection & friend list (live mode stores on Firestore users/{uid})
+  // Preview-mode local crew selection (live mode stores on Firestore users/{uid})
   const [previewCrewState, setPreviewCrewState] = useState<{
     selectedUids: string[];
     hasSaved: boolean;
-    friendUids: string[];
   }>(() => {
     try {
       const raw = localStorage.getItem('rcl.preview.crewSelection');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.selectedUids) && Array.isArray(parsed.friendUids)) {
+        if (parsed && Array.isArray(parsed.selectedUids)) {
           return {
             selectedUids: parsed.selectedUids.slice(0, 5),
             hasSaved: Boolean(parsed.hasSaved),
-            friendUids: parsed.friendUids,
           };
         }
       }
@@ -555,14 +557,8 @@ export function App() {
     return {
       selectedUids: [],
       hasSaved: false,
-      friendUids: ['rider-seoyeon', 'rider-junho', 'rider-doyun', 'rider-haeun'],
     };
   });
-
-  const effectiveStravaFriendUids = useMemo<string[]>(() => {
-    if (isLiveMode) return currentUser.stravaFriendUids ?? [];
-    return previewCrewState.friendUids;
-  }, [currentUser.stravaFriendUids, isLiveMode, previewCrewState.friendUids]);
 
   const effectiveHasSavedCrewSelection = isLiveMode
     ? Boolean(currentUser.hasSavedCrewSelection)
@@ -573,13 +569,12 @@ export function App() {
       const raw = isLiveMode ? currentUser.selectedCrewUids ?? [] : previewCrewState.selectedUids;
       return raw.filter((id) => id !== currentUser.uid && effectiveRiders.some((r) => r.uid === id)).slice(0, 5);
     }
-    return computeDefaultTop5Crew(effectiveRiders, currentUser.uid, effectiveStravaFriendUids).selectedUids;
+    return computeDefaultTop5Crew(effectiveRiders, currentUser.uid).selectedUids;
   }, [
     currentUser.selectedCrewUids,
     currentUser.uid,
     effectiveHasSavedCrewSelection,
     effectiveRiders,
-    effectiveStravaFriendUids,
     isLiveMode,
     previewCrewState.selectedUids,
   ]);
@@ -594,17 +589,15 @@ export function App() {
     return filtered;
   }, [currentUser, effectiveRiders, effectiveSelectedCrewUids]);
 
-  const handleSaveCrewSelection = async (selectedUids: string[], friendUids: string[]) => {
+  const handleSaveCrewSelection = async (selectedUids: string[]) => {
     const cleanSelected = selectedUids.filter((id) => id !== currentUser.uid).slice(0, 5);
-    const cleanFriends = friendUids.filter((id) => id !== currentUser.uid);
     if (isLiveMode) {
       if (!(await ensureSignedInForWrite())) return;
       await api.updateProfile({
         selectedCrewUids: cleanSelected,
-        stravaFriendUids: cleanFriends,
       });
     } else {
-      const next = { selectedUids: cleanSelected, hasSaved: true, friendUids: cleanFriends };
+      const next = { selectedUids: cleanSelected, hasSaved: true };
       setPreviewCrewState(next);
       try {
         localStorage.setItem('rcl.preview.crewSelection', JSON.stringify(next));
@@ -848,7 +841,7 @@ export function App() {
     setStravaPromptDismissed(true);
     if (fbUser) {
       try {
-        localStorage.setItem(`rcl.stravaPromptDismissed.${fbUser.uid}`, '1');
+        sessionStorage.setItem(`rcl.welcomeConfirmed.${fbUser.uid}`, '1');
       } catch {
         // ignore
       }
@@ -858,9 +851,8 @@ export function App() {
   const showStravaPrompt = Boolean(
     isLiveMode &&
       fbUser &&
-      !currentUser.stravaConnected &&
-      !stravaPromptDismissed &&
-      activeTab !== 'myride'
+      liveUsersLoaded &&
+      !stravaPromptDismissed
   );
 
   const openFeedbackCount = useMemo(
@@ -964,20 +956,33 @@ export function App() {
           {IS_PREVIEW_HOST ? (
             <div className="sticky top-[57px] z-30 mb-3 rounded-xl border border-[#FC4C02]/35 bg-[var(--bg-card)]/95 backdrop-blur-md px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
               <span className="text-[var(--text-secondary)]">
-                <strong className="text-[var(--brand)]">미리보기 사이트</strong> · {seasonYear} 시즌 샘플 데이터로 둘러보는 중입니다.
+                <strong className="text-[var(--brand)]">미리보기 사이트</strong> · Google 로그인 후 초대 코드를 받아 실제 RCL 크루에 참여할 수 있습니다.
               </span>
               <a
                 href={LIVE_MVP_URL}
                 className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap transition-colors"
               >
-                실서비스 바로가기
+                실서비스 · 초대코드 받기
                 <ExternalLink className="w-3 h-3" />
               </a>
+            </div>
+          ) : previewMode && fbUser && isCrewApproved ? (
+            <div className="sticky top-[57px] z-30 mb-3 rounded-xl border border-[#FC4C02]/45 bg-[var(--bg-card)]/95 backdrop-blur-md px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+              <span className="text-[var(--text-secondary)]">
+                <strong className="text-[var(--brand)]">미리보기 모드</strong> · {seasonYear} 시즌 샘플 데이터로 둘러보는 중입니다.
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewMode(false)}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap cursor-pointer transition-colors"
+              >
+                실제 RCL로 전환하기
+              </button>
             </div>
           ) : !fbUser && previewMode ? (
             <div className="sticky top-[57px] z-30 mb-3 rounded-xl border border-[#FC4C02]/35 bg-[var(--bg-card)]/95 backdrop-blur-md px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
               <span className="text-[var(--text-secondary)]">
-                <strong className="text-[var(--brand)]">미리보기 중</strong> · {seasonYear} 시즌 샘플 데이터로 표시됩니다. 가입 후 내 Strava 기록을 연동하세요.
+                <strong className="text-[var(--brand)]">미리보기 중</strong> · Google 로그인 후 이메일로 <strong className="text-[var(--text-primary)]">초대 코드</strong>를 받아 RCL에 참여할 수 있습니다.
               </span>
               <button
                 type="button"
@@ -985,7 +990,7 @@ export function App() {
                 className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap cursor-pointer transition-colors"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                가입하기
+                로그인 · 초대코드 받기
               </button>
             </div>
           ) : null}
@@ -1055,7 +1060,6 @@ export function App() {
               seasonYear={seasonYear}
               savedSelectedUids={effectiveSelectedCrewUids}
               hasSavedSelection={effectiveHasSavedCrewSelection}
-              stravaFriendUids={effectiveStravaFriendUids}
               onSaveCrewSelection={handleSaveCrewSelection}
             />
           )}
@@ -1104,6 +1108,14 @@ export function App() {
               onSignOut={() => {
                 signOutUser().catch(() => {});
               }}
+              onEnterPreview={
+                !IS_PREVIEW_HOST && fbUser && isCrewApproved && !previewMode
+                  ? () => {
+                      setPreviewMode(true);
+                      setActiveTab('overview');
+                    }
+                  : undefined
+              }
             />
           )}
         </Shell>
@@ -1157,11 +1169,17 @@ export function App() {
       <StravaPromptModal
         open={showStravaPrompt}
         userName={currentUser.name}
+        stravaConnected={currentUser.stravaConnected}
+        onConfirm={dismissStravaPrompt}
         onGoToMyRide={() => {
           dismissStravaPrompt();
           setActiveTab('myride');
         }}
-        onClose={dismissStravaPrompt}
+        onPreview={() => {
+          dismissStravaPrompt();
+          setPreviewMode(true);
+          setActiveTab('overview');
+        }}
       />
     </>
   );

@@ -908,7 +908,7 @@ app.get('/api/strava/connect-url', requireAuth, requireCrew, (req, res) => {
     client_id: clientId,
     response_type: 'code',
     redirect_uri: redirectUri,
-    approval_prompt: 'auto',
+    approval_prompt: 'force',
     scope: 'read,profile:read_all,activity:read',
     state,
   });
@@ -948,7 +948,7 @@ app.get('/api/strava/callback', async (req, res) => {
       accessToken: tokenRes.access_token,
       refreshToken: tokenRes.refresh_token,
       expiresAt: Number(tokenRes.expires_at),
-      scope: String(req.query.scope || 'read,activity:read'),
+      scope: String(req.query.scope || 'read,profile:read_all,activity:read'),
       updatedAt: new Date().toISOString(),
     });
     const callbackUserUpdates = {
