@@ -641,17 +641,21 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
 
   const lastW = weekly[weekly.length - 1];
 
-  const mockGearMap: Record<string, { bike: string; location: string }> = {
-    'rider-minsu': { bike: 'Specialized S-Works Tarmac SL8', location: '서울, 대한민국' },
-    'rider-seoyeon': { bike: 'Pinarello Dogma F', location: '성남, 경기도' },
-    'rider-junho': { bike: 'Canyon Aeroad CFR', location: '용인, 경기도' },
-    'rider-doyun': { bike: 'Cervélo S5', location: '서울 송파구, 대한민국' },
-    'rider-haeun': { bike: 'Trek Émonda SLR 7', location: '하남, 경기도' },
-    'rider-jiwoo': { bike: 'Giant TCR Advanced Pro', location: '수원, 경기도' },
-    'rider-taehoon': { bike: 'BMC Timemachine Road', location: '분당, 경기도' },
-    'rider-yujin': { bike: 'Colnago V4Rs', location: '서울 강남구, 대한민국' },
+  const mockGearMap: Record<string, { bike: string; location: string; firstRideAt: string }> = {
+    'rider-minsu': { bike: 'Specialized S-Works Tarmac SL8', location: '서울, 대한민국', firstRideAt: '2021-05-14' },
+    'rider-seoyeon': { bike: 'Pinarello Dogma F', location: '성남, 경기도', firstRideAt: '2020-03-22' },
+    'rider-junho': { bike: 'Canyon Aeroad CFR', location: '용인, 경기도', firstRideAt: '2022-08-05' },
+    'rider-doyun': { bike: 'Cervélo S5', location: '서울 송파구, 대한민국', firstRideAt: '2021-04-18' },
+    'rider-haeun': { bike: 'Trek Émonda SLR 7', location: '하남, 경기도', firstRideAt: '2023-04-10' },
+    'rider-jiwoo': { bike: 'Giant TCR Advanced Pro', location: '수원, 경기도', firstRideAt: '2024-03-18' },
+    'rider-taehoon': { bike: 'BMC Timemachine Road', location: '분당, 경기도', firstRideAt: '2019-09-01' },
+    'rider-yujin': { bike: 'Colnago V4Rs', location: '서울 강남구, 대한민국', firstRideAt: '2022-05-11' },
   };
-  const mockGear = mockGearMap[cfg.uid] ?? { bike: 'Road Bike', location: '서울, 대한민국' };
+  const mockGear = mockGearMap[cfg.uid] ?? {
+    bike: 'Road Bike',
+    location: '서울, 대한민국',
+    firstRideAt: '2022-06-01',
+  };
 
   return {
     uid: cfg.uid,
@@ -663,6 +667,7 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
     stravaConnected: true,
     stravaBike: mockGear.bike,
     stravaLocation: mockGear.location,
+    stravaFirstRideAt: mockGear.firstRideAt,
     stravaFriendUids:
       cfg.uid === 'rider-minsu'
         ? ['rider-seoyeon', 'rider-junho', 'rider-doyun', 'rider-haeun']

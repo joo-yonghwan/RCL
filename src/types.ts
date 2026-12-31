@@ -83,6 +83,7 @@ export interface RiderProfile {
   stravaAvatarUrl?: string;
   stravaLocation?: string;
   stravaBike?: string;
+  stravaFirstRideAt?: string;
   selectedCrewUids?: string[];
   stravaFriendUids?: string[];
   hasSavedCrewSelection?: boolean;

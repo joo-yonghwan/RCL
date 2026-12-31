@@ -144,6 +144,7 @@ function buildEmptyRiderFromUserDoc(
     stravaAvatarUrl: typeof u.stravaAvatarUrl === 'string' ? u.stravaAvatarUrl : undefined,
     stravaLocation: typeof u.stravaLocation === 'string' ? u.stravaLocation : undefined,
     stravaBike: typeof u.stravaBike === 'string' ? u.stravaBike : undefined,
+    stravaFirstRideAt: typeof u.stravaFirstRideAt === 'string' ? u.stravaFirstRideAt : undefined,
     selectedCrewUids: Array.isArray(u.selectedCrewUids)
       ? u.selectedCrewUids.filter((v): v is string => typeof v === 'string')
       : undefined,

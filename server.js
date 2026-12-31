@@ -277,11 +277,12 @@ async function syncStravaForUid(uid) {
   ]);
   const summary = nowDate.getUTCFullYear() >= 2027 ? summary2027 : summary2026;
 
-  // Fetch Strava athlete profile (name, avatar, location, primary bike gear)
+  // Fetch Strava athlete profile (name, avatar, location, primary bike gear, first ride date)
   let stravaDisplayName = '';
   let stravaAvatarUrl = '';
   let stravaLocation = '';
   let stravaBike = '';
+  let stravaFirstRideAt = '';
   try {
     const athResp = await fetch('https://www.strava.com/api/v3/athlete', {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -303,9 +304,30 @@ async function syncStravaForUid(uid) {
           stravaBike = String(primaryBike.name).trim();
         }
       }
+      if (typeof athData.created_at === 'string' && athData.created_at.length >= 10) {
+        stravaFirstRideAt = athData.created_at.slice(0, 10);
+      }
     }
   } catch {
     // non-fatal; keep existing profile fields
+  }
+
+  // Fetch very first recorded Strava activity (1 lightweight API call) for accurate cycling tenure
+  try {
+    const oldestResp = await fetch(
+      'https://www.strava.com/api/v3/athlete/activities?after=1&per_page=1&page=1',
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (oldestResp.ok) {
+      const oldestArr = await oldestResp.json();
+      const firstAct = Array.isArray(oldestArr) ? oldestArr[0] : null;
+      const firstRaw = String(firstAct?.start_date_local || firstAct?.start_date || '').trim();
+      if (firstRaw.length >= 10) {
+        stravaFirstRideAt = firstRaw.slice(0, 10);
+      }
+    }
+  } catch {
+    // non-fatal; fallback to athlete.created_at if available
   }
 
   const userUpdates = {
@@ -320,6 +342,7 @@ async function syncStravaForUid(uid) {
   if (stravaAvatarUrl) userUpdates.stravaAvatarUrl = stravaAvatarUrl;
   if (stravaLocation) userUpdates.stravaLocation = stravaLocation;
   if (stravaBike) userUpdates.stravaBike = stravaBike;
+  if (stravaFirstRideAt) userUpdates.stravaFirstRideAt = stravaFirstRideAt;
   await db.collection('users').doc(uid).set(userUpdates, { merge: true });
 
   // Match race-day Gran Fondo summaries

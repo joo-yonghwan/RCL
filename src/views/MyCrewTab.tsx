@@ -36,6 +36,15 @@ export function computePackRideCount(rider: RiderProfile): number {
   return Math.round((rides * pct) / 100);
 }
 
+function formatTenureYears(firstRideIso?: string): string {
+  if (!firstRideIso) return '—';
+  const ts = Date.parse(firstRideIso);
+  if (!Number.isFinite(ts)) return '—';
+  const diffYears = (Date.now() - ts) / (365.25 * 24 * 3600 * 1000);
+  if (diffYears < 0) return '0.1년';
+  return `${Math.max(0.1, diffYears).toFixed(1)}년`;
+}
+
 /**
  * Computes the default Top 5 crew selection when the user has not saved a custom selection yet:
  * Sorted by same-day co-riding count with me, then pack ride count, then season distance.
@@ -97,6 +106,9 @@ export function MyCrewTab({
   );
 
   const [draftSelected, setDraftSelected] = useState<string[]>(effectiveInitialSelection);
+  const [sortBy, setSortBy] = useState<
+    'coRide' | 'selected' | 'distance' | 'elevation' | 'tenure' | 'name'
+  >('coRide');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -112,14 +124,31 @@ export function MyCrewTab({
       .map((peer) => {
         const coRides = computeCoRideCount(currentUser, peer);
         const packRides = computePackRideCount(peer);
-        return { peer, coRides, packRides };
+        const tenureTs = peer.stravaFirstRideAt ? Date.parse(peer.stravaFirstRideAt) : Number.POSITIVE_INFINITY;
+        return { peer, coRides, packRides, tenureTs: Number.isFinite(tenureTs) ? tenureTs : Number.POSITIVE_INFINITY };
       })
       .sort((a, b) => {
+        if (sortBy === 'selected') {
+          const aSel = selectedSet.has(a.peer.uid) ? 1 : 0;
+          const bSel = selectedSet.has(b.peer.uid) ? 1 : 0;
+          if (bSel !== aSel) return bSel - aSel;
+        } else if (sortBy === 'distance') {
+          const diff = (b.peer.totals.distanceKm || 0) - (a.peer.totals.distanceKm || 0);
+          if (diff !== 0) return diff;
+        } else if (sortBy === 'elevation') {
+          const diff = (b.peer.totals.elevationM || 0) - (a.peer.totals.elevationM || 0);
+          if (diff !== 0) return diff;
+        } else if (sortBy === 'tenure') {
+          if (a.tenureTs !== b.tenureTs) return a.tenureTs - b.tenureTs;
+        } else if (sortBy === 'name') {
+          const cmp = a.peer.name.localeCompare(b.peer.name, 'ko');
+          if (cmp !== 0) return cmp;
+        }
         if (b.coRides !== a.coRides) return b.coRides - a.coRides;
         if (b.packRides !== a.packRides) return b.packRides - a.packRides;
         return (b.peer.totals.distanceKm || 0) - (a.peer.totals.distanceKm || 0);
       });
-  }, [allRiders, currentUser]);
+  }, [allRiders, currentUser, selectedSet, sortBy]);
 
   const isDirty = useMemo(() => {
     const aSel = [...draftSelected].sort().join(',');
@@ -204,10 +233,35 @@ export function MyCrewTab({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
-          <span>전체 RCL 크루원 {peers.length}명</span>
-          <span>·</span>
-          <span>합동·팩 라이딩이 많은 순서로 정렬됩니다</span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-[var(--border-color)]/70">
+          <div className="text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+            전체 RCL 크루원 <strong className="num text-[var(--text-secondary)]">{peers.length}명</strong> (본인 제외)
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                { id: 'coRide', label: '함께 탄 순' },
+                { id: 'selected', label: '선택됨 우선' },
+                { id: 'distance', label: '누적 거리 순' },
+                { id: 'elevation', label: '획득고도 순' },
+                { id: 'tenure', label: '구력 순' },
+                { id: 'name', label: '이름 순' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSortBy(opt.id)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  sortBy === opt.id
+                    ? 'bg-[var(--brand)] text-white border-transparent'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--brand)]/50'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -281,8 +335,57 @@ export function MyCrewTab({
             </div>
             <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
               <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 총 라이딩</div>
-              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
                 {currentUser.totals.rides.toLocaleString()}회
+              </div>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 이동시간</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                {Math.round(currentUser.totals.movingTimeH).toLocaleString()}시간
+              </div>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 평균 평속</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                {currentUser.totals.avgSpeedKmh > 0 ? `${currentUser.totals.avgSpeedKmh.toFixed(1)} km/h` : '—'}
+              </div>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 1회 평균 거리</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                {currentUser.totals.avgDistancePerRideKm > 0
+                  ? `${currentUser.totals.avgDistancePerRideKm.toFixed(1)} km`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 업힐 밀도</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                {currentUser.totals.climbingIndexMPerKm > 0
+                  ? `${currentUser.totals.climbingIndexMPerKm.toFixed(1)} m/km`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 최장 라이딩</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                {currentUser.totals.longestRideKm > 0
+                  ? `${Math.round(currentUser.totals.longestRideKm).toLocaleString()} km`
+                  : '—'}
+              </div>
+            </div>
+            <div
+              className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5"
+              title={
+                currentUser.stravaFirstRideAt
+                  ? `Strava 최초 기록일: ${currentUser.stravaFirstRideAt}`
+                  : '동기화 후 Strava 최초 기록일 기준으로 자동 계산됩니다'
+              }
+            >
+              <div className="text-[10px] text-[var(--text-muted)]">구력 (Strava)</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
+                {formatTenureYears(currentUser.stravaFirstRideAt)}
               </div>
             </div>
           </div>
@@ -376,7 +479,7 @@ export function MyCrewTab({
                   </div>
                 </div>
 
-                {/* Season Stats Row: 해당년 누적거리 · 획득고도 · 팩/합동 횟수 */}
+                {/* Season Stats Row: 시즌 5종 + 구력(Strava) */}
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border-color)] text-center">
                   <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
                     <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 누적 거리</div>
@@ -392,8 +495,57 @@ export function MyCrewTab({
                   </div>
                   <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
                     <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 총 라이딩</div>
-                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
+                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
                       {peer.totals.rides.toLocaleString()}회
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
+                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 이동시간</div>
+                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                      {Math.round(peer.totals.movingTimeH).toLocaleString()}시간
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
+                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 평균 평속</div>
+                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                      {peer.totals.avgSpeedKmh > 0 ? `${peer.totals.avgSpeedKmh.toFixed(1)} km/h` : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
+                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 1회 평균 거리</div>
+                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                      {peer.totals.avgDistancePerRideKm > 0
+                        ? `${peer.totals.avgDistancePerRideKm.toFixed(1)} km`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
+                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 업힐 밀도</div>
+                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                      {peer.totals.climbingIndexMPerKm > 0
+                        ? `${peer.totals.climbingIndexMPerKm.toFixed(1)} m/km`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
+                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 최장 라이딩</div>
+                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                      {peer.totals.longestRideKm > 0
+                        ? `${Math.round(peer.totals.longestRideKm).toLocaleString()} km`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div
+                    className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5"
+                    title={
+                      peer.stravaFirstRideAt
+                        ? `Strava 최초 기록일: ${peer.stravaFirstRideAt}`
+                        : '동기화 후 Strava 최초 기록일 기준으로 자동 계산됩니다'
+                    }
+                  >
+                    <div className="text-[10px] text-[var(--text-muted)]">구력 (Strava)</div>
+                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
+                      {formatTenureYears(peer.stravaFirstRideAt)}
                     </div>
                   </div>
                 </div>
