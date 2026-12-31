@@ -303,9 +303,11 @@ export function App() {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
+    const headerBg = theme === 'dark' ? '#111827' : '#FFFFFF';
+    root.style.backgroundColor = headerBg;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#111827' : '#FFFFFF');
+      metaTheme.setAttribute('content', headerBg);
     }
   }, [theme]);
 

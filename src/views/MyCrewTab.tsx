@@ -403,7 +403,7 @@ export function MyCrewTab({
             </div>
             <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
               <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 출석일수</div>
-              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
                 {currentUser.rhythm.activeDays.toLocaleString()}일
               </div>
             </div>
@@ -568,7 +568,7 @@ export function MyCrewTab({
                   </div>
                   <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
                     <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 출석일수</div>
-                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
+                    <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
                       {peer.rhythm.activeDays.toLocaleString()}일
                     </div>
                   </div>

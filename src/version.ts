@@ -1,3 +1,3 @@
-export const APP_VERSION = 'v0.8.39';
+export const APP_VERSION = 'v0.8.40';
 export const APP_DEVELOPER = 'yh.joo';
 export const APP_DEVELOPER_INSTAGRAM_URL = 'https://www.instagram.com/yh.joo/';
