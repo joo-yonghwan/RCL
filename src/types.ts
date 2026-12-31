@@ -124,9 +124,15 @@ export interface RiderProfile {
     momentum4W: number; // ratio vs season weekly avg
     weekendRatioPct: number;
     goldenTimePct: {
-      dawn: number; // 05~09
-      day: number; // 09~17
-      night: number; // 17~05
+      dawn: number;
+      day: number;
+      night: number;
+    };
+    seasonalGoldenTime?: {
+      spring: { dawn: number; day: number; night: number; rides: number };
+      summer: { dawn: number; day: number; night: number; rides: number };
+      autumn: { dawn: number; day: number; night: number; rides: number };
+      winter: { dawn: number; day: number; night: number; rides: number };
     };
     weekdayHourMatrix: [number, number, number][]; // [weekday 0(월)..6(일), slot 0(새벽)..2(야라), count]
   };

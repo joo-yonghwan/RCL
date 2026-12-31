@@ -129,14 +129,8 @@ export function MyRideTab({
     currentUser.shareWkg,
   ]);
 
-  const distPct = Math.min(
-    100,
-    Math.round((currentUser.totals.distanceKm / Math.max(1, goalKm)) * 100)
-  );
-  const elevPct = Math.min(
-    100,
-    Math.round((currentUser.totals.elevationM / Math.max(1, goalElev)) * 100)
-  );
+  const distPct = Math.round((currentUser.totals.distanceKm / Math.max(1, goalKm)) * 100);
+  const elevPct = Math.round((currentUser.totals.elevationM / Math.max(1, goalElev)) * 100);
 
   const showNotice = (msg: string) => {
     setErrorNotice('');
@@ -219,7 +213,7 @@ export function MyRideTab({
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                <div className="h-full rounded-full bg-[#FC4C02]" style={{ width: `${distPct}%` }} />
+                <div className="h-full rounded-full bg-[#FC4C02]" style={{ width: `${Math.min(100, distPct)}%` }} />
               </div>
               <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
                 <span>
@@ -248,7 +242,7 @@ export function MyRideTab({
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                <div className="h-full rounded-full bg-blue-500" style={{ width: `${elevPct}%` }} />
+                <div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.min(100, elevPct)}%` }} />
               </div>
               <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
                 <span>

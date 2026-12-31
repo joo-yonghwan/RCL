@@ -13,7 +13,7 @@ interface CompareRhythmTabProps {
 }
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
-const TIME_SLOTS = ['새벽 (05~09)', '주간 (09~17)', '야라 (17~05)'];
+const TIME_SLOTS = ['새벽 (계절별)', '주간 (계절별)', '야라 (계절별)'];
 
 export function CompareRhythmTab({
   riders,
@@ -796,7 +796,7 @@ export function CompareRhythmTab({
 
           {/* Chart 9: Golden Time Matrix + Eddington Mission Board */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2">
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
               <div className="flex items-center gap-1.5">
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">
                   요일 × 시간대 골든타임 매트릭스
@@ -804,7 +804,7 @@ export function CompareRhythmTab({
                 <MetricInfoButton metricId="goldenTime" onSelect={onSelectMetricInfo} />
               </div>
               <p className="text-xs text-[var(--text-muted)]">
-                크루 전체가 가장 자주 안장에 오르는 시간대 — 정모·번개 일정 참고용
+                월별 실제 일출·일몰 시각 기준으로 새벽(04시~일출)과 야라(일몰 1시간 전~04시)를 자동 분류합니다.
               </p>
               <EChartBox option={goldenTimeOption} height={210} />
             </section>
@@ -935,6 +935,144 @@ export function CompareRhythmTab({
               })}
             </div>
           </section>
+
+          {/* 내가 강한 계절 & 계절별 골든타임 (봄 · 여름 · 가을 · 겨울) */}
+          {(() => {
+            const seasonDefs = [
+              { key: 'spring' as const, emoji: '🌸', name: '봄 (3~5월)', months: [2, 3, 4] },
+              { key: 'summer' as const, emoji: '☀️', name: '여름 (6~8월)', months: [5, 6, 7] },
+              { key: 'autumn' as const, emoji: '🍂', name: '가을 (9~11월)', months: [8, 9, 10] },
+              { key: 'winter' as const, emoji: '❄️', name: '겨울 (12~2월)', months: [11, 0, 1] },
+            ];
+            const scopeRiders = selectedRiders.length > 0 ? selectedRiders : activeRiders;
+            const selfRider =
+              activeRiders.find((r) => r.uid === currentUserUid) ?? scopeRiders[0];
+            const hasSeasonalData = scopeRiders.some((r) => Boolean(r.rhythm.seasonalGoldenTime));
+
+            // Compute seasonal distance/elevation for selfRider (내가 어떤 계절에 강한지!)
+            const mySeasonStats = seasonDefs.map((s) => {
+              const km = selfRider
+                ? s.months.reduce((sum, m) => sum + (selfRider.monthly[m]?.distanceKm || 0), 0)
+                : 0;
+              const elev = selfRider
+                ? s.months.reduce((sum, m) => sum + (selfRider.monthly[m]?.elevationM || 0), 0)
+                : 0;
+              const rides = selfRider
+                ? s.months.reduce((sum, m) => sum + (selfRider.monthly[m]?.rides || 0), 0)
+                : 0;
+              return { ...s, km: Math.round(km), elev: Math.round(elev), rides };
+            });
+            const myTotalKm = mySeasonStats.reduce((sum, s) => sum + s.km, 0);
+            const strongestSeason = [...mySeasonStats].sort((a, b) => b.km - a.km)[0];
+
+            return (
+              <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                      내가 강한 계절 & 계절별 골든타임
+                    </h3>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      월별 실제 일출·일몰 시각 기준으로 새벽과 야라를 분류합니다
+                    </p>
+                  </div>
+                  {strongestSeason && strongestSeason.km > 0 && (
+                    <span className="num whitespace-nowrap inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] border border-[#FC4C02]/30">
+                      🏆 {selfRider?.name}님 최강 계절: {strongestSeason.emoji} {strongestSeason.name.split(' ')[0]} ({strongestSeason.km.toLocaleString()}km · {myTotalKm > 0 ? Math.round((strongestSeason.km / myTotalKm) * 100) : 0}%)
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {mySeasonStats.map((s) => {
+                    const isBest = Boolean(strongestSeason && strongestSeason.km > 0 && s.key === strongestSeason.key);
+                    const sharePct = myTotalKm > 0 ? Math.round((s.km / myTotalKm) * 100) : 0;
+
+                    let totalSlotRides = 0;
+                    let wDawn = 0;
+                    let wDay = 0;
+                    let wNight = 0;
+                    for (const r of scopeRiders) {
+                      const b = r.rhythm.seasonalGoldenTime?.[s.key];
+                      if (b && b.rides > 0) {
+                        totalSlotRides += b.rides;
+                        wDawn += b.dawn * b.rides;
+                        wDay += b.day * b.rides;
+                        wNight += b.night * b.rides;
+                      }
+                    }
+                    const dawn = totalSlotRides > 0 ? Math.round(wDawn / totalSlotRides) : 0;
+                    const day = totalSlotRides > 0 ? Math.round(wDay / totalSlotRides) : 0;
+                    const night = totalSlotRides > 0 ? Math.max(0, 100 - dawn - day) : 0;
+                    const topSlot =
+                      totalSlotRides === 0
+                        ? null
+                        : dawn >= day && dawn >= night
+                          ? `🌅 새벽 ${dawn}%`
+                          : day >= night
+                            ? `☀️ 주간 ${day}%`
+                            : `🌙 야라 ${night}%`;
+
+                    return (
+                      <div
+                        key={s.key}
+                        className={`rounded-xl border p-3.5 space-y-2 ${
+                          isBest
+                            ? 'border-[#FC4C02]/60 bg-[var(--brand-soft)]/25'
+                            : 'border-[var(--border-color)] bg-[var(--bg-page)]/60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-[var(--text-primary)]">
+                            {s.emoji} {s.name}
+                          </span>
+                          {isBest ? (
+                            <span className="num whitespace-nowrap text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FC4C02] text-white">
+                              🏆 최강
+                            </span>
+                          ) : topSlot ? (
+                            <span className="num whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
+                              {topSlot}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="flex items-baseline justify-between gap-2 num">
+                          <span className="text-base font-extrabold text-[var(--text-primary)] whitespace-nowrap">
+                            {s.km.toLocaleString()} km
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+                            ↑{s.elev.toLocaleString()}m ({sharePct}%)
+                          </span>
+                        </div>
+
+                        {totalSlotRides > 0 ? (
+                          <>
+                            <div className="h-2 rounded-full overflow-hidden flex bg-[var(--border-color)]">
+                              <div className="bg-amber-400" style={{ width: `${dawn}%` }} />
+                              <div className="bg-sky-500" style={{ width: `${day}%` }} />
+                              <div className="bg-indigo-500" style={{ width: `${night}%` }} />
+                            </div>
+                            <div className="flex justify-between text-[10px] text-[var(--text-muted)] num">
+                              <span>새벽 {dawn}%</span>
+                              <span>주간 {day}%</span>
+                              <span>야라 {night}%</span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-[10px] text-[var(--text-muted)]">
+                            {hasSeasonalData
+                              ? '해당 계절 시간대 기록 없음'
+                              : '수동 동기화 시 시간대 비율 집계'}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
         </div>
       )}
 
@@ -948,8 +1086,96 @@ export function CompareRhythmTab({
           return last4.reduce((sum, w) => sum + (w.distanceKm || 0), 0) / last4.length;
         };
 
+        // Co-riding (same-day) stats: all crew (>=2 riders on same date) vs selected riders
+        const allDateRiderMap = new Map<string, Set<string>>();
+        for (const r of activeRiders) {
+          for (const d of r.daily) {
+            if ((d.km || 0) > 0 || (d.count || 0) > 0) {
+              const set = allDateRiderMap.get(d.date) ?? new Set<string>();
+              set.add(r.uid);
+              allDateRiderMap.set(d.date, set);
+            }
+          }
+        }
+        let allCrewTogetherDays = 0;
+        let selectedAllTogetherDays = 0;
+        let selectedAnyPairDays = 0;
+        const selUids = selectedRiders.map((r) => r.uid);
+        for (const [, uidSet] of allDateRiderMap) {
+          if (uidSet.size >= 2) allCrewTogetherDays += 1;
+          if (selUids.length >= 2) {
+            const matched = selUids.filter((id) => uidSet.has(id)).length;
+            if (matched === selUids.length) selectedAllTogetherDays += 1;
+            if (matched >= 2) selectedAnyPairDays += 1;
+          } else if (selUids.length === 1) {
+            if (uidSet.has(selUids[0]) && uidSet.size >= 2) {
+              selectedAllTogetherDays += 1;
+              selectedAnyPairDays += 1;
+            }
+          }
+        }
+        const selectedShareOfAllCrewPct =
+          allCrewTogetherDays > 0
+            ? Math.round((selectedAllTogetherDays / allCrewTogetherDays) * 100)
+            : 0;
+
         return (
           <div className="space-y-4">
+            {/* 0. 선택한 크루 합동 라이딩 횟수 & 전체 크루 대비 비율 */}
+            <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    선택한 크루 합동 라이딩 & 전체 크루 대비 비율
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    선택된 {selectedRiders.length}명 ({selectedRiders.map((r) => r.name).join(', ') || '없음'}) · 같은 날 함께 달린 라이딩 기준
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-1">
+                  <div className="text-xs text-[var(--text-muted)]">
+                    {selectedRiders.length >= 2
+                      ? `선택한 ${selectedRiders.length}명 전원 함께 탄 횟수`
+                      : '다른 크루원과 함께 탄 횟수'}
+                  </div>
+                  <div className="num whitespace-nowrap text-2xl font-extrabold text-[var(--brand)]">
+                    {selectedAllTogetherDays}회
+                  </div>
+                  {selectedRiders.length >= 3 && (
+                    <div className="text-[11px] text-[var(--text-muted)] num">
+                      선택 인원 중 2명↑ 합동: {selectedAnyPairDays}회
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-1">
+                  <div className="text-xs text-[var(--text-muted)]">전체 크루 합동 라이딩 총 횟수</div>
+                  <div className="num whitespace-nowrap text-2xl font-extrabold text-[var(--text-primary)]">
+                    {allCrewTogetherDays}회
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    전체 {activeRiders.length}명 중 2명 이상 같은 날 주행
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-1.5">
+                  <div className="text-xs text-[var(--text-muted)]">전체 크루 합동 중 선택한 크루 비율</div>
+                  <div className="num whitespace-nowrap text-2xl font-extrabold text-[var(--text-primary)]">
+                    {selectedShareOfAllCrewPct}%
+                  </div>
+                  <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#FC4C02] transition-all"
+                      style={{ width: `${Math.min(100, selectedShareOfAllCrewPct)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+
             {/* 1. 크루 합산 마일스톤 환산 */}
             <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -958,7 +1184,7 @@ export function CompareRhythmTab({
                     크루 합산 마일스톤 환산
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    선택된 {activeRiders.length}명 누적 거리{' '}
+                    전체 {activeRiders.length}명 누적 거리{' '}
                     <strong className="num text-[var(--text-primary)]">{Math.round(crewTotalKm).toLocaleString()} km</strong> · 누적 고도{' '}
                     <strong className="num text-[var(--text-primary)]">{Math.round(crewTotalElevM).toLocaleString()} m</strong>
                   </p>
@@ -989,7 +1215,7 @@ export function CompareRhythmTab({
               </div>
             </section>
 
-            {/* 2. 개인 2027 목표 달성률 & 연말 페이스 예측 */}
+            {/* 2. 개인 목표 달성률 & 연말 페이스 예측 */}
             <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
@@ -1003,8 +1229,8 @@ export function CompareRhythmTab({
                 {activeRiders.map((r) => {
                   const distGoal = Math.max(1, r.goals2027.distanceKm || 6000);
                   const elevGoal = Math.max(1, r.goals2027.elevationM || 70000);
-                  const distPct = Math.min(100, Math.round((r.totals.distanceKm / distGoal) * 100));
-                  const elevPct = Math.min(100, Math.round((r.totals.elevationM / elevGoal) * 100));
+                  const distPct = Math.round((r.totals.distanceKm / distGoal) * 100);
+                  const elevPct = Math.round((r.totals.elevationM / elevGoal) * 100);
                   const projKm = Math.round(r.totals.projectedYearEndKm || 0);
                   const onTrack = projKm >= distGoal;
                   return (
@@ -1039,7 +1265,7 @@ export function CompareRhythmTab({
                           <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
                             <div
                               className="h-full rounded-full transition-all"
-                              style={{ width: `${distPct}%`, backgroundColor: r.color }}
+                              style={{ width: `${Math.min(100, distPct)}%`, backgroundColor: r.color }}
                             />
                           </div>
                         </div>
@@ -1054,7 +1280,7 @@ export function CompareRhythmTab({
                           <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
                             <div
                               className="h-full rounded-full bg-amber-500 transition-all"
-                              style={{ width: `${elevPct}%` }}
+                              style={{ width: `${Math.min(100, elevPct)}%` }}
                             />
                           </div>
                         </div>

@@ -23,11 +23,30 @@ function getIsoDate(startDateLocal) {
   return startDateLocal.slice(0, 10);
 }
 
-function getLocalHour(startDateLocal) {
-  if (!startDateLocal || typeof startDateLocal !== 'string' || startDateLocal.length < 13) return 12;
+function getLocalMinutes(startDateLocal) {
+  if (!startDateLocal || typeof startDateLocal !== 'string' || startDateLocal.length < 16) return 12 * 60;
   const h = Number(startDateLocal.slice(11, 13));
-  return Number.isFinite(h) ? h : 12;
+  const m = Number(startDateLocal.slice(14, 16));
+  if (!Number.isFinite(h)) return 12 * 60;
+  return h * 60 + (Number.isFinite(m) ? m : 0);
 }
+
+// Monthly average sunrise/sunset in Seoul (KST, minutes since midnight)
+// Dawn: 04:00 ~ sunrise | Day: sunrise ~ (sunset - 60m) | Night: (sunset - 60m) ~ 04:00
+const SEOUL_MONTHLY_SUN = [
+  { sunrise: 7 * 60 + 45, sunset: 17 * 60 + 38 }, // Jan
+  { sunrise: 7 * 60 + 20, sunset: 18 * 60 + 10 }, // Feb
+  { sunrise: 6 * 60 + 42, sunset: 18 * 60 + 40 }, // Mar
+  { sunrise: 5 * 60 + 57, sunset: 19 * 60 + 8 },  // Apr
+  { sunrise: 5 * 60 + 23, sunset: 19 * 60 + 36 }, // May
+  { sunrise: 5 * 60 + 11, sunset: 19 * 60 + 55 }, // Jun
+  { sunrise: 5 * 60 + 24, sunset: 19 * 60 + 52 }, // Jul
+  { sunrise: 5 * 60 + 48, sunset: 19 * 60 + 23 }, // Aug
+  { sunrise: 6 * 60 + 14, sunset: 18 * 60 + 41 }, // Sep
+  { sunrise: 6 * 60 + 40, sunset: 17 * 60 + 58 }, // Oct
+  { sunrise: 7 * 60 + 11, sunset: 17 * 60 + 23 }, // Nov
+  { sunrise: 7 * 60 + 38, sunset: 17 * 60 + 18 }, // Dec
+];
 
 export function aggregateSeasonActivities(rawActivities, options = {}) {
   const {
@@ -86,6 +105,28 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
   const dailyMap = new Map();
   const matrixCounts = Array.from({ length: 7 }, () => [0, 0, 0]);
   const timeSlotTotals = [0, 0, 0];
+  const seasonalSlotCounts = {
+    spring: [0, 0, 0],
+    summer: [0, 0, 0],
+    autumn: [0, 0, 0],
+    winter: [0, 0, 0],
+  };
+
+  function getSeasonKey(monthIdx) {
+    if (monthIdx >= 2 && monthIdx <= 4) return 'spring';
+    if (monthIdx >= 5 && monthIdx <= 7) return 'summer';
+    if (monthIdx >= 8 && monthIdx <= 10) return 'autumn';
+    return 'winter';
+  }
+
+  function getMonthlySunSlot(monthIdx, localMins) {
+    const sun = SEOUL_MONTHLY_SUN[monthIdx] || SEOUL_MONTHLY_SUN[3];
+    const dawnStart = 4 * 60; // 04:00
+    const nightStart = sun.sunset - 60; // 일몰 1시간 전부터 야라
+    if (localMins >= dawnStart && localMins < sun.sunrise) return 0; // 새벽 (04:00 ~ 일출)
+    if (localMins >= sun.sunrise && localMins < nightStart) return 1; // 주간 (일출 ~ 일몰 1시간 전)
+    return 2; // 야라 (일몰 1시간 전 ~ 04:00)
+  }
 
   let totalDist = 0;
   let totalElev = 0;
@@ -161,10 +202,12 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
       if (elevM > recent8WMaxElevM) recent8WMaxElevM = elevM;
     }
 
-    const hour = getLocalHour(act.start_date_local);
-    const slot = hour >= 5 && hour < 9 ? 0 : hour >= 9 && hour < 17 ? 1 : 2;
+    const localMins = getLocalMinutes(act.start_date_local);
+    const seasonKey = getSeasonKey(monthIdx);
+    const slot = getMonthlySunSlot(monthIdx, localMins);
     matrixCounts[weekday][slot] += 1;
     timeSlotTotals[slot] += 1;
+    seasonalSlotCounts[seasonKey][slot] += 1;
 
     const curDay = dailyMap.get(iso) || { date: iso, km: 0, elevM: 0, count: 0 };
     curDay.km = Math.round((curDay.km + km) * 10) / 10;
@@ -374,6 +417,20 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
   const syncedAtIso = nowDate.toISOString();
   const cacheExpiresIso = new Date(nowDate.getTime() + 7 * 86400000).toISOString().slice(0, 10);
 
+  const toSeasonPct = (arr) => {
+    const tot = arr[0] + arr[1] + arr[2];
+    if (tot <= 0) return { dawn: 0, day: 0, night: 0, rides: 0 };
+    const d = Math.round((arr[0] / tot) * 100);
+    const dy = Math.round((arr[1] / tot) * 100);
+    return { dawn: d, day: dy, night: Math.max(0, 100 - d - dy), rides: tot };
+  };
+  const seasonalGoldenTime = {
+    spring: toSeasonPct(seasonalSlotCounts.spring),
+    summer: toSeasonPct(seasonalSlotCounts.summer),
+    autumn: toSeasonPct(seasonalSlotCounts.autumn),
+    winter: toSeasonPct(seasonalSlotCounts.winter),
+  };
+
   return {
     season: seasonYear,
     totals: {
@@ -408,6 +465,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
       momentum4W,
       weekendRatioPct: totalDist > 0 ? Math.round((weekendDist / totalDist) * 100) : 0,
       goldenTimePct: { dawn: dawnPct, day: dayPct, night: nightPct },
+      seasonalGoldenTime,
       weekdayHourMatrix,
     },
     sensor: {

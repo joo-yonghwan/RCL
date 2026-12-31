@@ -952,6 +952,12 @@ export const INITIAL_RIDERS_2026: RiderProfile[] = INITIAL_RIDERS.map((r, idx) =
       activeDays: Math.min(310, Math.round(r.rhythm.activeDays * 2.4)),
       activeWeeks: Math.min(52, Math.round(r.rhythm.activeWeeks * 2.8)),
       longestWeeklyStreak: Math.min(36, Math.round(r.rhythm.longestWeeklyStreak * 1.9)),
+      seasonalGoldenTime: {
+        spring: { dawn: 28, day: 52, night: 20, rides: 32 + idx * 3 },
+        summer: { dawn: 46, day: 28, night: 26, rides: 28 + idx * 2 },
+        autumn: { dawn: 24, day: 56, night: 20, rides: 34 + idx * 2 },
+        winter: { dawn: 12, day: 48, night: 40, rides: 16 + idx },
+      },
     },
     monthly,
     weekly,
