@@ -1,0 +1,192 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Approved crew member public profile, goals, and Strava connection metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "initials": { "type": "string", "maxLength": 6 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "color": { "type": "string", "maxLength": 20 },
+        "tagline": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin", "member"] },
+        "crewMember": { "type": "boolean" },
+        "stravaConnected": { "type": "boolean" },
+        "shareInCrew": { "type": "boolean" },
+        "shareWkg": { "type": "boolean" },
+        "goals2027": { "type": "object" },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "cacheExpiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "displayName", "role", "crewMember", "stravaConnected", "shareInCrew", "shareWkg"]
+    },
+    "UserPrivateSettings": {
+      "title": "UserPrivateSettings",
+      "description": "Owner-only private biometric and sensor parameters isolated from other crew members.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "weightKg": { "type": "number" },
+        "ftpWatts": { "type": "number" },
+        "maxHr": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "updatedAt"]
+    },
+    "StravaToken": {
+      "title": "StravaToken",
+      "description": "Server-only OAuth2 tokens for Strava API v3.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "athleteId": { "type": "string", "maxLength": 64 },
+        "accessToken": { "type": "string" },
+        "refreshToken": { "type": "string" },
+        "expiresAt": { "type": "number" },
+        "scope": { "type": "string" }
+      },
+      "required": ["uid", "athleteId", "accessToken", "refreshToken", "expiresAt"]
+    },
+    "CrewInvite": {
+      "title": "CrewInvite",
+      "description": "Server-only one-time email invite code for crew onboarding.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "used"] },
+        "usedBy": { "type": "string", "maxLength": 128 },
+        "usedByName": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["code", "email", "createdBy", "createdAt", "expiresAt", "status"]
+    },
+    "SeasonSummary": {
+      "title": "SeasonSummary",
+      "description": "Server-aggregated 2027 time-series and derived riding metrics without raw GPS.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "season": { "type": "number" },
+        "totals": { "type": "object" },
+        "rhythm": { "type": "object" },
+        "sensor": { "type": "object" },
+        "monthly": { "type": "array" },
+        "weekly": { "type": "array" },
+        "daily": { "type": "array" },
+        "syncedAt": { "type": "string", "maxLength": 64 },
+        "cacheExpiresAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "season", "totals", "rhythm", "sensor", "syncedAt"]
+    },
+    "GranFondoEvent": {
+      "title": "GranFondoEvent",
+      "description": "Admin-managed Gran Fondo race event with dynamic courses.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 100 },
+        "eventDate": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 100 },
+        "isFeatured": { "type": "boolean" },
+        "courses": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "eventDate", "location", "isFeatured", "courses", "createdBy"]
+    },
+    "GranFondoRsvp": {
+      "title": "GranFondoRsvp",
+      "description": "Per-member attendance RSVP, course selection, and target time for a Gran Fondo.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 80 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "courseId": { "type": "string", "maxLength": 80 },
+        "attending": { "type": "boolean" },
+        "targetTimeMin": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["eventId", "ownerId", "courseId", "attending", "targetTimeMin", "updatedAt"]
+    },
+    "GranFondoResult": {
+      "title": "GranFondoResult",
+      "description": "Server-matched race-day summary result for an attending crew member.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 80 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "courseId": { "type": "string", "maxLength": 80 },
+        "distanceKm": { "type": "number" },
+        "elevationM": { "type": "number" },
+        "movingTimeMin": { "type": "number" },
+        "elapsedTimeMin": { "type": "number" },
+        "avgSpeedKmh": { "type": "number" },
+        "readinessSnapshot": { "type": "number" },
+        "deviceName": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["eventId", "uid", "courseId", "distanceKm", "movingTimeMin", "elapsedTimeMin"]
+    },
+    "FeatureRequest": {
+      "title": "FeatureRequest",
+      "description": "Crew-submitted app improvement feedback with upvotes and admin status tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 60 },
+        "category": { "type": "string", "enum": ["metric", "granfondo", "ui", "other"] },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["received", "reviewing", "in_progress", "completed"] },
+        "upvoterUids": { "type": "array" },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "uid", "authorName", "category", "title", "description", "status", "upvoterUids", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "Approved crew member profiles"
+    },
+    "/userPrivateSettings/{uid}": {
+      "schema": "UserPrivateSettings",
+      "description": "Owner-only private biometric settings (weightKg, ftpWatts, maxHr)"
+    },
+    "/stravaTokens/{uid}": {
+      "schema": "StravaToken",
+      "description": "Server-only Strava OAuth2 tokens"
+    },
+    "/crewInvites/{code}": {
+      "schema": "CrewInvite",
+      "description": "Server-only email invite codes"
+    },
+    "/seasonSummaries/{summaryId}": {
+      "schema": "SeasonSummary",
+      "description": "Server-aggregated 2027 riding summaries (doc id: 2027_{uid})"
+    },
+    "/granFondos/{eventId}": {
+      "schema": "GranFondoEvent",
+      "description": "Admin-managed Gran Fondo events"
+    },
+    "/granFondoRsvps/{rsvpId}": {
+      "schema": "GranFondoRsvp",
+      "description": "Member RSVP selections for Gran Fondo events (doc id: {eventId}_{uid})"
+    },
+    "/granFondoResults/{resultId}": {
+      "schema": "GranFondoResult",
+      "description": "Server-matched race-day results (doc id: {eventId}_{uid})"
+    },
+    "/featureRequests/{requestId}": {
+      "schema": "FeatureRequest",
+      "description": "Crew app improvement requests, upvotes, and admin statuses"
+    }
+  }
+}

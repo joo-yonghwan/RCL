@@ -5,6 +5,8 @@ import {
   BookOpen,
   Flag,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   MessageSquarePlus,
   Moon,
   Sun,
@@ -21,6 +23,9 @@ interface ShellProps {
   onOpenFeedback: () => void;
   openFeedbackCount: number;
   lastSyncedLabel: string;
+  signedInUser: { displayName: string; email: string; isAdmin: boolean } | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
   children: ReactNode;
 }
 
@@ -41,6 +46,9 @@ export function Shell({
   onOpenFeedback,
   openFeedbackCount,
   lastSyncedLabel,
+  signedInUser,
+  onSignIn,
+  onSignOut,
   children,
 }: ShellProps) {
   return (
@@ -48,25 +56,24 @@ export function Shell({
       {/* Sticky GNB */}
       <header className="sticky top-0 z-40 h-14 border-b border-[var(--border-color)] bg-[var(--bg-card)]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto h-full px-3 sm:px-5 flex items-center justify-between gap-2">
-          {/* Left: Brand */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          {/* Left: Boxed RCL + Full Name (RideCrew League) always visible */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => onChangeTab('overview')}
-              className="flex items-center gap-2 cursor-pointer shrink-0"
+              className="flex items-center gap-1.5 sm:gap-2 cursor-pointer min-w-0"
             >
-              <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#FC4C02] text-white font-black text-xs tracking-tight shadow-sm">
+              <span className="inline-flex items-center justify-center px-1.5 sm:px-2 h-7 sm:h-8 rounded-lg bg-[#FC4C02] text-white font-black text-[11px] sm:text-xs tracking-wider shadow-sm shrink-0">
                 RCL
               </span>
-              <div className="text-left leading-tight">
-                <div className="text-sm font-extrabold tracking-tight text-[var(--text-primary)] flex items-center gap-1.5">
-                  <span className="hidden sm:inline">RideCrew League</span>
-                  <span className="sm:hidden">RCL</span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--brand-soft)] text-[var(--brand)]">
+              <div className="text-left leading-tight min-w-0">
+                <div className="text-[12px] sm:text-sm font-extrabold tracking-tight text-[var(--text-primary)] flex items-center gap-1.5 whitespace-nowrap">
+                  <span>RideCrew League</span>
+                  <span className="hidden sm:inline text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--brand-soft)] text-[var(--brand)] shrink-0">
                     2027
                   </span>
                 </div>
-                <div className="text-[10px] text-[var(--text-muted)] hidden sm:block">
+                <div className="text-[10px] text-[var(--text-muted)] hidden sm:block truncate">
                   동기화 {lastSyncedLabel}
                 </div>
               </div>
@@ -96,14 +103,14 @@ export function Shell({
             })}
           </nav>
 
-          {/* Right: Theme Toggle, Feedback, Glossary */}
+          {/* Right: Theme Toggle, Feedback, Glossary, Auth */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
               title={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 text-amber-400" />
@@ -117,12 +124,12 @@ export function Shell({
               onClick={onOpenFeedback}
               aria-label="크루 앱 개선 요청"
               title="크루 앱 개선 요청"
-              className="relative inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="relative inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <MessageSquarePlus className="w-4 h-4 text-[var(--brand)]" />
-              <span className="hidden md:inline">개선요청</span>
+              <span className="hidden xl:inline">개선요청</span>
               {openFeedbackCount > 0 && (
-                <span className="num inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--brand)] text-white text-[10px] font-bold">
+                <span className="num absolute -top-1 -right-1 sm:static inline-flex items-center justify-center min-w-[15px] h-[15px] sm:min-w-[16px] sm:h-[16px] px-1 rounded-full bg-[var(--brand)] text-white text-[9px] sm:text-[10px] font-bold">
                   {openFeedbackCount}
                 </span>
               )}
@@ -133,11 +140,34 @@ export function Shell({
               onClick={onOpenGlossary}
               aria-label="지표 사전 열기"
               title="전체 지표 사전"
-              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <BookOpen className="w-4 h-4 text-[var(--accent-blue)]" />
-              <span className="hidden md:inline">지표사전</span>
+              <span className="hidden xl:inline">지표사전</span>
             </button>
+
+            {signedInUser ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                title={`${signedInUser.displayName} (${signedInUser.email}) — 로그아웃`}
+                className="inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-rose-500/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <span className="max-w-[54px] sm:max-w-[76px] truncate hidden sm:inline">
+                  {signedInUser.displayName}
+                </span>
+                <LogOut className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-3 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-[11px] sm:text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>로그인</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

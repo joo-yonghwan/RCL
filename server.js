@@ -1,23 +1,750 @@
-import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { sendCrewInviteEmail } from './server/emailInvite.js';
+import { aggregate2027Activities, matchGranFondoRaceResults } from './server/stravaAggregator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const firebaseConfigPath = path.join(__dirname, 'firebase-applet-config.json');
+const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8'));
+
+// Initialize Firebase Admin SDK with ADC (works automatically on Cloud Run & gcloud ADC)
+const adminApp =
+  getApps()[0] ||
+  initializeApp({
+    projectId: firebaseConfig.projectId,
+    ...(process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+      ? { credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)) }
+      : {}),
+  });
+
+const adminAuth = getAuth(adminApp);
+const db = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 const distDir = path.join(__dirname, 'dist');
 
-app.use(express.json());
+const RIDER_COLORS = ['#FC4C02', '#2563EB', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#06B6D4', '#84CC16'];
+const STRAVA_2027_AFTER_EPOCH = Math.floor(Date.UTC(2027, 0, 1, 0, 0, 0) / 1000);
+const OAUTH_STATE_SECRET = process.env.STRAVA_STATE_SECRET || process.env.STRAVA_CLIENT_SECRET || 'rcl-2027-oauth-state';
 
+const DEFAULT_GRAN_FONDOS = [
+  {
+    id: 'gf-seorak-2027',
+    title: '설악 그란폰도 2027',
+    eventDate: '2027-05-15',
+    location: '강원 인제군 상남면',
+    isFeatured: true,
+    courses: [
+      { id: 'seorak-gran', name: '그란폰도 (208km)', distanceKm: 208, elevationM: 3600, cutoffHours: 12 },
+      { id: 'seorak-medio', name: '메디오폰도 (105km)', distanceKm: 105, elevationM: 2050, cutoffHours: 7 },
+    ],
+  },
+  {
+    id: 'gf-hwacheon-2027',
+    title: '화천 DMZ 랠리 2027',
+    eventDate: '2027-04-04',
+    location: '강원 화천군 생활체육공원',
+    isFeatured: false,
+    courses: [
+      { id: 'dmz-74', name: '정식 코스 (74km)', distanceKm: 74, elevationM: 1240, cutoffHours: 5 },
+    ],
+  },
+  {
+    id: 'gf-baekdu-2027',
+    title: '백두대간 그란폰도 2027',
+    eventDate: '2027-10-23',
+    location: '경북 영주시 동양대학교',
+    isFeatured: false,
+    courses: [
+      { id: 'baekdu-121', name: '그란폰도 (121km)', distanceKm: 121, elevationM: 2350, cutoffHours: 6.5 },
+    ],
+  },
+];
+
+app.use(express.json({ limit: '512kb' }));
+
+function getPublicOrigin(req) {
+  if (process.env.APP_PUBLIC_URL) return process.env.APP_PUBLIC_URL.replace(/\/$/, '');
+  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+function makeInitials(name = '') {
+  const clean = name.trim();
+  if (!clean) return '크루';
+  if (/^[가-힣]+$/.test(clean) && clean.length >= 2) return clean.slice(-2);
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function signState(payloadObj) {
+  const encoded = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+  const sig = crypto.createHmac('sha256', OAUTH_STATE_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyState(stateStr) {
+  if (!stateStr || !stateStr.includes('.')) return null;
+  const [encoded, sig] = stateStr.split('.');
+  const expected = crypto.createHmac('sha256', OAUTH_STATE_SECRET).update(encoded).digest('base64url');
+  if (sig !== expected) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!parsed.uid || Date.now() - Number(parsed.ts || 0) > 15 * 60 * 1000) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function requireAuth(req, res, next) {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: '로그인이 필요합니다.' });
+  }
+  const idToken = authHeader.slice(7).trim();
+  try {
+    const decoded = await adminAuth.verifyIdToken(idToken);
+    req.authUser = decoded;
+    return next();
+  } catch (err) {
+    return res.status(401).json({
+      error: '인증 토큰 검증에 실패했습니다.',
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+async function requireCrew(req, res, next) {
+  const snap = await db.collection('users').doc(req.authUser.uid).get();
+  if (!snap.exists || snap.data()?.crewMember !== true) {
+    return res.status(403).json({ error: '크루 초대 코드 승인이 필요합니다.' });
+  }
+  req.crewUser = snap.data();
+  return next();
+}
+
+async function requireAdmin(req, res, next) {
+  if (req.crewUser?.role !== 'admin') {
+    return res.status(403).json({ error: '크루장(Admin) 전용 기능입니다.' });
+  }
+  return next();
+}
+
+async function ensureDefaultGranFondos(adminUid) {
+  const existing = await db.collection('granFondos').limit(1).get();
+  if (!existing.empty) return;
+  const batch = db.batch();
+  const nowIso = new Date().toISOString();
+  for (const ev of DEFAULT_GRAN_FONDOS) {
+    batch.set(db.collection('granFondos').doc(ev.id), {
+      ...ev,
+      createdBy: adminUid,
+      createdAt: nowIso,
+    });
+  }
+  await batch.commit();
+}
+
+async function refreshStravaTokenIfNeeded(uid, tokenData) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (Number(tokenData.expiresAt) > nowSec + 300) {
+    return tokenData.accessToken;
+  }
+  const clientId = process.env.STRAVA_CLIENT_ID;
+  const clientSecret = process.env.STRAVA_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    throw new Error('STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET 환경변수가 설정되지 않았습니다.');
+  }
+  const resp = await fetch('https://www.strava.com/oauth/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: tokenData.refreshToken,
+    }),
+  });
+  if (!resp.ok) {
+    throw new Error(`Strava 토큰 갱신 실패 (${resp.status})`);
+  }
+  const data = await resp.json();
+  await db.collection('stravaTokens').doc(uid).set(
+    {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      expiresAt: Number(data.expires_at),
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+  return data.access_token;
+}
+
+async function syncStravaForUid(uid) {
+  const tokenSnap = await db.collection('stravaTokens').doc(uid).get();
+  if (!tokenSnap.exists) {
+    throw new Error('연결된 Strava 토큰이 없습니다.');
+  }
+  const accessToken = await refreshStravaTokenIfNeeded(uid, tokenSnap.data());
+
+  // Paginated fetch of 2027 activities (200 per page -> typically 1~2 calls total!)
+  const allActivities = [];
+  for (let page = 1; page <= 5; page++) {
+    const url = `https://www.strava.com/api/v3/athlete/activities?after=${STRAVA_2027_AFTER_EPOCH}&per_page=200&page=${page}`;
+    const resp = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!resp.ok) {
+      throw new Error(`Strava 활동 조회 실패 (${resp.status})`);
+    }
+    const batch = await resp.json();
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    allActivities.push(...batch);
+    if (batch.length < 200) break;
+  }
+
+  const [userSnap, privSnap, gfSnap, rsvpSnap] = await Promise.all([
+    db.collection('users').doc(uid).get(),
+    db.collection('userPrivateSettings').doc(uid).get(),
+    db.collection('granFondos').get(),
+    db.collection('granFondoRsvps').where('ownerId', '==', uid).get(),
+  ]);
+
+  const userData = userSnap.data() || {};
+  const privData = privSnap.exists ? privSnap.data() : {};
+
+  // Aggregate strictly in memory; discard raw activities/GPS!
+  const summary = aggregate2027Activities(allActivities, {
+    privateSettings: privData,
+    shareWkg: Boolean(userData.shareWkg),
+    nowDate: new Date(),
+  });
+
+  await db.collection('seasonSummaries').doc(`2027_${uid}`).set({
+    uid,
+    ...summary,
+  });
+
+  await db.collection('users').doc(uid).set(
+    {
+      stravaConnected: true,
+      lastSyncedAt: summary.syncedAt,
+      cacheExpiresAt: summary.cacheExpiresAt,
+    },
+    { merge: true }
+  );
+
+  // Match race-day Gran Fondo summaries
+  const events = gfSnap.docs.map((d) => d.data());
+  const userRsvps = rsvpSnap.docs.map((d) => d.data());
+  const matchedResults = matchGranFondoRaceResults(
+    allActivities,
+    events,
+    userRsvps,
+    privData.ftpWatts || null
+  );
+  for (const resObj of matchedResults) {
+    await db.collection('granFondoResults').doc(`${resObj.eventId}_${uid}`).set({
+      uid,
+      ...resObj,
+      syncedAt: summary.syncedAt,
+    });
+  }
+
+  return summary;
+}
+
+async function purgeUserStravaData(uid) {
+  const tokenSnap = await db.collection('stravaTokens').doc(uid).get();
+  if (tokenSnap.exists) {
+    const accessToken = tokenSnap.data()?.accessToken;
+    if (accessToken) {
+      fetch('https://www.strava.com/oauth/deauthorize', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }).catch(() => {});
+    }
+    await db.collection('stravaTokens').doc(uid).delete();
+  }
+  await db.collection('seasonSummaries').doc(`2027_${uid}`).delete().catch(() => {});
+  const resSnap = await db.collection('granFondoResults').where('uid', '==', uid).get();
+  if (!resSnap.empty) {
+    const batch = db.batch();
+    resSnap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  await db.collection('users').doc(uid).set(
+    {
+      stravaConnected: false,
+      lastSyncedAt: '미연동',
+      cacheExpiresAt: '',
+    },
+    { merge: true }
+  );
+}
+
+// ---------- Health & Config ----------
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'RCL', season: 2027 });
+  res.json({
+    status: 'ok',
+    service: 'RCL',
+    season: 2027,
+    stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
+    mailConfigured: Boolean(process.env.RESEND_API_KEY),
+  });
 });
 
-app.use(express.static(distDir));
+// ---------- Auth Bootstrap & First Admin ----------
+app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
+  try {
+    const { uid, email = '', name = '', picture = '' } = req.authUser;
+    const userRef = db.collection('users').doc(uid);
+    const snap = await userRef.get();
 
+    if (snap.exists) {
+      const existing = snap.data();
+      if (existing.crewMember) {
+        await ensureDefaultGranFondos(uid);
+      }
+      return res.json({
+        user: existing,
+        needsInvite: !existing.crewMember,
+        stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
+      });
+    }
+
+    // Check if an admin already exists; first user automatically becomes Crew Admin!
+    const adminCheck = await db.collection('users').where('role', '==', 'admin').limit(1).get();
+    const isFirstUser = adminCheck.empty;
+    const allUsersCount = (await db.collection('users').count().get()).data().count;
+    const displayName = (name || email.split('@')[0] || '라이더').slice(0, 40);
+
+    const newUser = {
+      uid,
+      displayName,
+      initials: makeInitials(displayName),
+      photoURL: picture || '',
+      color: RIDER_COLORS[allUsersCount % RIDER_COLORS.length],
+      tagline: isFirstUser ? 'RCL 크루장 · 2027 시즌' : 'RCL 2027 크루원',
+      role: isFirstUser ? 'admin' : 'member',
+      crewMember: isFirstUser,
+      stravaConnected: false,
+      shareInCrew: true,
+      shareWkg: false,
+      goals2027: { distanceKm: 6000, elevationM: 70000 },
+      lastSyncedAt: '미연동',
+      cacheExpiresAt: '',
+      createdAt: new Date().toISOString(),
+    };
+
+    await userRef.set(newUser);
+    if (isFirstUser) {
+      await ensureDefaultGranFondos(uid);
+    }
+
+    return res.json({
+      user: newUser,
+      needsInvite: !newUser.crewMember,
+      bootstrappedAsAdmin: isFirstUser,
+      stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
+    });
+  } catch (err) {
+    console.error('bootstrap error:', err);
+    return res.status(500).json({ error: '사용자 초기화 중 오류가 발생했습니다.' });
+  }
+});
+
+// ---------- Email Invite Code Flow ----------
+app.post('/api/invites/redeem', requireAuth, async (req, res) => {
+  try {
+    const rawCode = String(req.body?.code || '').trim().toUpperCase();
+    if (!rawCode) return res.status(400).json({ error: '초대 코드를 입력해 주세요.' });
+
+    const invRef = db.collection('crewInvites').doc(rawCode);
+    const invSnap = await invRef.get();
+    if (!invSnap.exists) {
+      return res.status(404).json({ error: '존재하지 않는 초대 코드입니다.' });
+    }
+    const inv = invSnap.data();
+    if (inv.status !== 'pending') {
+      return res.status(400).json({ error: '이미 사용된 초대 코드입니다.' });
+    }
+    if (new Date(inv.expiresAt).getTime() < Date.now()) {
+      return res.status(400).json({ error: '만료된 초대 코드입니다. 크루장에게 재발급을 요청해 주세요.' });
+    }
+    const userEmail = String(req.authUser.email || '').toLowerCase();
+    if (inv.email && inv.email !== '*' && inv.email.toLowerCase() !== userEmail) {
+      return res.status(403).json({
+        error: `이 초대 코드는 ${inv.email} 계정 전용입니다. 초대받은 이메일로 로그인해 주세요.`,
+      });
+    }
+
+    const { uid } = req.authUser;
+    const userSnap = await db.collection('users').doc(uid).get();
+    const displayName = userSnap.data()?.displayName || req.authUser.name || userEmail;
+
+    const batch = db.batch();
+    batch.update(invRef, {
+      status: 'used',
+      usedBy: uid,
+      usedByName: displayName,
+      usedAt: new Date().toISOString(),
+    });
+    batch.set(db.collection('users').doc(uid), { crewMember: true }, { merge: true });
+    await batch.commit();
+
+    const updated = (await db.collection('users').doc(uid).get()).data();
+    return res.json({ ok: true, user: updated });
+  } catch (err) {
+    console.error('redeem invite error:', err);
+    return res.status(500).json({ error: '초대 코드 확인 중 오류가 발생했습니다.' });
+  }
+});
+
+app.get('/api/invites', requireAuth, requireCrew, requireAdmin, async (_req, res) => {
+  try {
+    const snap = await db.collection('crewInvites').orderBy('createdAt', 'desc').limit(30).get();
+    return res.json({ invites: snap.docs.map((d) => d.data()) });
+  } catch (err) {
+    console.error('list invites error:', err);
+    return res.status(500).json({ error: '초대 목록 조회 실패' });
+  }
+});
+
+app.post('/api/invites', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: '올바른 이메일 주소를 입력해 주세요.' });
+    }
+    const num = crypto.randomInt(100000, 999999);
+    const code = `RCL-${num}`;
+    const now = new Date();
+    const expires = new Date(now.getTime() + 7 * 86400000);
+    const inviteDoc = {
+      code,
+      email,
+      createdBy: req.authUser.uid,
+      createdAt: now.toISOString(),
+      expiresAt: expires.toISOString().slice(0, 10),
+      status: 'pending',
+    };
+    await db.collection('crewInvites').doc(code).set(inviteDoc);
+
+    const mailResult = await sendCrewInviteEmail({
+      toEmail: email,
+      code,
+      inviterName: req.crewUser.displayName || '크루장',
+      appUrl: getPublicOrigin(req),
+      expiresAt: inviteDoc.expiresAt,
+    });
+
+    return res.status(201).json({ invite: inviteDoc, mail: mailResult });
+  } catch (err) {
+    console.error('create invite error:', err);
+    return res.status(500).json({ error: '초대 코드 생성 실패' });
+  }
+});
+
+// ---------- User Profile & Goals ----------
+app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const updates = {};
+    if (req.body.goals2027) {
+      const dist = Number(req.body.goals2027.distanceKm);
+      const elev = Number(req.body.goals2027.elevationM);
+      if (Number.isFinite(dist) && dist >= 100 && dist <= 100000 && Number.isFinite(elev) && elev >= 100 && elev <= 1000000) {
+        updates.goals2027 = { distanceKm: Math.round(dist), elevationM: Math.round(elev) };
+      }
+    }
+    if (typeof req.body.shareInCrew === 'boolean') updates.shareInCrew = req.body.shareInCrew;
+    if (typeof req.body.shareWkg === 'boolean') updates.shareWkg = req.body.shareWkg;
+    if (typeof req.body.tagline === 'string') updates.tagline = req.body.tagline.trim().slice(0, 100);
+
+    await db.collection('users').doc(uid).set(updates, { merge: true });
+    const updated = (await db.collection('users').doc(uid).get()).data();
+    return res.json({ user: updated });
+  } catch (err) {
+    console.error('update profile error:', err);
+    return res.status(500).json({ error: '프로필 저장 실패' });
+  }
+});
+
+// ---------- Gran Fondo (Admin Creation) ----------
+app.post('/api/granfondos', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const title = String(req.body?.title || '').trim().slice(0, 100);
+    const eventDate = String(req.body?.eventDate || '').trim();
+    const location = String(req.body?.location || '').trim().slice(0, 100);
+    const courseName = String(req.body?.courseName || '').trim().slice(0, 60);
+    const distanceKm = Number(req.body?.distanceKm);
+    const elevationM = Number(req.body?.elevationM);
+    const cutoffHours = Number(req.body?.cutoffHours);
+    const isFeatured = Boolean(req.body?.isFeatured);
+
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || !location || !Number.isFinite(distanceKm)) {
+      return res.status(400).json({ error: '대회 필수 항목을 확인해 주세요.' });
+    }
+
+    const id = `gf-${Date.now()}`;
+    const courseId = `${id}-main`;
+
+    const batch = db.batch();
+    if (isFeatured) {
+      const prevFeatured = await db.collection('granFondos').where('isFeatured', '==', true).get();
+      prevFeatured.docs.forEach((d) => batch.update(d.ref, { isFeatured: false }));
+    }
+
+    const eventDoc = {
+      id,
+      title,
+      eventDate,
+      location,
+      isFeatured,
+      courses: [
+        {
+          id: courseId,
+          name: courseName || `그란폰도 (${distanceKm}km)`,
+          distanceKm: Math.round(distanceKm),
+          elevationM: Math.round(elevationM || 1500),
+          cutoffHours: Number.isFinite(cutoffHours) ? cutoffHours : 8,
+        },
+      ],
+      createdBy: req.authUser.uid,
+      createdAt: new Date().toISOString(),
+    };
+    batch.set(db.collection('granFondos').doc(id), eventDoc);
+    await batch.commit();
+
+    return res.status(201).json({ event: eventDoc });
+  } catch (err) {
+    console.error('create granfondo error:', err);
+    return res.status(500).json({ error: '그란폰도 등록 실패' });
+  }
+});
+
+// ---------- Crew Feedback Board ----------
+app.post('/api/feedback', requireAuth, requireCrew, async (req, res) => {
+  try {
+    const category = ['metric', 'granfondo', 'ui', 'other'].includes(req.body?.category)
+      ? req.body.category
+      : 'other';
+    const title = String(req.body?.title || '').trim().slice(0, 120);
+    const description = String(req.body?.description || '').trim().slice(0, 1000);
+    if (!title || !description) {
+      return res.status(400).json({ error: '제목과 내용을 모두 입력해 주세요.' });
+    }
+    const id = `fb-${Date.now()}`;
+    const doc = {
+      id,
+      uid: req.authUser.uid,
+      authorName: req.crewUser.displayName || '크루원',
+      category,
+      title,
+      description,
+      status: 'received',
+      upvoterUids: [req.authUser.uid],
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    await db.collection('featureRequests').doc(id).set(doc);
+    return res.status(201).json({ item: doc });
+  } catch (err) {
+    console.error('create feedback error:', err);
+    return res.status(500).json({ error: '개선 요청 등록 실패' });
+  }
+});
+
+app.post('/api/feedback/:id/vote', requireAuth, requireCrew, async (req, res) => {
+  try {
+    const ref = db.collection('featureRequests').doc(req.params.id);
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const cur = snap.data();
+      const set = new Set(Array.isArray(cur.upvoterUids) ? cur.upvoterUids : []);
+      if (set.has(req.authUser.uid)) set.delete(req.authUser.uid);
+      else set.add(req.authUser.uid);
+      const next = [...set];
+      tx.update(ref, { upvoterUids: next });
+      return { ...cur, upvoterUids: next };
+    });
+    if (!result) return res.status(404).json({ error: '요청을 찾을 수 없습니다.' });
+    return res.json({ item: result });
+  } catch (err) {
+    console.error('vote feedback error:', err);
+    return res.status(500).json({ error: '공감 투표 처리 실패' });
+  }
+});
+
+app.patch('/api/feedback/:id', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const status = ['received', 'reviewing', 'in_progress', 'completed'].includes(req.body?.status)
+      ? req.body.status
+      : null;
+    if (!status) return res.status(400).json({ error: '올바른 상태값이 아닙니다.' });
+
+    const updates = { status, updatedAt: new Date().toISOString() };
+    if (typeof req.body.adminNote === 'string') {
+      updates.adminNote = req.body.adminNote.trim().slice(0, 500);
+    }
+    const ref = db.collection('featureRequests').doc(req.params.id);
+    await ref.update(updates);
+    const updated = (await ref.get()).data();
+    return res.json({ item: updated });
+  } catch (err) {
+    console.error('update feedback status error:', err);
+    return res.status(500).json({ error: '상태 변경 실패' });
+  }
+});
+
+// ---------- Strava OAuth2, Sync, Disconnect & Webhook ----------
+app.get('/api/strava/connect-url', requireAuth, requireCrew, (req, res) => {
+  const clientId = process.env.STRAVA_CLIENT_ID;
+  const clientSecret = process.env.STRAVA_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    return res.status(503).json({
+      error: 'Strava API 앱 키(STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET)가 아직 서버에 등록되지 않았습니다.',
+      needsSetup: true,
+    });
+  }
+  const state = signState({
+    uid: req.authUser.uid,
+    nonce: crypto.randomBytes(8).toString('hex'),
+    ts: Date.now(),
+  });
+  const redirectUri = `${getPublicOrigin(req)}/api/strava/callback`;
+  const params = new URLSearchParams({
+    client_id: clientId,
+    response_type: 'code',
+    redirect_uri: redirectUri,
+    approval_prompt: 'auto',
+    scope: 'read,activity:read',
+    state,
+  });
+  return res.json({ url: `https://www.strava.com/oauth/authorize?${params.toString()}` });
+});
+
+app.get('/api/strava/callback', async (req, res) => {
+  const { code, state, error: oauthErr } = req.query;
+  if (oauthErr) {
+    return res.redirect(`/?tab=myride&strava=denied`);
+  }
+  const parsed = verifyState(String(state || ''));
+  if (!parsed || !code) {
+    return res.redirect(`/?tab=myride&strava=invalid_state`);
+  }
+  try {
+    const resp = await fetch('https://www.strava.com/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: process.env.STRAVA_CLIENT_ID,
+        client_secret: process.env.STRAVA_CLIENT_SECRET,
+        code: String(code),
+        grant_type: 'authorization_code',
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Token exchange failed (${resp.status})`);
+    }
+    const tokenRes = await resp.json();
+    const athleteId = String(tokenRes.athlete?.id || '');
+
+    await db.collection('stravaTokens').doc(parsed.uid).set({
+      uid: parsed.uid,
+      athleteId,
+      accessToken: tokenRes.access_token,
+      refreshToken: tokenRes.refresh_token,
+      expiresAt: Number(tokenRes.expires_at),
+      scope: String(req.query.scope || 'read,activity:read'),
+      updatedAt: new Date().toISOString(),
+    });
+    await db.collection('users').doc(parsed.uid).set(
+      {
+        stravaConnected: true,
+      },
+      { merge: true }
+    );
+
+    await syncStravaForUid(parsed.uid);
+    return res.redirect(`/?tab=myride&strava=connected`);
+  } catch (err) {
+    console.error('strava callback error:', err);
+    return res.redirect(`/?tab=myride&strava=error`);
+  }
+});
+
+app.post('/api/strava/sync', requireAuth, requireCrew, async (req, res) => {
+  try {
+    const summary = await syncStravaForUid(req.authUser.uid);
+    return res.json({ ok: true, summary });
+  } catch (err) {
+    console.error('strava sync error:', err);
+    return res.status(400).json({
+      error: err instanceof Error ? err.message : 'Strava 동기화 실패',
+    });
+  }
+});
+
+app.post('/api/strava/disconnect', requireAuth, requireCrew, async (req, res) => {
+  try {
+    await purgeUserStravaData(req.authUser.uid);
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('strava disconnect error:', err);
+    return res.status(500).json({ error: 'Strava 연동 해제 중 오류가 발생했습니다.' });
+  }
+});
+
+// Strava Webhook verification & event receiver (Policy §7.4 deauth deletion)
+app.get('/api/strava/webhook', (req, res) => {
+  const verifyToken = process.env.STRAVA_WEBHOOK_VERIFY_TOKEN || 'rcl-webhook-verify';
+  if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === verifyToken) {
+    return res.json({ 'hub.challenge': req.query['hub.challenge'] });
+  }
+  return res.status(403).json({ error: 'Invalid verify token' });
+});
+
+app.post('/api/strava/webhook', async (req, res) => {
+  res.status(200).json({ received: true });
+  try {
+    const { object_type, aspect_type, owner_id, updates } = req.body || {};
+    if (!owner_id) return;
+    const tokenSnap = await db
+      .collection('stravaTokens')
+      .where('athleteId', '==', String(owner_id))
+      .limit(1)
+      .get();
+    if (tokenSnap.empty) return;
+    const uid = tokenSnap.docs[0].id;
+
+    if (object_type === 'athlete' && updates?.authorized === 'false') {
+      await purgeUserStravaData(uid);
+      return;
+    }
+    if (object_type === 'activity' && ['create', 'update', 'delete'].includes(aspect_type)) {
+      await syncStravaForUid(uid);
+    }
+  } catch (err) {
+    console.error('strava webhook processing error:', err);
+  }
+});
+
+// ---------- Static SPA Serving ----------
+app.use(express.static(distDir));
 app.get('/{*splat}', (_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));
 });

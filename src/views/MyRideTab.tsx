@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
@@ -24,40 +24,60 @@ import type {
   UserRole,
 } from '../types';
 
+export interface InviteCreateResult {
+  invite: CrewInvite;
+  mailDelivered: boolean;
+  mailReason?: string;
+}
+
 interface MyRideTabProps {
   currentUser: RiderProfile;
   currentRole: UserRole;
+  isLiveAuthenticated: boolean;
+  stravaConfigured: boolean;
   onToggleRolePreview: () => void;
   connectedStravaCount: number;
-  onUpdateGoals: (distanceKm: number, elevationM: number) => void;
+  onUpdateGoals: (distanceKm: number, elevationM: number) => Promise<void> | void;
   onUpdatePrivateSettings: (payload: {
     weightKg: number | null;
     ftpWatts: number | null;
     maxHr: number | null;
     shareInCrew: boolean;
     shareWkg: boolean;
-  }) => void;
-  onManualSync: () => void;
-  onToggleStravaConnection: () => void;
+  }) => Promise<void> | void;
+  onManualSync: () => Promise<void> | void;
+  onConnectStrava: () => Promise<void> | void;
+  onDisconnectStrava: () => Promise<void> | void;
   invites: CrewInvite[];
-  onCreateInvite: (email: string) => CrewInvite;
+  onCreateInvite: (email: string) => Promise<InviteCreateResult | null>;
   onOpenOnboardingPreview: () => void;
   feedbackItems: FeedbackItem[];
-  onCreateFeedback: (payload: { category: FeedbackCategory; title: string; description: string }) => void;
-  onToggleFeedbackUpvote: (id: string) => void;
-  onUpdateFeedbackStatus: (id: string, status: FeedbackStatus, adminNote?: string) => void;
+  onCreateFeedback: (payload: {
+    category: FeedbackCategory;
+    title: string;
+    description: string;
+  }) => Promise<void> | void;
+  onToggleFeedbackUpvote: (id: string) => Promise<void> | void;
+  onUpdateFeedbackStatus: (
+    id: string,
+    status: FeedbackStatus,
+    adminNote?: string
+  ) => Promise<void> | void;
   onSelectMetricInfo: (metricId: string) => void;
 }
 
 export function MyRideTab({
   currentUser,
   currentRole,
+  isLiveAuthenticated,
+  stravaConfigured,
   onToggleRolePreview,
   connectedStravaCount,
   onUpdateGoals,
   onUpdatePrivateSettings,
   onManualSync,
-  onToggleStravaConnection,
+  onConnectStrava,
+  onDisconnectStrava,
   invites,
   onCreateInvite,
   onOpenOnboardingPreview,
@@ -81,12 +101,34 @@ export function MyRideTab({
   const [shareInCrew, setShareInCrew] = useState(currentUser.shareInCrew);
   const [shareWkg, setShareWkg] = useState(currentUser.shareWkg);
   const [savedNotice, setSavedNotice] = useState('');
+  const [errorNotice, setErrorNotice] = useState('');
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   // Admin email invite state
   const [inviteEmail, setInviteEmail] = useState('');
-  const [latestInvite, setLatestInvite] = useState<CrewInvite | null>(null);
+  const [latestInviteRes, setLatestInviteRes] = useState<InviteCreateResult | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [issuingInvite, setIssuingInvite] = useState(false);
+
+  useEffect(() => {
+    setGoalKm(currentUser.goals2027.distanceKm);
+    setGoalElev(currentUser.goals2027.elevationM);
+    setWeightKg(currentUser.privateSettings.weightKg?.toString() ?? '');
+    setFtpWatts(currentUser.privateSettings.ftpWatts?.toString() ?? '');
+    setMaxHr(currentUser.privateSettings.maxHr?.toString() ?? '');
+    setShareInCrew(currentUser.shareInCrew);
+    setShareWkg(currentUser.shareWkg);
+  }, [
+    currentUser.uid,
+    currentUser.goals2027.distanceKm,
+    currentUser.goals2027.elevationM,
+    currentUser.privateSettings.weightKg,
+    currentUser.privateSettings.ftpWatts,
+    currentUser.privateSettings.maxHr,
+    currentUser.shareInCrew,
+    currentUser.shareWkg,
+  ]);
 
   const distPct = Math.min(
     100,
@@ -98,42 +140,72 @@ export function MyRideTab({
   );
 
   const showNotice = (msg: string) => {
+    setErrorNotice('');
     setSavedNotice(msg);
-    setTimeout(() => setSavedNotice(''), 2600);
+    setTimeout(() => setSavedNotice(''), 3200);
   };
 
-  const handleSaveGoals = (e: React.FormEvent) => {
+  const showError = (err: unknown) => {
+    setSavedNotice('');
+    setErrorNotice(err instanceof Error ? err.message : String(err));
+  };
+
+  const handleSaveGoals = async (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateGoals(Math.max(500, Number(goalKm) || 5000), Math.max(5000, Number(goalElev) || 50000));
-    showNotice('2027 연간 목표가 저장되었습니다.');
+    try {
+      await onUpdateGoals(
+        Math.max(500, Number(goalKm) || 5000),
+        Math.max(5000, Number(goalElev) || 50000)
+      );
+      showNotice('2027 연간 목표가 저장되었습니다.');
+    } catch (err) {
+      showError(err);
+    }
   };
 
-  const handleSavePrivate = (e: React.FormEvent) => {
+  const handleSavePrivate = async (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdatePrivateSettings({
-      weightKg: weightKg ? Number(weightKg) : null,
-      ftpWatts: ftpWatts ? Number(ftpWatts) : null,
-      maxHr: maxHr ? Number(maxHr) : null,
-      shareInCrew,
-      shareWkg,
-    });
-    showNotice('신체·센서 및 공유 설정이 반영되었습니다.');
+    try {
+      await onUpdatePrivateSettings({
+        weightKg: weightKg ? Number(weightKg) : null,
+        ftpWatts: ftpWatts ? Number(ftpWatts) : null,
+        maxHr: maxHr ? Number(maxHr) : null,
+        shareInCrew,
+        shareWkg,
+      });
+      showNotice('신체·센서 및 공유 설정이 안전하게 저장되었습니다.');
+    } catch (err) {
+      showError(err);
+    }
   };
 
-  const handleIssueInvite = (e: React.FormEvent) => {
+  const handleIssueInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
-    const created = onCreateInvite(inviteEmail.trim());
-    setLatestInvite(created);
-    setInviteEmail('');
-    showNotice(`${created.email}로 초대 코드(${created.code}) 발송 미리보기가 생성되었습니다.`);
+    setIssuingInvite(true);
+    try {
+      const created = await onCreateInvite(inviteEmail.trim());
+      if (created) {
+        setLatestInviteRes(created);
+        setInviteEmail('');
+        showNotice(
+          created.mailDelivered
+            ? `${created.invite.email}로 초대 메일을 발송했습니다.`
+            : `초대 코드(${created.invite.code})가 생성되었습니다. 코드를 복사해 전달해 주세요.`
+        );
+      }
+    } catch (err) {
+      showError(err);
+    } finally {
+      setIssuingInvite(false);
+    }
   };
 
   const copyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
     } catch {
-      // ignore clipboard errors in restricted contexts
+      // ignore clipboard errors
     }
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 1800);
@@ -144,6 +216,11 @@ export function MyRideTab({
       {savedNotice && (
         <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
           ✓ {savedNotice}
+        </div>
+      )}
+      {errorNotice && (
+        <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 px-4 py-2.5 text-xs font-semibold text-rose-600 dark:text-rose-300">
+          ! {errorNotice}
         </div>
       )}
 
@@ -355,7 +432,7 @@ export function MyRideTab({
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
                 Strava 계정 연동 관리
               </h3>
@@ -370,8 +447,14 @@ export function MyRideTab({
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              2027년 로드+실내 활동 요약만 집계하며 GPS 경로 원본은 저장하지 않습니다 · 캐시 TTL 7일 (만료: {currentUser.cacheExpiresAt})
+              2027년 로드+실내 활동 요약만 집계하며 GPS 경로 원본은 저장하지 않습니다 · 캐시 TTL 7일{' '}
+              {currentUser.cacheExpiresAt ? `(만료: ${currentUser.cacheExpiresAt})` : ''}
             </p>
+            {isLiveAuthenticated && !stravaConfigured && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                ※ 실데이터 연동을 위해 Strava API 앱 키(Client ID · Secret) 설정이 필요합니다.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -379,14 +462,22 @@ export function MyRideTab({
               <>
                 <button
                   type="button"
-                  onClick={() => {
-                    onManualSync();
-                    showNotice('2027년 Strava 요약 집계를 최신화했습니다.');
+                  disabled={syncing}
+                  onClick={async () => {
+                    setSyncing(true);
+                    try {
+                      await onManualSync();
+                      showNotice('2027년 Strava 요약 집계를 최신화했습니다.');
+                    } catch (err) {
+                      showError(err);
+                    } finally {
+                      setSyncing(false);
+                    }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  지금 동기화
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                  {syncing ? '동기화 중...' : '지금 동기화'}
                 </button>
                 <button
                   type="button"
@@ -400,9 +491,12 @@ export function MyRideTab({
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  onToggleStravaConnection();
-                  showNotice('Strava 계정이 다시 연결되었습니다.');
+                onClick={async () => {
+                  try {
+                    await onConnectStrava();
+                  } catch (err) {
+                    showError(err);
+                  }
                 }}
                 className="px-4 py-2.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-extrabold tracking-wide cursor-pointer"
               >
@@ -427,10 +521,14 @@ export function MyRideTab({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onToggleStravaConnection();
-                  setConfirmDisconnect(false);
-                  showNotice('Strava 연동이 해제되고 데이터가 즉시 삭제되었습니다.');
+                onClick={async () => {
+                  try {
+                    await onDisconnectStrava();
+                    setConfirmDisconnect(false);
+                    showNotice('Strava 연동이 해제되고 데이터가 즉시 삭제되었습니다.');
+                  } catch (err) {
+                    showError(err);
+                  }
                 }}
                 className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer"
               >
@@ -484,29 +582,41 @@ export function MyRideTab({
             </div>
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold cursor-pointer shrink-0"
+              disabled={issuingInvite}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] disabled:opacity-60 text-white text-xs font-bold cursor-pointer shrink-0"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              초대 코드 메일 발송
+              {issuingInvite ? '발급 중...' : '초대 코드 메일 발송'}
             </button>
           </form>
 
-          {latestInvite && (
+          {latestInviteRes && (
             <div className="rounded-xl bg-[var(--brand-soft)] border border-[var(--brand)]/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div>
                 <div className="font-bold text-[var(--text-primary)]">
-                  발송 완료: {latestInvite.email}
+                  {latestInviteRes.mailDelivered
+                    ? `메일 발송 완료: ${latestInviteRes.invite.email}`
+                    : `코드 발급 완료: ${latestInviteRes.invite.email}`}
                 </div>
                 <div className="text-[var(--text-secondary)] mt-0.5">
-                  1회용 초대 코드: <code className="font-mono font-bold text-[var(--brand)]">{latestInvite.code}</code> (만료일 {latestInvite.expiresAt})
+                  1회용 초대 코드:{' '}
+                  <code className="font-mono font-bold text-[var(--brand)]">
+                    {latestInviteRes.invite.code}
+                  </code>{' '}
+                  (만료일 {latestInviteRes.invite.expiresAt})
                 </div>
+                {!latestInviteRes.mailDelivered && latestInviteRes.mailReason && (
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    {latestInviteRes.mailReason}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
-                onClick={() => copyCode(latestInvite.code)}
+                onClick={() => copyCode(latestInviteRes.invite.code)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-xs font-semibold cursor-pointer"
               >
-                {copiedCode === latestInvite.code ? (
+                {copiedCode === latestInviteRes.invite.code ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-emerald-500" /> 복사됨
                   </>
@@ -521,44 +631,52 @@ export function MyRideTab({
 
           <div className="space-y-1.5">
             <div className="text-xs font-semibold text-[var(--text-muted)]">최근 발급 내역</div>
-            {invites.map((inv) => (
-              <div
-                key={inv.code}
-                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-subtle)]/70 text-xs"
-              >
-                <div className="min-w-0">
-                  <span className="font-mono font-bold text-[var(--text-primary)] mr-2">
-                    {inv.code}
-                  </span>
-                  <span className="text-[var(--text-secondary)] truncate">{inv.email}</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      inv.status === 'used'
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                    }`}
-                  >
-                    {inv.status === 'used' ? `가입완료 (${inv.usedByName})` : `대기 (~${inv.expiresAt})`}
-                  </span>
-                  {inv.status === 'pending' && (
-                    <button
-                      type="button"
-                      onClick={() => copyCode(inv.code)}
-                      className="text-[var(--text-muted)] hover:text-[var(--brand)] cursor-pointer"
-                      aria-label="초대 코드 복사"
-                    >
-                      {copiedCode === inv.code ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  )}
-                </div>
+            {invites.length === 0 ? (
+              <div className="text-xs text-[var(--text-muted)] py-2">
+                아직 발급된 초대 코드가 없습니다.
               </div>
-            ))}
+            ) : (
+              invites.map((inv) => (
+                <div
+                  key={inv.code}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-subtle)]/70 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono font-bold text-[var(--text-primary)] mr-2">
+                      {inv.code}
+                    </span>
+                    <span className="text-[var(--text-secondary)] truncate">{inv.email}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        inv.status === 'used'
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {inv.status === 'used'
+                        ? `가입완료 (${inv.usedByName ?? ''})`
+                        : `대기 (~${inv.expiresAt})`}
+                    </span>
+                    {inv.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => copyCode(inv.code)}
+                        className="text-[var(--text-muted)] hover:text-[var(--brand)] cursor-pointer"
+                        aria-label="초대 코드 복사"
+                      >
+                        {copiedCode === inv.code ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
 
           <p className="text-[11px] text-[var(--text-muted)]">
@@ -587,34 +705,36 @@ export function MyRideTab({
         />
       </section>
 
-      {/* 6. Preview Controls (Role Switch & Invite Onboarding Demo) */}
-      <section className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-card)]/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-          <UserCheck className="w-4 h-4 text-[var(--brand)] shrink-0" />
-          <span>
-            현재 화면 권한 미리보기:{' '}
-            <strong className="text-[var(--text-primary)]">
-              {currentRole === 'admin' ? '크루장 (Admin)' : '일반 크루원 (Member)'}
-            </strong>
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={onToggleRolePreview}
-            className="px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-[var(--brand)] font-semibold text-[var(--text-primary)] cursor-pointer"
-          >
-            {currentRole === 'admin' ? '일반 크루원 시점으로 보기' : '크루장 시점으로 복귀'}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenOnboardingPreview}
-            className="px-3 py-1.5 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] font-bold cursor-pointer"
-          >
-            신규 크루원 초대코드 온보딩 체험
-          </button>
-        </div>
-      </section>
+      {/* 6. Preview Controls (Only when browsing unauthenticated demo) */}
+      {!isLiveAuthenticated && (
+        <section className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-card)]/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+            <UserCheck className="w-4 h-4 text-[var(--brand)] shrink-0" />
+            <span>
+              둘러보기 모드 권한 체험:{' '}
+              <strong className="text-[var(--text-primary)]">
+                {currentRole === 'admin' ? '크루장 (Admin)' : '일반 크루원 (Member)'}
+              </strong>
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onToggleRolePreview}
+              className="px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-[var(--brand)] font-semibold text-[var(--text-primary)] cursor-pointer"
+            >
+              {currentRole === 'admin' ? '일반 크루원 시점으로 보기' : '크루장 시점으로 복귀'}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenOnboardingPreview}
+              className="px-3 py-1.5 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] font-bold cursor-pointer"
+            >
+              초대코드 온보딩 미리보기
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

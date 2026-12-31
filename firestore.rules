@@ -1,0 +1,204 @@
+rules_version = '2';
+
+// ============================================================================
+// RCL (RideCrew League) 2027 — Cloud Firestore Security Rules
+// ============================================================================
+// Assumed Data Model:
+//   - /users/{uid}: PII-free approved crew profile (uid, displayName, initials,
+//     photoURL, color, tagline, role, crewMember, stravaConnected, shareInCrew,
+//     shareWkg, goals2027, lastSyncedAt, cacheExpiresAt, createdAt). Server-only writes.
+//   - /userPrivateSettings/{uid}: Owner-only private sensor/biometric settings
+//     (ownerId: string [immutable, == uid], weightKg: number|null [20..250],
+//     ftpWatts: number|null [50..600], maxHr: number|null [100..240],
+//     updatedAt: ISO-8601 string).
+//   - /stravaTokens/{uid}: Server-only Strava OAuth2 access/refresh tokens.
+//   - /crewInvites/{code}: Server-only one-time email invite codes (contains invitee email).
+//   - /seasonSummaries/{summaryId}: Server-aggregated 2027 riding stats (no raw GPS).
+//   - /granFondos/{eventId}: Admin-managed Gran Fondo events. Server-only writes.
+//   - /granFondoRsvps/{rsvpId} (ID: {eventId}_{uid}): Per-member RSVP
+//     (eventId: string [immutable], ownerId: string [immutable, == auth.uid],
+//     courseId: string, attending: bool, targetTimeMin: number [30..1440],
+//     updatedAt: ISO-8601 string).
+//   - /granFondoResults/{resultId}: Server-matched race-day results. Server-only writes.
+//   - /featureRequests/{requestId}: Crew feedback & votes. Server-only writes.
+//
+// Access Matrix:
+//   - /users/{uid}:
+//       get: owner OR (approved crew && doc.crewMember == true)
+//       list: approved crew (query must enforce crewMember == true)
+//       create/update/delete: denied (server Admin SDK only)
+//   - /userPrivateSettings/{uid}:
+//       get: owner only; list: denied
+//       create: approved crew & owner (ownerId == uid, strict schema)
+//       update: approved crew & owner (ownerId immutable, strict schema)
+//       delete: owner only
+//   - /stravaTokens/{uid}: read/write denied (server Admin SDK only)
+//   - /crewInvites/{code}: read/write denied (server Admin SDK only)
+//   - /seasonSummaries/{summaryId}: get/list: approved crew; write: denied (server only)
+//   - /granFondos/{eventId}: get/list: approved crew; write: denied (server only)
+//   - /granFondoRsvps/{rsvpId}:
+//       get/list: approved crew
+//       create: approved crew & ownerId == auth.uid & rsvpId == eventId_uid & parent granFondo exists
+//       update: approved crew & owner (ownerId/eventId immutable, strict schema)
+//       delete: approved crew & owner
+//   - /granFondoResults/{resultId}: get/list: approved crew; write: denied (server only)
+//   - /featureRequests/{requestId}: get/list: approved crew; write: denied (server only)
+//   - All other paths: denied by default.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Core Helpers ----------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isApprovedCrew() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('crewMember', false) == true;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidIsoTimestamp(val) {
+      return val is string
+        && val.size() >= 20
+        && val.size() <= 64
+        && val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}([.]\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$");
+    }
+
+    function isValidSlugId(val, maxLen) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= maxLen
+        && val.matches("^[a-zA-Z0-9_-]+$");
+    }
+
+    // ---------- Schema Validators ----------
+
+    function isValidUserPrivateSettings(data, uid) {
+      return hasRequiredFields(['ownerId', 'weightKg', 'ftpWatts', 'maxHr', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'weightKg', 'ftpWatts', 'maxHr', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && (data.weightKg == null || (data.weightKg is number && data.weightKg >= 20 && data.weightKg <= 250))
+        && (data.ftpWatts == null || (data.ftpWatts is number && data.ftpWatts >= 50 && data.ftpWatts <= 600))
+        && (data.maxHr == null || (data.maxHr is number && data.maxHr >= 100 && data.maxHr <= 240))
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidGranFondoRsvp(data, rsvpId) {
+      return hasRequiredFields(['eventId', 'ownerId', 'courseId', 'attending', 'targetTimeMin', 'updatedAt'])
+        && hasOnlyAllowedFields(['eventId', 'ownerId', 'courseId', 'attending', 'targetTimeMin', 'updatedAt'])
+        && isValidSlugId(data.eventId, 80)
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && rsvpId == data.eventId + '_' + request.auth.uid
+        && isValidSlugId(data.courseId, 80)
+        && data.attending is bool
+        && data.targetTimeMin is number
+        && data.targetTimeMin >= 30
+        && data.targetTimeMin <= 1440
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    // ---------- Collection Rules ----------
+
+    // PII-free crew profiles (all mutations go through verified Express Admin SDK)
+    match /users/{uid} {
+      allow get: if isOwner(uid)
+        || (isApprovedCrew() && resource.data.get('crewMember', false) == true);
+      allow list: if isApprovedCrew() && resource.data.crewMember == true;
+      allow create, update, delete: if false;
+    }
+
+    // Owner-only private biometric & sensor parameters
+    match /userPrivateSettings/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isApprovedCrew()
+        && isOwner(uid)
+        && isValidUserPrivateSettings(request.resource.data, uid);
+      allow update: if isApprovedCrew()
+        && isOwner(uid)
+        && resource.data.ownerId == uid
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidUserPrivateSettings(request.resource.data, uid);
+      allow delete: if isOwner(uid) && resource.data.ownerId == uid;
+    }
+
+    // Strictly server-only OAuth2 tokens
+    match /stravaTokens/{uid} {
+      allow read, write: if false;
+    }
+
+    // Strictly server-only one-time email invite codes
+    match /crewInvites/{code} {
+      allow read, write: if false;
+    }
+
+    // Server-aggregated 2027 riding summaries (no raw GPS)
+    match /seasonSummaries/{summaryId} {
+      allow get, list: if isApprovedCrew();
+      allow create, update, delete: if false;
+    }
+
+    // Admin-managed Gran Fondo events (created via verified backend /api/granfondos)
+    match /granFondos/{eventId} {
+      allow get, list: if isApprovedCrew();
+      allow create, update, delete: if false;
+    }
+
+    // Per-member Gran Fondo attendance RSVP & course target time
+    match /granFondoRsvps/{rsvpId} {
+      allow get, list: if isApprovedCrew();
+      allow create: if isApprovedCrew()
+        && isValidGranFondoRsvp(request.resource.data, rsvpId)
+        && exists(/databases/$(database)/documents/granFondos/$(request.resource.data.eventId));
+      allow update: if isApprovedCrew()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'eventId'])
+        && isValidGranFondoRsvp(request.resource.data, rsvpId)
+        && exists(/databases/$(database)/documents/granFondos/$(request.resource.data.eventId));
+      allow delete: if isApprovedCrew() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Server-matched race-day Gran Fondo summaries
+    match /granFondoResults/{resultId} {
+      allow get, list: if isApprovedCrew();
+      allow create, update, delete: if false;
+    }
+
+    // Crew improvement feedback board (mutations & votes via verified backend)
+    match /featureRequests/{requestId} {
+      allow get, list: if isApprovedCrew();
+      allow create, update, delete: if false;
+    }
+
+    // Explicit default deny for any unlisted path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

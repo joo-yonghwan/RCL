@@ -1,7 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  onSnapshot,
+  query,
+  setDoc,
+  where,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { ExternalLink, LogIn } from 'lucide-react';
 import { FeedbackDrawer } from './components/FeedbackDrawer';
 import { GlossaryDrawer } from './components/GlossaryDrawer';
 import { InviteOnboardingModal } from './components/InviteOnboardingModal';
+import { InviteRedeemModal } from './components/InviteRedeemModal';
 import { MetricInfoModal } from './components/MetricInfoModal';
 import { Shell } from './components/Shell';
 import {
@@ -10,14 +22,24 @@ import {
   INITIAL_GRAN_FONDOS,
   INITIAL_INVITES,
   INITIAL_RIDERS,
-  SIMULATED_TODAY,
 } from './data/mock2027Data';
+import { api } from './lib/api';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogle,
+  signOutUser,
+} from './lib/firebase';
 import type {
   CrewInvite,
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
   GranFondoEvent,
+  GranFondoResult,
+  GranFondoRsvp,
   RiderProfile,
   TabId,
   ThemeMode,
@@ -26,7 +48,7 @@ import type {
 import { CompareRhythmTab } from './views/CompareRhythmTab';
 import { EngineTab } from './views/EngineTab';
 import { GranFondoTab } from './views/GranFondoTab';
-import { MyRideTab } from './views/MyRideTab';
+import { MyRideTab, type InviteCreateResult } from './views/MyRideTab';
 import { OverviewTab } from './views/OverviewTab';
 
 function getInitialTheme(): ThemeMode {
@@ -42,15 +64,170 @@ function getInitialTheme(): ThemeMode {
   return 'dark';
 }
 
+function buildEmptyRiderFromUserDoc(
+  u: Record<string, unknown>,
+  priv?: { weightKg?: number | null; ftpWatts?: number | null; maxHr?: number | null },
+  summary?: Record<string, unknown>
+): RiderProfile {
+  const uid = String(u.uid || '');
+  const name = String(u.displayName || '크루원');
+  const goals = (u.goals2027 as { distanceKm?: number; elevationM?: number }) || {};
+  const defaultMonthly = Array.from({ length: 12 }, (_, idx) => ({
+    month: idx + 1,
+    label: `${idx + 1}월`,
+    distanceKm: 0,
+    elevationM: 0,
+    adjustedDistanceKm: 0,
+    movingTimeH: 0,
+    rides: 0,
+  }));
+  const defaultWeekly = Array.from({ length: 17 }, (_, idx) => ({
+    week: idx + 1,
+    label: `W${idx + 1}`,
+    dateLabel: `${Math.floor((idx * 7) / 30) + 1}/${((idx * 7) % 28) + 1}`,
+    distanceKm: 0,
+    elevationM: 0,
+    adjustedDistanceKm: 0,
+    rides: 0,
+    cumDistanceKm: 0,
+    cumElevationM: 0,
+    cumAdjustedDistanceKm: 0,
+    ctl: null,
+    atl: null,
+    tsb: null,
+    relativeEffort: null,
+    efPower: null,
+    efSpeedHr: null,
+  }));
+
+  const sTotals = summary?.totals as RiderProfile['totals'] | undefined;
+  const sRhythm = summary?.rhythm as RiderProfile['rhythm'] | undefined;
+  const sSensor = summary?.sensor as RiderProfile['sensor'] | undefined;
+
+  return {
+    uid,
+    name,
+    initials: String(u.initials || name.slice(-2)),
+    role: u.role === 'admin' ? 'admin' : 'member',
+    color: String(u.color || '#FC4C02'),
+    tagline: String(u.tagline || 'RCL 2027 크루원'),
+    stravaConnected: Boolean(u.stravaConnected),
+    shareInCrew: u.shareInCrew !== false,
+    shareWkg: Boolean(u.shareWkg),
+    lastSyncedAt: String(u.lastSyncedAt || '미연동'),
+    cacheExpiresAt: String(u.cacheExpiresAt || ''),
+    goals2027: {
+      distanceKm: Number(goals.distanceKm) || 6000,
+      elevationM: Number(goals.elevationM) || 70000,
+    },
+    privateSettings: {
+      weightKg: priv?.weightKg ?? null,
+      ftpWatts: priv?.ftpWatts ?? null,
+      maxHr: priv?.maxHr ?? null,
+    },
+    totals: sTotals ?? {
+      distanceKm: 0,
+      elevationM: 0,
+      adjustedDistanceKm: 0,
+      movingTimeH: 0,
+      elapsedTimeH: 0,
+      rides: 0,
+      longestRideKm: 0,
+      biggestClimbM: 0,
+      avgSpeedKmh: 0,
+      climbingIndexMPerKm: 0,
+      avgDistancePerRideKm: 0,
+      avgElevationPerRideM: 0,
+      centuryRideCount: 0,
+      centuryDistanceSharePct: 0,
+      coffeeRatioPct: 0,
+      gradeAdjustedSpeedKmh: 0,
+      packRideRatioPct: 0,
+      projectedYearEndKm: 0,
+      projectedYearEndElevM: 0,
+    },
+    rhythm: sRhythm ?? {
+      eddingtonE: 0,
+      eddingtonNextDaysNeeded: 1,
+      activeDays: 0,
+      activeWeeks: 0,
+      longestWeeklyStreak: 0,
+      maxRestGapDays: 0,
+      momentum4W: 1,
+      weekendRatioPct: 0,
+      goldenTimePct: { dawn: 0, day: 0, night: 0 },
+      weekdayHourMatrix: [],
+    },
+    sensor: sSensor ?? {
+      hasPower: false,
+      hasHr: false,
+      avgNpWatts: null,
+      avgWatts: null,
+      vi: null,
+      peakRatio: null,
+      totalKj: null,
+      wPerKg: null,
+      ftpWPerKg: null,
+      avgIf: null,
+      currentCtl: null,
+      currentAtl: null,
+      currentTsb: null,
+      totalRelativeEffort: null,
+      hrZonePct: null,
+      peakHrSessions: null,
+      avgEfPower: null,
+      efGrowthPct: null,
+      avgEfSpeedHr: null,
+      recent8WLongestKm: 0,
+      recent8WMaxElevM: 0,
+      recent8WAvgWeeklyKm: 0,
+      recent8WAvgWeeklyElevM: 0,
+    },
+    monthly: (summary?.monthly as RiderProfile['monthly']) ?? defaultMonthly,
+    weekly: (summary?.weekly as RiderProfile['weekly']) ?? defaultWeekly,
+    daily: (summary?.daily as RiderProfile['daily']) ?? [],
+  };
+}
+
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [activeTab, setActiveTab] = useState<TabId>('overview');
-  const [riders, setRiders] = useState<RiderProfile[]>(INITIAL_RIDERS);
-  const [currentRole, setCurrentRole] = useState<UserRole>('admin');
-  const [granFondos, setGranFondos] = useState<GranFondoEvent[]>(INITIAL_GRAN_FONDOS);
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search).get('tab');
+      if (p === 'myride' || p === 'granfondo' || p === 'compare' || p === 'engine') return p;
+    }
+    return 'overview';
+  });
+
+  // Firebase Auth + Bootstrap State
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const [needsInvite, setNeedsInvite] = useState(false);
+  const [isCrewApproved, setIsCrewApproved] = useState(false);
+  const [liveRole, setLiveRole] = useState<UserRole>('member');
+  const [stravaConfigured, setStravaConfigured] = useState(false);
+  const [includeSampleCrew, setIncludeSampleCrew] = useState(true);
+  const [authBanner, setAuthBanner] = useState<{
+    message: string;
+    externalUrl?: string;
+  } | null>(null);
+
+  // Live Firestore collections (only populated after auth + crew approval)
+  const [liveUserDocs, setLiveUserDocs] = useState<Record<string, Record<string, unknown>>>({});
+  const [liveSummaryDocs, setLiveSummaryDocs] = useState<Record<string, Record<string, unknown>>>({});
+  const [liveMyPrivate, setLiveMyPrivate] = useState<{
+    weightKg?: number | null;
+    ftpWatts?: number | null;
+    maxHr?: number | null;
+  }>({});
+  const [liveGfDocs, setLiveGfDocs] = useState<Omit<GranFondoEvent, 'rsvps' | 'results'>[]>([]);
+  const [liveRsvps, setLiveRsvps] = useState<(GranFondoRsvp & { eventId: string })[]>([]);
+  const [liveResults, setLiveResults] = useState<(GranFondoResult & { eventId: string })[]>([]);
+  const [liveFeedback, setLiveFeedback] = useState<FeedbackItem[]>([]);
+  const [liveInvites, setLiveInvites] = useState<CrewInvite[]>([]);
+
+  // Demo Preview State (shown before signing in)
+  const [demoRole, setDemoRole] = useState<UserRole>('admin');
   const [selectedEventId, setSelectedEventId] = useState<string>(INITIAL_GRAN_FONDOS[0].id);
-  const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>(INITIAL_FEEDBACK);
-  const [invites, setInvites] = useState<CrewInvite[]>(INITIAL_INVITES);
 
   // Overlays & Drawers
   const [activeMetricInfoId, setActiveMetricInfoId] = useState<string | null>(null);
@@ -58,13 +235,12 @@ export function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
+  const isLiveMode = Boolean(fbUser && isCrewApproved);
+
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    if (theme === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
     try {
       localStorage.setItem('rcl.theme', theme);
     } catch {
@@ -72,61 +248,324 @@ export function App() {
     }
   }, [theme]);
 
-  const currentUser = useMemo(
-    () => riders.find((r) => r.uid === CURRENT_USER_UID) ?? riders[0],
-    [riders]
-  );
+  // Surface Strava callback redirect status if present
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const st = params.get('strava');
+    if (st === 'connected') {
+      setAuthBanner({ message: 'Strava 계정 연동 및 2027 기록 동기화가 완료되었습니다!' });
+    } else if (st === 'denied') {
+      setAuthBanner({ message: 'Strava 권한 동의가 취소되었습니다.' });
+    } else if (st === 'error' || st === 'invalid_state') {
+      setAuthBanner({ message: 'Strava 연동 처리 중 오류가 발생했습니다. 다시 시도해 주세요.' });
+    }
+  }, []);
 
-  const openFeedbackCount = useMemo(
-    () => feedbackItems.filter((f) => f.status !== 'completed').length,
-    [feedbackItems]
-  );
-
-  const connectedStravaCount = useMemo(
-    () => riders.filter((r) => r.stravaConnected).length,
-    [riders]
-  );
-
-  // Gran Fondo RSVP toggle
-  const handleToggleRsvp = (eventId: string, courseId: string) => {
-    setGranFondos((prev) =>
-      prev.map((ev) => {
-        if (ev.id !== eventId) return ev;
-        const existing = ev.rsvps.find((r) => r.uid === currentUser.uid);
-        if (existing) {
-          return {
-            ...ev,
-            rsvps: ev.rsvps.map((r) =>
-              r.uid === currentUser.uid ? { ...r, attending: !r.attending, courseId } : r
-            ),
-          };
+  // Auth listener + Bootstrap
+  useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      setFbUser(user);
+      if (!user) {
+        setIsCrewApproved(false);
+        setNeedsInvite(false);
+        setLiveRole('member');
+        setLiveUserDocs({});
+        setLiveSummaryDocs({});
+        setLiveMyPrivate({});
+        setLiveGfDocs([]);
+        setLiveRsvps([]);
+        setLiveResults([]);
+        setLiveFeedback([]);
+        setLiveInvites([]);
+        return;
+      }
+      try {
+        const res = await api.bootstrap();
+        setStravaConfigured(Boolean(res.stravaConfigured));
+        setNeedsInvite(Boolean(res.needsInvite));
+        setIsCrewApproved(!res.needsInvite);
+        const role = res.user?.role === 'admin' ? 'admin' : 'member';
+        setLiveRole(role);
+        if (res.bootstrappedAsAdmin) {
+          setAuthBanner({
+            message: '첫 크루원으로 로그인되어 자동으로 RCL 크루장(Admin) 권한이 부여되었습니다!',
+          });
         }
-        return {
-          ...ev,
-          rsvps: [
-            ...ev.rsvps,
-            { uid: currentUser.uid, courseId, attending: true, targetTimeMin: 300 },
-          ],
-        };
-      })
+      } catch (err) {
+        setAuthBanner({
+          message: err instanceof Error ? err.message : '계정 초기화에 실패했습니다.',
+        });
+      }
+    });
+    return () => unsubAuth();
+  }, []);
+
+  // Scoped Firestore realtime listeners (strictly gated on auth + crew approval!)
+  useEffect(() => {
+    if (!fbUser || !isCrewApproved) return;
+    const unsubs: Unsubscribe[] = [];
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users'), where('crewMember', '==', true)),
+        (snap) => {
+          const next: Record<string, Record<string, unknown>> = {};
+          snap.docs.forEach((d) => {
+            next[d.id] = d.data();
+          });
+          setLiveUserDocs(next);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+      )
     );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'seasonSummaries'),
+        (snap) => {
+          const next: Record<string, Record<string, unknown>> = {};
+          snap.docs.forEach((d) => {
+            const data = d.data();
+            if (data.uid) next[String(data.uid)] = data;
+          });
+          setLiveSummaryDocs(next);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'seasonSummaries')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'userPrivateSettings', fbUser.uid),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            setLiveMyPrivate({
+              weightKg: typeof d.weightKg === 'number' ? d.weightKg : null,
+              ftpWatts: typeof d.ftpWatts === 'number' ? d.ftpWatts : null,
+              maxHr: typeof d.maxHr === 'number' ? d.maxHr : null,
+            });
+          } else {
+            setLiveMyPrivate({});
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `userPrivateSettings/${fbUser.uid}`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'granFondos'),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => d.data() as Omit<GranFondoEvent, 'rsvps' | 'results'>)
+            .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+          setLiveGfDocs(list);
+          if (list.length > 0) {
+            setSelectedEventId((cur) => (list.some((e) => e.id === cur) ? cur : list[0].id));
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'granFondos')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'granFondoRsvps'),
+        (snap) => {
+          setLiveRsvps(
+            snap.docs.map((d) => {
+              const data = d.data();
+              return {
+                eventId: String(data.eventId),
+                uid: String(data.ownerId),
+                courseId: String(data.courseId),
+                attending: Boolean(data.attending),
+                targetTimeMin: Number(data.targetTimeMin) || 300,
+              };
+            })
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'granFondoRsvps')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'granFondoResults'),
+        (snap) => {
+          setLiveResults(
+            snap.docs.map((d) => d.data() as GranFondoResult & { eventId: string })
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'granFondoResults')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'featureRequests'),
+        (snap) => {
+          setLiveFeedback(snap.docs.map((d) => d.data() as FeedbackItem));
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'featureRequests')
+      )
+    );
+
+    if (liveRole === 'admin') {
+      api
+        .listInvites()
+        .then((res) => setLiveInvites(res.invites as unknown as CrewInvite[]))
+        .catch(() => {});
+    }
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [fbUser, isCrewApproved, liveRole]);
+
+  // Compose live riders (plus optional 2027 sample crew when real synced riders < 2 so charts look rich on Day 1)
+  const liveRiders = useMemo<RiderProfile[]>(() => {
+    const real = Object.values(liveUserDocs).map((u) => {
+      const uid = String(u.uid || '');
+      const priv = fbUser && uid === fbUser.uid ? liveMyPrivate : undefined;
+      return buildEmptyRiderFromUserDoc(u, priv, liveSummaryDocs[uid]);
+    });
+    if (includeSampleCrew && real.length < 3) {
+      return [...real, ...INITIAL_RIDERS];
+    }
+    return real;
+  }, [fbUser, includeSampleCrew, liveMyPrivate, liveSummaryDocs, liveUserDocs]);
+
+  const effectiveRiders = isLiveMode ? liveRiders : INITIAL_RIDERS;
+  const effectiveRole: UserRole = isLiveMode ? liveRole : demoRole;
+
+  const currentUser = useMemo<RiderProfile>(() => {
+    if (isLiveMode && fbUser) {
+      const found = effectiveRiders.find((r) => r.uid === fbUser.uid);
+      if (found) return found;
+      return buildEmptyRiderFromUserDoc(
+        { uid: fbUser.uid, displayName: fbUser.displayName || '나', role: liveRole },
+        liveMyPrivate
+      );
+    }
+    return INITIAL_RIDERS.find((r) => r.uid === CURRENT_USER_UID) ?? INITIAL_RIDERS[0];
+  }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole]);
+
+  const effectiveGranFondos = useMemo<GranFondoEvent[]>(() => {
+    if (!isLiveMode) return INITIAL_GRAN_FONDOS;
+    if (liveGfDocs.length === 0) return INITIAL_GRAN_FONDOS;
+    return liveGfDocs.map((ev) => {
+      const realRsvps = liveRsvps.filter((r) => r.eventId === ev.id);
+      const realResults = liveResults.filter((r) => r.eventId === ev.id);
+      const sampleMatch = includeSampleCrew
+        ? INITIAL_GRAN_FONDOS.find((s) => s.id === ev.id)
+        : undefined;
+      return {
+        ...ev,
+        rsvps: [
+          ...realRsvps,
+          ...(sampleMatch?.rsvps.filter((sr) => !realRsvps.some((rr) => rr.uid === sr.uid)) ?? []),
+        ],
+        results: [
+          ...realResults,
+          ...(sampleMatch?.results.filter((sr) => !realResults.some((rr) => rr.uid === sr.uid)) ??
+            []),
+        ],
+      };
+    });
+  }, [includeSampleCrew, isLiveMode, liveGfDocs, liveResults, liveRsvps]);
+
+  const effectiveFeedback = isLiveMode
+    ? liveFeedback.length > 0
+      ? liveFeedback
+      : INITIAL_FEEDBACK
+    : INITIAL_FEEDBACK;
+  const effectiveInvites = isLiveMode ? liveInvites : INITIAL_INVITES;
+
+  // Deferred Google Sign-In helper for any save action
+  const ensureSignedInForWrite = async (): Promise<boolean> => {
+    if (auth.currentUser && isCrewApproved) return true;
+    if (auth.currentUser && needsInvite) {
+      setAuthBanner({ message: '초대 코드 승인을 먼저 완료해 주세요.' });
+      return false;
+    }
+    const res = await signInWithGoogle();
+    if (!res.ok) {
+      setAuthBanner({
+        message: res.errorMessage || '저장하려면 Google 계정이 필요합니다.',
+        externalUrl: res.needsExternalBrowser ? res.standaloneUrl : undefined,
+      });
+      return false;
+    }
+    return false; // Auth listener will bootstrap user; next click writes to live Firestore
   };
 
-  const handleUpdateRsvpCourse = (eventId: string, courseId: string, targetTimeMin: number) => {
-    setGranFondos((prev) =>
-      prev.map((ev) => {
-        if (ev.id !== eventId) return ev;
-        return {
-          ...ev,
-          rsvps: ev.rsvps.map((r) =>
-            r.uid === currentUser.uid ? { ...r, courseId, targetTimeMin } : r
-          ),
-        };
-      })
-    );
+  const handleSignInClick = async () => {
+    const res = await signInWithGoogle();
+    if (!res.ok && (res.errorMessage || res.needsExternalBrowser)) {
+      setAuthBanner({
+        message: res.errorMessage || '새 창에서 열어 Google 로그인을 완료해 주세요.',
+        externalUrl: res.needsExternalBrowser ? res.standaloneUrl : undefined,
+      });
+    } else {
+      setAuthBanner(null);
+    }
   };
 
-  const handleAddGranFondo = (payload: {
+  const handleRedeemInvite = async (code: string) => {
+    const res = await api.redeemInvite(code);
+    if (res.ok) {
+      setNeedsInvite(false);
+      setIsCrewApproved(true);
+      setLiveRole(res.user?.role === 'admin' ? 'admin' : 'member');
+      setAuthBanner({ message: '초대 코드 승인이 완료되었습니다! RCL 2027에 오신 것을 환영합니다.' });
+    }
+  };
+
+  // Direct Firestore owner write for Gran Fondo RSVP
+  const handleToggleRsvp = async (eventId: string, courseId: string) => {
+    if (!(await ensureSignedInForWrite()) || !auth.currentUser) return;
+    const uid = auth.currentUser.uid;
+    const existing = liveRsvps.find((r) => r.eventId === eventId && r.uid === uid);
+    const docId = `${eventId}_${uid}`;
+    try {
+      await setDoc(doc(db, 'granFondoRsvps', docId), {
+        eventId,
+        ownerId: uid,
+        courseId,
+        attending: existing ? !existing.attending : true,
+        targetTimeMin: existing?.targetTimeMin ?? 300,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `granFondoRsvps/${docId}`);
+    }
+  };
+
+  const handleUpdateRsvpCourse = async (
+    eventId: string,
+    courseId: string,
+    targetTimeMin: number
+  ) => {
+    if (!(await ensureSignedInForWrite()) || !auth.currentUser) return;
+    const uid = auth.currentUser.uid;
+    const docId = `${eventId}_${uid}`;
+    try {
+      await setDoc(doc(db, 'granFondoRsvps', docId), {
+        eventId,
+        ownerId: uid,
+        courseId,
+        attending: true,
+        targetTimeMin,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `granFondoRsvps/${docId}`);
+    }
+  };
+
+  const handleAddGranFondo = async (payload: {
     title: string;
     eventDate: string;
     location: string;
@@ -136,163 +575,104 @@ export function App() {
     cutoffHours: number;
     isFeatured: boolean;
   }) => {
-    if (currentRole !== 'admin') return;
-    const id = `gf-${Date.now()}`;
-    const courseId = `${id}-main`;
-    const newEvent: GranFondoEvent = {
-      id,
-      title: payload.title,
-      eventDate: payload.eventDate,
-      location: payload.location,
-      isFeatured: payload.isFeatured,
-      courses: [
-        {
-          id: courseId,
-          name: payload.courseName,
-          distanceKm: payload.distanceKm,
-          elevationM: payload.elevationM,
-          cutoffHours: payload.cutoffHours,
-        },
-      ],
-      rsvps: [{ uid: currentUser.uid, courseId, attending: true, targetTimeMin: 360 }],
-      results: [],
-    };
-    setGranFondos((prev) => {
-      const base = payload.isFeatured
-        ? prev.map((e) => ({ ...e, isFeatured: false }))
-        : prev;
-      return [...base, newEvent];
-    });
-    setSelectedEventId(id);
+    if (!(await ensureSignedInForWrite())) return;
+    const res = await api.createGranFondo(payload);
+    if (res.event?.id) setSelectedEventId(String(res.event.id));
   };
 
-  const handleGoToGranFondo = (eventId: string) => {
-    setSelectedEventId(eventId);
-    setActiveTab('granfondo');
-  };
-
-  // Feedback CRUD
-  const handleCreateFeedback = (payload: {
+  const handleCreateFeedback = async (payload: {
     category: FeedbackCategory;
     title: string;
     description: string;
   }) => {
-    const item: FeedbackItem = {
-      id: `fb-${Date.now()}`,
-      uid: currentUser.uid,
-      authorName: currentUser.name,
-      category: payload.category,
-      title: payload.title,
-      description: payload.description,
-      status: 'received',
-      upvoterUids: [currentUser.uid],
-      createdAt: SIMULATED_TODAY,
-    };
-    setFeedbackItems((prev) => [item, ...prev]);
+    if (!(await ensureSignedInForWrite())) return;
+    await api.createFeedback(payload);
   };
 
-  const handleToggleFeedbackUpvote = (id: string) => {
-    setFeedbackItems((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const has = item.upvoterUids.includes(currentUser.uid);
-        return {
-          ...item,
-          upvoterUids: has
-            ? item.upvoterUids.filter((u) => u !== currentUser.uid)
-            : [...item.upvoterUids, currentUser.uid],
-        };
-      })
-    );
+  const handleToggleFeedbackUpvote = async (id: string) => {
+    if (!(await ensureSignedInForWrite())) return;
+    await api.toggleFeedbackVote(id);
   };
 
-  const handleUpdateFeedbackStatus = (
+  const handleUpdateFeedbackStatus = async (
     id: string,
     status: FeedbackStatus,
     adminNote?: string
   ) => {
-    if (currentRole !== 'admin') return;
-    setFeedbackItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status, adminNote } : item))
-    );
+    if (!(await ensureSignedInForWrite())) return;
+    await api.updateFeedbackStatus(id, status, adminNote);
   };
 
-  // User Settings & Strava
-  const handleUpdateGoals = (distanceKm: number, elevationM: number) => {
-    setRiders((prev) =>
-      prev.map((r) =>
-        r.uid === currentUser.uid ? { ...r, goals2027: { distanceKm, elevationM } } : r
-      )
-    );
+  const handleUpdateGoals = async (distanceKm: number, elevationM: number) => {
+    if (!(await ensureSignedInForWrite())) return;
+    await api.updateProfile({ goals2027: { distanceKm, elevationM } });
   };
 
-  const handleUpdatePrivateSettings = (payload: {
+  const handleUpdatePrivateSettings = async (payload: {
     weightKg: number | null;
     ftpWatts: number | null;
     maxHr: number | null;
     shareInCrew: boolean;
     shareWkg: boolean;
   }) => {
-    setRiders((prev) =>
-      prev.map((r) => {
-        if (r.uid !== currentUser.uid) return r;
-        const ftpWPerKg =
-          r.sensor.hasPower && payload.weightKg && payload.ftpWatts
-            ? Math.round((payload.ftpWatts / payload.weightKg) * 100) / 100
-            : r.sensor.ftpWPerKg;
-        const wPerKg =
-          r.sensor.hasPower && payload.weightKg && r.sensor.avgNpWatts
-            ? Math.round((r.sensor.avgNpWatts / payload.weightKg) * 100) / 100
-            : r.sensor.wPerKg;
-        return {
-          ...r,
-          shareInCrew: payload.shareInCrew,
-          shareWkg: payload.shareWkg,
-          privateSettings: {
-            weightKg: payload.weightKg,
-            ftpWatts: payload.ftpWatts,
-            maxHr: payload.maxHr,
-          },
-          sensor: {
-            ...r.sensor,
-            ftpWPerKg,
-            wPerKg,
-          },
-        };
-      })
-    );
+    if (!(await ensureSignedInForWrite()) || !auth.currentUser) return;
+    const uid = auth.currentUser.uid;
+    try {
+      await setDoc(doc(db, 'userPrivateSettings', uid), {
+        ownerId: uid,
+        weightKg: payload.weightKg,
+        ftpWatts: payload.ftpWatts,
+        maxHr: payload.maxHr,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `userPrivateSettings/${uid}`);
+    }
+    await api.updateProfile({
+      shareInCrew: payload.shareInCrew,
+      shareWkg: payload.shareWkg,
+    });
   };
 
-  const handleManualSync = () => {
-    const nowLabel = '방금 전 (2027-04-25)';
-    setRiders((prev) =>
-      prev.map((r) => (r.uid === currentUser.uid ? { ...r, lastSyncedAt: nowLabel } : r))
-    );
+  const handleConnectStrava = async () => {
+    if (!(await ensureSignedInForWrite())) return;
+    const { url } = await api.getStravaConnectUrl();
+    window.location.assign(url);
   };
 
-  const handleToggleStravaConnection = () => {
-    setRiders((prev) =>
-      prev.map((r) =>
-        r.uid === currentUser.uid
-          ? { ...r, stravaConnected: !r.stravaConnected, lastSyncedAt: '방금 전' }
-          : r
-      )
-    );
+  const handleManualSync = async () => {
+    if (!(await ensureSignedInForWrite())) return;
+    await api.syncStrava();
   };
 
-  // Admin Email Invite creation
-  const handleCreateInvite = (email: string): CrewInvite => {
-    const num = Math.floor(100000 + Math.random() * 900000);
-    const inv: CrewInvite = {
-      code: `RCL-${num}`,
-      email,
-      createdAt: SIMULATED_TODAY,
-      expiresAt: '2027-05-02',
-      status: 'pending',
+  const handleDisconnectStrava = async () => {
+    if (!(await ensureSignedInForWrite())) return;
+    await api.disconnectStrava();
+  };
+
+  const handleCreateInvite = async (email: string): Promise<InviteCreateResult | null> => {
+    if (!(await ensureSignedInForWrite())) return null;
+    const res = await api.createInvite(email);
+    setLiveInvites((prev) => [res.invite, ...prev]);
+    return {
+      invite: res.invite,
+      mailDelivered: res.mail.delivered,
+      mailReason: res.mail.reason,
     };
-    setInvites((prev) => [inv, ...prev]);
-    return inv;
   };
+
+  const openFeedbackCount = useMemo(
+    () => effectiveFeedback.filter((f) => f.status !== 'completed').length,
+    [effectiveFeedback]
+  );
+
+  const connectedStravaCount = useMemo(
+    () =>
+      isLiveMode
+        ? Object.values(liveUserDocs).filter((u) => Boolean(u.stravaConnected)).length
+        : INITIAL_RIDERS.filter((r) => r.stravaConnected).length,
+    [isLiveMode, liveUserDocs]
+  );
 
   return (
     <>
@@ -305,27 +685,103 @@ export function App() {
         onOpenFeedback={() => setFeedbackOpen(true)}
         openFeedbackCount={openFeedbackCount}
         lastSyncedLabel={currentUser.lastSyncedAt}
+        signedInUser={
+          fbUser
+            ? {
+                displayName: currentUser.name,
+                email: fbUser.email || '',
+                isAdmin: liveRole === 'admin',
+              }
+            : null
+        }
+        onSignIn={handleSignInClick}
+        onSignOut={() => {
+          signOutUser().catch(() => {});
+        }}
       >
+        {/* Status / Auth / Sample-Toggle Strip */}
+        {authBanner && (
+          <div className="mb-3 rounded-xl border border-[#FC4C02]/40 bg-[var(--brand-soft)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--text-primary)]">{authBanner.message}</span>
+            <div className="flex items-center gap-2">
+              {authBanner.externalUrl && (
+                <a
+                  href={authBanner.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FC4C02] text-white font-bold"
+                >
+                  Open in Browser to Sign In
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setAuthBanner(null)}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-semibold cursor-pointer"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!fbUser ? (
+          <div className="mb-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--text-secondary)]">
+              2027 시즌 미리보기 중입니다. <strong className="text-[var(--text-primary)]">Google 로그인</strong> 후 초대 코드로 합류해 내 Strava 기록을 저장하세요.
+            </span>
+            <button
+              type="button"
+              onClick={handleSignInClick}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] text-white font-bold cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Google로 시작하기
+            </button>
+          </div>
+        ) : (
+          Object.keys(liveUserDocs).length < 3 && (
+            <div className="mb-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--text-secondary)]">
+                크루 멤버가 모이기 전 비교 차트를 미리 보려면 샘플 크루 데이터를 함께 표시할 수 있습니다.
+              </span>
+              <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeSampleCrew}
+                  onChange={(e) => setIncludeSampleCrew(e.target.checked)}
+                  className="accent-[#FC4C02]"
+                />
+                샘플 크루 함께 보기
+              </label>
+            </div>
+          )
+        )}
+
         {activeTab === 'overview' && (
           <OverviewTab
-            riders={riders}
+            riders={effectiveRiders}
             currentUser={currentUser}
-            granFondos={granFondos}
+            granFondos={effectiveGranFondos}
             theme={theme}
             onSelectMetricInfo={setActiveMetricInfoId}
             onToggleRsvp={handleToggleRsvp}
-            onGoToGranFondo={handleGoToGranFondo}
+            onGoToGranFondo={(evId) => {
+              setSelectedEventId(evId);
+              setActiveTab('granfondo');
+            }}
           />
         )}
 
         {activeTab === 'granfondo' && (
           <GranFondoTab
-            events={granFondos}
+            events={effectiveGranFondos}
             selectedEventId={selectedEventId}
             onSelectEventId={setSelectedEventId}
-            riders={riders}
+            riders={effectiveRiders}
             currentUser={currentUser}
-            currentRole={currentRole}
+            currentRole={effectiveRole}
             theme={theme}
             onToggleRsvp={handleToggleRsvp}
             onUpdateRsvpCourse={handleUpdateRsvpCourse}
@@ -336,7 +792,7 @@ export function App() {
 
         {activeTab === 'compare' && (
           <CompareRhythmTab
-            riders={riders}
+            riders={effectiveRiders}
             theme={theme}
             onSelectMetricInfo={setActiveMetricInfoId}
           />
@@ -344,7 +800,7 @@ export function App() {
 
         {activeTab === 'engine' && (
           <EngineTab
-            riders={riders}
+            riders={effectiveRiders}
             currentUser={currentUser}
             theme={theme}
             onSelectMetricInfo={setActiveMetricInfoId}
@@ -354,19 +810,22 @@ export function App() {
         {activeTab === 'myride' && (
           <MyRideTab
             currentUser={currentUser}
-            currentRole={currentRole}
+            currentRole={effectiveRole}
+            isLiveAuthenticated={isLiveMode}
+            stravaConfigured={stravaConfigured}
             onToggleRolePreview={() =>
-              setCurrentRole((r) => (r === 'admin' ? 'member' : 'admin'))
+              setDemoRole((r) => (r === 'admin' ? 'member' : 'admin'))
             }
             connectedStravaCount={connectedStravaCount}
             onUpdateGoals={handleUpdateGoals}
             onUpdatePrivateSettings={handleUpdatePrivateSettings}
             onManualSync={handleManualSync}
-            onToggleStravaConnection={handleToggleStravaConnection}
-            invites={invites}
+            onConnectStrava={handleConnectStrava}
+            onDisconnectStrava={handleDisconnectStrava}
+            invites={effectiveInvites}
             onCreateInvite={handleCreateInvite}
             onOpenOnboardingPreview={() => setOnboardingOpen(true)}
-            feedbackItems={feedbackItems}
+            feedbackItems={effectiveFeedback}
             onCreateFeedback={handleCreateFeedback}
             onToggleFeedbackUpvote={handleToggleFeedbackUpvote}
             onUpdateFeedbackStatus={handleUpdateFeedbackStatus}
@@ -385,9 +844,9 @@ export function App() {
       <FeedbackDrawer
         open={feedbackOpen}
         onClose={() => setFeedbackOpen(false)}
-        items={feedbackItems}
+        items={effectiveFeedback}
         currentUid={currentUser.uid}
-        currentRole={currentRole}
+        currentRole={effectiveRole}
         onCreate={handleCreateFeedback}
         onToggleUpvote={handleToggleFeedbackUpvote}
         onUpdateStatus={handleUpdateFeedbackStatus}
@@ -396,7 +855,16 @@ export function App() {
       <InviteOnboardingModal
         open={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
-        validCodes={invites.filter((i) => i.status === 'pending').map((i) => i.code)}
+        validCodes={effectiveInvites.filter((i) => i.status === 'pending').map((i) => i.code)}
+      />
+
+      <InviteRedeemModal
+        open={Boolean(fbUser && needsInvite)}
+        email={fbUser?.email || ''}
+        onSubmitCode={handleRedeemInvite}
+        onSignOut={() => {
+          signOutUser().catch(() => {});
+        }}
       />
     </>
   );
