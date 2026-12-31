@@ -21,6 +21,7 @@ import type {
   FeedbackItem,
   FeedbackStatus,
   RiderProfile,
+  SeasonYear,
   UserRole,
 } from '../types';
 
@@ -33,6 +34,7 @@ export interface InviteCreateResult {
 interface MyRideTabProps {
   currentUser: RiderProfile;
   currentRole: UserRole;
+  seasonYear: SeasonYear;
   isLiveAuthenticated: boolean;
   stravaConfigured: boolean;
   onToggleRolePreview: () => void;
@@ -71,6 +73,7 @@ interface MyRideTabProps {
 export function MyRideTab({
   currentUser,
   currentRole,
+  seasonYear,
   isLiveAuthenticated,
   stravaConfigured,
   onToggleRolePreview,
@@ -161,7 +164,7 @@ export function MyRideTab({
         Math.max(500, Number(goalKm) || 5000),
         Math.max(5000, Number(goalElev) || 50000)
       );
-      showNotice('2027 연간 목표가 저장되었습니다.');
+      showNotice(`${seasonYear} 연간 목표가 저장되었습니다.`);
     } catch (err) {
       showError(err);
     }
@@ -185,18 +188,13 @@ export function MyRideTab({
 
   const handleIssueInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
     setIssuingInvite(true);
     try {
       const created = await onCreateInvite(inviteEmail.trim());
       if (created) {
         setLatestInviteRes(created);
         setInviteEmail('');
-        showNotice(
-          created.mailDelivered
-            ? `${created.invite.email}로 초대 메일을 발송했습니다.`
-            : `초대 코드(${created.invite.code})가 생성되었습니다. 코드를 복사해 전달해 주세요.`
-        );
+        showNotice(`초대 코드(${created.invite.code})가 생성되었습니다. 복사해서 카카오톡 등으로 전달해 주세요.`);
       }
     } catch (err) {
       showError(err);
@@ -238,7 +236,7 @@ export function MyRideTab({
             <div className="flex items-center gap-1.5">
               <Target className="w-4 h-4 text-[#FC4C02]" />
               <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                내 2027 연간 목표 & 페이스 예상
+                내 {seasonYear} 연간 목표 & 페이스 예상
               </h3>
               <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
             </div>
@@ -451,7 +449,7 @@ export function MyRideTab({
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              2027년 로드+실내 활동 요약만 집계하며 GPS 경로 원본은 저장하지 않습니다 · 캐시 TTL 7일{' '}
+              2026~2027년 로드+실내 활동 요약만 집계하며 GPS 경로 원본은 저장하지 않습니다 · 캐시 TTL 7일{' '}
               {currentUser.cacheExpiresAt ? `(만료: ${currentUser.cacheExpiresAt})` : ''}
             </p>
             {isLiveAuthenticated && !stravaConfigured && (
@@ -471,7 +469,7 @@ export function MyRideTab({
                     setSyncing(true);
                     try {
                       await onManualSync();
-                      showNotice('2027년 Strava 요약 집계를 최신화했습니다.');
+                      showNotice('2026~2027년 Strava 요약 집계를 최신화했습니다.');
                     } catch (err) {
                       showError(err);
                     } finally {
@@ -513,7 +511,7 @@ export function MyRideTab({
         {confirmDisconnect && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <span className="text-rose-700 dark:text-rose-300 font-medium">
-              Strava 연동을 해제하면 저장된 2027 요약·대회 결과·토큰이 <strong>즉시 완전 삭제</strong>됩니다. 계속할까요?
+              Strava 연동을 해제하면 저장된 시즌 요약·대회 결과·토큰이 <strong>즉시 완전 삭제</strong>됩니다. 계속할까요?
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -551,7 +549,7 @@ export function MyRideTab({
         </div>
       </section>
 
-      {/* 4. Admin Only: Email Invite Code Issuer & Pilot Capacity */}
+      {/* 4. Admin Only: Direct Invite Code Generator & Pilot Capacity */}
       {currentRole === 'admin' && (
         <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -560,7 +558,7 @@ export function MyRideTab({
                 크루장 전용 관리
               </span>
               <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-1">
-                이메일 초대 코드 발급 & 파일럿 인원 현황
+                크루원 초대 코드 생성 & 파일럿 인원 현황
               </h3>
             </div>
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs">
@@ -576,11 +574,10 @@ export function MyRideTab({
             <div className="relative flex-1">
               <Mail className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="email"
-                required
+                type="text"
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="초대할 크루원 이메일 입력 (예: rider@gmail.com)"
+                placeholder="특정 이메일 제한 시 입력 (선택 · 비워두면 누구나 1회 사용)"
                 className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
               />
             </div>
@@ -590,7 +587,7 @@ export function MyRideTab({
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] disabled:opacity-60 text-white text-xs font-bold cursor-pointer shrink-0"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              {issuingInvite ? '발급 중...' : '초대 코드 메일 발송'}
+              {issuingInvite ? '생성 중...' : '초대 코드 생성'}
             </button>
           </form>
 
@@ -598,9 +595,7 @@ export function MyRideTab({
             <div className="rounded-xl bg-[var(--brand-soft)] border border-[var(--brand)]/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div>
                 <div className="font-bold text-[var(--text-primary)]">
-                  {latestInviteRes.mailDelivered
-                    ? `메일 발송 완료: ${latestInviteRes.invite.email}`
-                    : `코드 발급 완료: ${latestInviteRes.invite.email}`}
+                  초대 코드 생성 완료 ({latestInviteRes.invite.email === '*' ? '누구나 1회 사용' : latestInviteRes.invite.email})
                 </div>
                 <div className="text-[var(--text-secondary)] mt-0.5">
                   1회용 초대 코드:{' '}
@@ -609,11 +604,9 @@ export function MyRideTab({
                   </code>{' '}
                   (만료일 {latestInviteRes.invite.expiresAt})
                 </div>
-                {!latestInviteRes.mailDelivered && latestInviteRes.mailReason && (
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    {latestInviteRes.mailReason}
-                  </div>
-                )}
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  코드를 복사해 카카오톡 등으로 크루원에게 직접 전달해 주세요.
+                </div>
               </div>
               <button
                 type="button"

@@ -7,6 +7,7 @@ import {
   Flag,
   MapPin,
   Plus,
+  Trash2,
   Trophy,
   X,
   Zap,
@@ -41,6 +42,7 @@ interface GranFondoTabProps {
     cutoffHours: number;
     isFeatured: boolean;
   }) => void;
+  onDeleteEvent?: (id: string) => Promise<void> | void;
   onSelectMetricInfo: (metricId: string) => void;
 }
 
@@ -55,6 +57,7 @@ export function GranFondoTab({
   onToggleRsvp,
   onUpdateRsvpCourse,
   onAddEvent,
+  onDeleteEvent,
   onSelectMetricInfo,
 }: GranFondoTabProps) {
   const event = useMemo(
@@ -397,14 +400,30 @@ export function GranFondoTab({
         </div>
 
         {currentRole === 'admin' && (
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold shadow-xs cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            새 대회 추가
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onDeleteEvent && event && events.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`'${event.title}' 대회를 삭제할까요?`)) {
+                    onDeleteEvent(event.id);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                대회 삭제
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold shadow-xs cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              새 대회 추가
+            </button>
+          </div>
         )}
       </div>
 

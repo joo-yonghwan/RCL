@@ -18,12 +18,13 @@ import {
   daysBetween,
   SIMULATED_TODAY,
 } from '../data/mock2027Data';
-import type { GranFondoEvent, RiderProfile, ThemeMode } from '../types';
+import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface OverviewTabProps {
   riders: RiderProfile[];
   currentUser: RiderProfile;
   granFondos: GranFondoEvent[];
+  seasonYear: SeasonYear;
   theme: ThemeMode;
   onSelectMetricInfo: (metricId: string) => void;
   onToggleRsvp: (eventId: string, courseId: string) => void;
@@ -34,6 +35,7 @@ export function OverviewTab({
   riders,
   currentUser,
   granFondos,
+  seasonYear,
   theme,
   onSelectMetricInfo,
   onToggleRsvp,
@@ -119,7 +121,7 @@ export function OverviewTab({
         });
       }
     } else {
-      const months = [0, 1, 2, 3]; // Jan~Apr 2027
+      const months = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       xLabels = months.map((m) => `${m + 1}월`);
       for (const r of visible) {
         let acc = 0;
@@ -174,7 +176,7 @@ export function OverviewTab({
       },
       series,
     };
-  }, [activeRiders, currentUser.uid, hiddenUids, raceGranularity, raceMetric, theme]);
+  }, [activeRiders, currentUser.uid, hiddenUids, raceGranularity, raceMetric, seasonYear, theme]);
 
   // 7-Category Multi-Crown Leaderboard
   const leaderboards = useMemo(() => {
@@ -188,7 +190,7 @@ export function OverviewTab({
         id: 'lb-dist',
         metricId: 'distance',
         title: '거리왕',
-        subtitle: '2027 누적 주행거리',
+        subtitle: `${seasonYear} 누적 주행거리`,
         badge: 'KM',
         entries: sortBy((r) => r.totals.distanceKm).slice(0, 3).map((r) => ({
           rider: r,
@@ -199,7 +201,7 @@ export function OverviewTab({
         id: 'lb-elev',
         metricId: 'elevation',
         title: '업힐왕',
-        subtitle: '2027 누적 획득고도',
+        subtitle: `${seasonYear} 누적 획득고도`,
         badge: 'ELEV',
         entries: sortBy((r) => r.totals.elevationM).slice(0, 3).map((r) => ({
           rider: r,
@@ -232,7 +234,7 @@ export function OverviewTab({
         id: 'lb-consist',
         metricId: 'consistency',
         title: '꾸준함왕',
-        subtitle: '2027 라이딩 출석일수',
+        subtitle: `${seasonYear} 라이딩 출석일수`,
         badge: 'DAYS',
         entries: sortBy((r) => r.rhythm.activeDays).slice(0, 3).map((r) => ({
           rider: r,
@@ -269,7 +271,7 @@ export function OverviewTab({
           })),
       },
     ];
-  }, [activeRiders]);
+  }, [activeRiders, seasonYear]);
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -434,7 +436,7 @@ export function OverviewTab({
               <span className="text-xs font-semibold text-[var(--text-muted)]">회</span>
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-1">
-              로드 + 실내 통합 · 2027 W17 기준
+              로드 + 실내 통합 · {seasonYear} 시즌 기준
             </div>
           </div>
         </div>
@@ -446,7 +448,7 @@ export function OverviewTab({
           <div>
             <div className="flex items-center gap-1.5">
               <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                2027 누적 레이스 시계열 곡선
+                {seasonYear} 누적 레이스 시계열 곡선
               </h3>
               <MetricInfoButton
                 metricId={
@@ -623,7 +625,7 @@ export function OverviewTab({
           <div className="flex items-center gap-1.5">
             <Award className="w-4 h-4 text-[#FC4C02]" />
             <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-              2027 다관왕 리더보드 (7개 부문)
+              {seasonYear} 다관왕 리더보드 (7개 부문)
             </h3>
           </div>
           <span className="text-xs text-[var(--text-muted)]">(i)를 눌러 지표 해설 확인</span>

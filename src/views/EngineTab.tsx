@@ -1,18 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type * as echarts from 'echarts';
 import { Activity, Flame, Heart, ShieldAlert, TrendingUp, Zap } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MetricInfoButton } from '../components/MetricInfoModal';
-import type { RiderProfile, ThemeMode } from '../types';
+import type { RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface EngineTabProps {
   riders: RiderProfile[];
   currentUser: RiderProfile;
+  seasonYear: SeasonYear;
   theme: ThemeMode;
   onSelectMetricInfo: (metricId: string) => void;
 }
 
-export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: EngineTabProps) {
+export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetricInfo }: EngineTabProps) {
   const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
   const powerRiders = useMemo(
     () => activeRiders.filter((r) => r.sensor.hasPower),
@@ -20,16 +21,31 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
   );
   const hrRiders = useMemo(() => activeRiders.filter((r) => r.sensor.hasHr), [activeRiders]);
 
+  const focusStorageKey = `rcl.engine.focusUid.${currentUser.uid}`;
   const [efMode, setEfMode] = useState<'power' | 'speedHr'>('power');
   const [group, setGroup] = useState<'power' | 'hr' | 'growth'>('power');
   const loadMode: 'pmc' | 're' = group === 'hr' ? 're' : 'pmc';
-  const [focusUid, setFocusUid] = useState<string>(
-    currentUser.sensor.hasPower ? currentUser.uid : powerRiders[0]?.uid ?? activeRiders[0]?.uid
-  );
+  const [focusUid, setFocusUid] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(focusStorageKey);
+      if (saved) return saved;
+    } catch {
+      // ignore
+    }
+    return currentUser.uid;
+  });
+
+  useEffect(() => {
+    try {
+      if (focusUid) localStorage.setItem(focusStorageKey, focusUid);
+    } catch {
+      // ignore
+    }
+  }, [focusStorageKey, focusUid]);
 
   const focusRider = useMemo(
-    () => activeRiders.find((r) => r.uid === focusUid) ?? activeRiders[0],
-    [activeRiders, focusUid]
+    () => activeRiders.find((r) => r.uid === focusUid) ?? activeRiders.find((r) => r.uid === currentUser.uid) ?? activeRiders[0],
+    [activeRiders, currentUser.uid, focusUid]
   );
 
   const mipLeader = useMemo(() => {
@@ -228,7 +244,7 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
             <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <div>
               <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                2027 엔진 성장 MIP 1위
+                {seasonYear} 엔진 성장 MIP 1위
               </div>
               <div className="font-extrabold text-[var(--text-primary)] num">
                 {mipLeader.name} (+{mipLeader.sensor.efGrowthPct?.toFixed(1)}%)

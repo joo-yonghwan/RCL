@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type * as echarts from 'echarts';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MetricInfoButton } from '../components/MetricInfoModal';
-import type { CompareSubTab, RiderProfile, ThemeMode } from '../types';
+import type { CompareSubTab, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface CompareRhythmTabProps {
   riders: RiderProfile[];
+  currentUserUid: string;
+  seasonYear: SeasonYear;
   theme: ThemeMode;
   onSelectMetricInfo: (metricId: string) => void;
 }
@@ -13,15 +15,45 @@ interface CompareRhythmTabProps {
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
 const TIME_SLOTS = ['새벽 (05~09)', '주간 (09~17)', '야라 (17~05)'];
 
-export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareRhythmTabProps) {
+export function CompareRhythmTab({
+  riders,
+  currentUserUid,
+  seasonYear,
+  theme,
+  onSelectMetricInfo,
+}: CompareRhythmTabProps) {
   const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  const storageKey = `rcl.compare.selectedUids.${currentUserUid}`;
   const [subTab, setSubTab] = useState<CompareSubTab>('style');
-  const [selectedUids, setSelectedUids] = useState<string[]>(() =>
-    activeRiders.slice(0, 3).map((r) => r.uid)
-  );
+  const [selectedUids, setSelectedUids] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const valid = parsed.filter((id): id is string => typeof id === 'string');
+          if (valid.length > 0) return valid;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return currentUserUid ? [currentUserUid] : activeRiders.slice(0, 1).map((r) => r.uid);
+  });
   const [barMetric, setBarMetric] = useState<'distance' | 'elevation' | 'rides'>('distance');
   const [barRange, setBarRange] = useState<'monthly' | 'weekly12'>('monthly');
   const [calendarScope, setCalendarScope] = useState<'crew' | string>('crew');
+
+  // Re-sync when activeRiders or currentUserUid changes (ensure at least currentUser is selected if none match)
+  useEffect(() => {
+    if (activeRiders.length === 0) return;
+    setSelectedUids((prev) => {
+      const valid = prev.filter((id) => activeRiders.some((r) => r.uid === id));
+      if (valid.length > 0) return valid;
+      const self = activeRiders.find((r) => r.uid === currentUserUid);
+      return [self ? self.uid : activeRiders[0].uid];
+    });
+  }, [activeRiders, currentUserUid]);
 
   const selectedRiders = useMemo(
     () => activeRiders.filter((r) => selectedUids.includes(r.uid)),
@@ -30,14 +62,21 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
 
   const toggleMember = (uid: string) => {
     setSelectedUids((prev) => {
+      let next: string[];
       if (prev.includes(uid)) {
-        if (prev.length <= 2) return prev; // Keep at least 2 members
-        return prev.filter((id) => id !== uid);
+        if (prev.length <= 1) return prev; // Keep at least 1 member
+        next = prev.filter((id) => id !== uid);
+      } else if (prev.length >= 4) {
+        next = [...prev.slice(1), uid]; // Max 4 members
+      } else {
+        next = [...prev, uid];
       }
-      if (prev.length >= 4) {
-        return [...prev.slice(1), uid]; // Max 4 members
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        // ignore
       }
-      return [...prev, uid];
+      return next;
     });
   };
 
@@ -50,19 +89,20 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
     const series: echarts.SeriesOption[] = [];
 
     if (barRange === 'monthly') {
-      labels = ['1월', '2월', '3월', '4월'];
+      const months = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+      labels = months.map((m) => `${m + 1}월`);
       for (const r of selectedRiders) {
         series.push({
           name: r.name,
           type: 'bar',
           barMaxWidth: 22,
           itemStyle: { color: r.color, borderRadius: [5, 5, 0, 0] },
-          data: [0, 1, 2, 3].map((m) =>
+          data: months.map((m) =>
             barMetric === 'distance'
-              ? r.monthly[m].distanceKm
+              ? r.monthly[m]?.distanceKm ?? 0
               : barMetric === 'elevation'
-                ? r.monthly[m].elevationM
-                : r.monthly[m].rides
+                ? r.monthly[m]?.elevationM ?? 0
+                : r.monthly[m]?.rides ?? 0
           ),
         });
       }
@@ -301,7 +341,7 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
         },
       },
       calendar: {
-        range: ['2027-01-01', '2027-06-30'],
+        range: seasonYear === 2026 ? ['2026-01-01', '2026-12-31'] : ['2027-01-01', '2027-12-31'],
         cellSize: [18, 18],
         top: 28,
         left: 34,
@@ -319,7 +359,7 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
       },
       series: [{ type: 'heatmap', coordinateSystem: 'calendar', data }],
     };
-  }, [activeRiders, calendarScope, theme]);
+  }, [activeRiders, calendarScope, seasonYear, theme]);
 
   // Chart 9: Weekday x GoldenTime Heatmap Matrix
   const goldenTimeOption = useMemo<echarts.EChartsOption>(() => {
@@ -653,7 +693,7 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
               <div>
                 <div className="flex items-center gap-1.5">
                   <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                    2027 시즌 라이딩 잔디 캘린더
+                    {seasonYear} 시즌 라이딩 잔디 캘린더
                   </h3>
                   <MetricInfoButton metricId="consistency" onSelect={onSelectMetricInfo} />
                 </div>
@@ -897,7 +937,7 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                    2027 목표 달성률 & 연말 완주 페이스
+                    {seasonYear} 목표 달성률 & 연말 완주 페이스
                   </h3>
                   <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
                 </div>

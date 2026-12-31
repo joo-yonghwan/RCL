@@ -375,7 +375,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
   const cacheExpiresIso = new Date(nowDate.getTime() + 7 * 86400000).toISOString().slice(0, 10);
 
   return {
-    season: 2027,
+    season: seasonYear,
     totals: {
       distanceKm: Math.round(totalDist),
       elevationM: Math.round(totalElev),

@@ -55,27 +55,9 @@ const DEFAULT_GRAN_FONDOS = [
       { id: 'seorak-medio', name: '메디오폰도 (105km)', distanceKm: 105, elevationM: 2050, cutoffHours: 7 },
     ],
   },
-  {
-    id: 'gf-hwacheon-2027',
-    title: '화천 DMZ 랠리 2027',
-    eventDate: '2027-04-04',
-    location: '강원 화천군 생활체육공원',
-    isFeatured: false,
-    courses: [
-      { id: 'dmz-74', name: '정식 코스 (74km)', distanceKm: 74, elevationM: 1240, cutoffHours: 5 },
-    ],
-  },
-  {
-    id: 'gf-baekdu-2027',
-    title: '백두대간 그란폰도 2027',
-    eventDate: '2027-10-23',
-    location: '경북 영주시 동양대학교',
-    isFeatured: false,
-    courses: [
-      { id: 'baekdu-121', name: '그란폰도 (121km)', distanceKm: 121, elevationM: 2350, cutoffHours: 6.5 },
-    ],
-  },
 ];
+
+const REMOVED_LEGACY_GRAN_FONDO_IDS = ['gf-hwacheon-2027', 'gf-baekdu-2027'];
 
 app.use(express.json({ limit: '512kb' }));
 
@@ -163,6 +145,20 @@ async function requireAdmin(req, res, next) {
 }
 
 async function ensureDefaultGranFondos(adminUid) {
+  // Remove legacy default events requested to be deleted
+  for (const legacyId of REMOVED_LEGACY_GRAN_FONDO_IDS) {
+    await db.collection('granFondos').doc(legacyId).delete().catch(() => {});
+    const [rsvps, results] = await Promise.all([
+      db.collection('granFondoRsvps').where('eventId', '==', legacyId).get(),
+      db.collection('granFondoResults').where('eventId', '==', legacyId).get(),
+    ]);
+    if (!rsvps.empty || !results.empty) {
+      const b = db.batch();
+      rsvps.docs.forEach((d) => b.delete(d.ref));
+      results.docs.forEach((d) => b.delete(d.ref));
+      await b.commit();
+    }
+  }
   const existing = await db.collection('granFondos').limit(1).get();
   if (!existing.empty) return;
   const batch = db.batch();
@@ -264,14 +260,14 @@ async function syncStravaForUid(uid) {
 
   await Promise.all([
     db.collection('seasonSummaries').doc(`2026_${uid}`).set({
+      ...summary2026,
       uid,
       season: 2026,
-      ...summary2026,
     }),
     db.collection('seasonSummaries').doc(`2027_${uid}`).set({
+      ...summary2027,
       uid,
       season: 2027,
-      ...summary2027,
     }),
   ]);
   const summary = nowDate.getUTCFullYear() >= 2027 ? summary2027 : summary2026;
@@ -521,10 +517,11 @@ app.delete('/api/admin/users/:uid', requireAuth, requireCrew, requireAdmin, asyn
 
 app.post('/api/invites', requireAuth, requireCrew, requireAdmin, async (req, res) => {
   try {
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    if (!email || !email.includes('@')) {
-      return res.status(400).json({ error: '올바른 이메일 주소를 입력해 주세요.' });
+    const rawEmail = String(req.body?.email || '').trim().toLowerCase();
+    if (rawEmail && !rawEmail.includes('@')) {
+      return res.status(400).json({ error: '이메일을 입력할 경우 올바른 이메일 형식이어야 합니다. (비워두면 누구나 1회 사용 가능)' });
     }
+    const email = rawEmail || '*';
     const num = crypto.randomInt(100000, 999999);
     const code = `RCL-${num}`;
     const now = new Date();
@@ -539,15 +536,10 @@ app.post('/api/invites', requireAuth, requireCrew, requireAdmin, async (req, res
     };
     await db.collection('crewInvites').doc(code).set(inviteDoc);
 
-    const mailResult = await sendCrewInviteEmail({
-      toEmail: email,
-      code,
-      inviterName: req.crewUser.displayName || '크루장',
-      appUrl: getPublicOrigin(req),
-      expiresAt: inviteDoc.expiresAt,
+    return res.status(201).json({
+      invite: inviteDoc,
+      mail: { delivered: false, reason: '', previewText: '' },
     });
-
-    return res.status(201).json({ invite: inviteDoc, mail: mailResult });
   } catch (err) {
     console.error('create invite error:', err);
     return res.status(500).json({ error: '초대 코드 생성 실패' });
@@ -629,6 +621,28 @@ app.post('/api/granfondos', requireAuth, requireCrew, requireAdmin, async (req, 
   } catch (err) {
     console.error('create granfondo error:', err);
     return res.status(500).json({ error: '그란폰도 등록 실패' });
+  }
+});
+
+app.delete('/api/granfondos/:id', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ error: '대회 ID가 올바르지 않습니다.' });
+    await db.collection('granFondos').doc(id).delete();
+    const [rsvps, results] = await Promise.all([
+      db.collection('granFondoRsvps').where('eventId', '==', id).get(),
+      db.collection('granFondoResults').where('eventId', '==', id).get(),
+    ]);
+    if (!rsvps.empty || !results.empty) {
+      const batch = db.batch();
+      rsvps.docs.forEach((d) => batch.delete(d.ref));
+      results.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    return res.json({ ok: true, deletedId: id });
+  } catch (err) {
+    console.error('delete granfondo error:', err);
+    return res.status(500).json({ error: '그란폰도 삭제 실패' });
   }
 });
 

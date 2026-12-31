@@ -82,6 +82,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  deleteGranFondo: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/granfondos/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
   createFeedback: (payload: { category: string; title: string; description: string }) =>
     apiRequest<{ item: Record<string, unknown> }>('/api/feedback', {
       method: 'POST',

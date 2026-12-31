@@ -353,7 +353,13 @@ export function App() {
           snap.docs.forEach((d) => {
             const data = d.data();
             if (data.uid) {
-              const yr = Number(data.season) === 2026 ? 2026 : 2027;
+              const yr = d.id.startsWith('2026_')
+                ? 2026
+                : d.id.startsWith('2027_')
+                  ? 2027
+                  : Number(data.season) === 2026
+                    ? 2026
+                    : 2027;
               next[`${yr}_${String(data.uid)}`] = data;
             }
           });
@@ -488,17 +494,16 @@ export function App() {
   }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole, sampleRidersForSeason]);
 
   const effectiveGranFondos = useMemo<GranFondoEvent[]>(() => {
-    if (!isLiveMode) return sampleGranFondosForSeason;
-    const seasonLiveGfs = liveGfDocs.filter((ev) => ev.eventDate.startsWith(`${seasonYear}-`));
-    if (seasonLiveGfs.length === 0) {
-      return sampleGranFondosForSeason.map((ev) => ({ ...ev, rsvps: [], results: [] }));
+    if (!isLiveMode) return INITIAL_GRAN_FONDOS;
+    if (liveGfDocs.length === 0) {
+      return INITIAL_GRAN_FONDOS.map((ev) => ({ ...ev, rsvps: [], results: [] }));
     }
-    return seasonLiveGfs.map((ev) => ({
+    return liveGfDocs.map((ev) => ({
       ...ev,
       rsvps: liveRsvps.filter((r) => r.eventId === ev.id),
       results: liveResults.filter((r) => r.eventId === ev.id),
     }));
-  }, [isLiveMode, liveGfDocs, liveResults, liveRsvps, sampleGranFondosForSeason, seasonYear]);
+  }, [isLiveMode, liveGfDocs, liveResults, liveRsvps]);
 
   const effectiveFeedback = isLiveMode ? liveFeedback : INITIAL_FEEDBACK;
   const effectiveInvites = isLiveMode ? liveInvites : INITIAL_INVITES;
@@ -801,6 +806,7 @@ export function App() {
               riders={effectiveRiders}
               currentUser={currentUser}
               granFondos={effectiveGranFondos}
+              seasonYear={seasonYear}
               theme={theme}
               onSelectMetricInfo={setActiveMetricInfoId}
               onToggleRsvp={handleToggleRsvp}
@@ -823,6 +829,11 @@ export function App() {
               onToggleRsvp={handleToggleRsvp}
               onUpdateRsvpCourse={handleUpdateRsvpCourse}
               onAddEvent={handleAddGranFondo}
+              onDeleteEvent={async (id) => {
+                if (!(await ensureSignedInForWrite())) return;
+                await api.deleteGranFondo(id);
+                setAuthBanner({ message: '선택한 그란폰도 대회가 삭제되었습니다.' });
+              }}
               onSelectMetricInfo={setActiveMetricInfoId}
             />
           )}
@@ -830,6 +841,8 @@ export function App() {
           {activeTab === 'compare' && (
             <CompareRhythmTab
               riders={effectiveRiders}
+              currentUserUid={currentUser.uid}
+              seasonYear={seasonYear}
               theme={theme}
               onSelectMetricInfo={setActiveMetricInfoId}
             />
@@ -839,6 +852,7 @@ export function App() {
             <EngineTab
               riders={effectiveRiders}
               currentUser={currentUser}
+              seasonYear={seasonYear}
               theme={theme}
               onSelectMetricInfo={setActiveMetricInfoId}
             />
@@ -848,6 +862,7 @@ export function App() {
             <MyRideTab
               currentUser={currentUser}
               currentRole={effectiveRole}
+              seasonYear={seasonYear}
               isLiveAuthenticated={isLiveMode}
               stravaConfigured={stravaConfigured}
               onToggleRolePreview={() =>
