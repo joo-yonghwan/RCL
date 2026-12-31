@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatLocalSyncTime } from '../utils/formatTime';
 import {
   Check,
   Clock,
@@ -502,7 +503,7 @@ export function MyRideTab({
         <div className="pt-2 border-t border-[var(--border-color)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            Strava 데이터는 AI 학습/추론에 일절 사용하지 않습니다 · 최근 동기화 {currentUser.lastSyncedAt}
+            Strava 데이터는 AI 학습/추론에 일절 사용하지 않습니다 · 최근 동기화 {formatLocalSyncTime(currentUser.lastSyncedAt)}
           </span>
           <span className="font-bold text-[#FC4C02]">Powered by Strava</span>
         </div>

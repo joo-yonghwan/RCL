@@ -509,7 +509,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     monthly,
     weekly,
     daily,
-    syncedAt: syncedAtIso.slice(0, 16).replace('T', ' '),
+    syncedAt: syncedAtIso,
     cacheExpiresAt: cacheExpiresIso,
   };
 }

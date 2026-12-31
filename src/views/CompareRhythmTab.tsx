@@ -435,41 +435,46 @@ export function CompareRhythmTab({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Named Metric Group Tabs */}
-      <div
-        role="tablist"
-        aria-label="비교 지표 그룹"
-        className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-color)] shadow-xs"
-      >
-        {(
-          [
-            { id: 'style', label: '라이딩 스타일', desc: '업힐 밀도 · 종합 볼륨 · 커피 비율' },
-            { id: 'rhythm', label: '리듬·꾸준함', desc: '잔디 · 골든타임 · 에딩턴 · 모멘텀' },
-            { id: 'synergy', label: '크루 시너지', desc: '목표 달성 · 추월 레이더 · 팩 비중' },
-          ] as const
-        ).map((g) => (
-          <button
-            key={g.id}
-            type="button"
-            role="tab"
-            aria-selected={subTab === g.id}
-            onClick={() => setSubTab(g.id)}
-            className={`px-1.5 py-2 rounded-lg text-center transition-colors cursor-pointer ${
-              subTab === g.id
-                ? 'bg-[var(--brand)] text-white'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <div className="text-xs sm:text-sm font-bold whitespace-nowrap">{g.label}</div>
-            <div
-              className={`hidden sm:block text-[10px] mt-0.5 ${
-                subTab === g.id ? 'text-white/80' : 'text-[var(--text-muted)]'
+      {/* Sticky Named Metric Group Tabs */}
+      <div className="sticky top-14 z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md">
+        <div
+          role="tablist"
+          aria-label="비교 지표 그룹"
+          className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-color)] shadow-xs"
+        >
+          {(
+            [
+              { id: 'style', label: '라이딩 스타일', desc: '업힐 밀도 · 종합 볼륨 · 커피 비율' },
+              { id: 'rhythm', label: '리듬·꾸준함', desc: '잔디 · 골든타임 · 에딩턴 · 모멘텀' },
+              { id: 'synergy', label: '크루 시너지', desc: '합동 라이딩 · 목표 달성 · 추월 레이더' },
+            ] as const
+          ).map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              role="tab"
+              aria-selected={subTab === g.id}
+              onClick={() => {
+                setSubTab(g.id);
+                if (window.scrollY > 80) window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`px-1.5 py-2 rounded-lg text-center transition-colors cursor-pointer ${
+                subTab === g.id
+                  ? 'bg-[var(--brand)] text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {g.desc}
-            </div>
-          </button>
-        ))}
+              <div className="text-xs sm:text-sm font-bold whitespace-nowrap">{g.label}</div>
+              <div
+                className={`hidden sm:block text-[10px] mt-0.5 ${
+                  subTab === g.id ? 'text-white/80' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {g.desc}
+              </div>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* GROUP: RIDING STYLE */}
@@ -1086,7 +1091,8 @@ export function CompareRhythmTab({
           return last4.reduce((sum, w) => sum + (w.distanceKm || 0), 0) / last4.length;
         };
 
-        // Co-riding (same-day) stats: all crew (>=2 riders on same date) vs selected riders
+        // Co-riding (same-day) stats anchored on logged-in user (no manual crew selection)
+        const selfRider = activeRiders.find((r) => r.uid === currentUserUid) ?? activeRiders[0];
         const allDateRiderMap = new Map<string, Set<string>>();
         for (const r of activeRiders) {
           for (const d of r.daily) {
@@ -1098,104 +1104,93 @@ export function CompareRhythmTab({
           }
         }
         let allCrewTogetherDays = 0;
-        let selectedAllTogetherDays = 0;
-        let selectedAnyPairDays = 0;
-        const selUids = selectedRiders.map((r) => r.uid);
+        let myTogetherDays = 0;
+        const peerCountMap = new Map<string, number>();
         for (const [, uidSet] of allDateRiderMap) {
           if (uidSet.size >= 2) allCrewTogetherDays += 1;
-          if (selUids.length >= 2) {
-            const matched = selUids.filter((id) => uidSet.has(id)).length;
-            if (matched === selUids.length) selectedAllTogetherDays += 1;
-            if (matched >= 2) selectedAnyPairDays += 1;
-          } else if (selUids.length === 1) {
-            if (uidSet.has(selUids[0]) && uidSet.size >= 2) {
-              selectedAllTogetherDays += 1;
-              selectedAnyPairDays += 1;
+          if (selfRider && uidSet.has(selfRider.uid) && uidSet.size >= 2) {
+            myTogetherDays += 1;
+            for (const otherUid of uidSet) {
+              if (otherUid !== selfRider.uid) {
+                peerCountMap.set(otherUid, (peerCountMap.get(otherUid) ?? 0) + 1);
+              }
             }
           }
         }
-        const selectedShareOfAllCrewPct =
-          allCrewTogetherDays > 0
-            ? Math.round((selectedAllTogetherDays / allCrewTogetherDays) * 100)
-            : 0;
+        const myShareOfAllCrewPct =
+          allCrewTogetherDays > 0 ? Math.round((myTogetherDays / allCrewTogetherDays) * 100) : 0;
+        const peerCoRides = activeRiders
+          .filter((r) => !selfRider || r.uid !== selfRider.uid)
+          .map((peer) => {
+            const count = peerCountMap.get(peer.uid) ?? 0;
+            const pctOfAllCrew =
+              allCrewTogetherDays > 0 ? Math.round((count / allCrewTogetherDays) * 100) : 0;
+            return { peer, count, pctOfAllCrew };
+          })
+          .sort((a, b) => b.count - a.count || b.peer.totals.distanceKm - a.peer.totals.distanceKm);
 
         return (
           <div className="space-y-4">
-            {/* Member Chips */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {activeRiders.map((r) => {
-                const selected = selectedUids.includes(r.uid);
-                return (
-                  <button
-                    key={r.uid}
-                    type="button"
-                    onClick={() => toggleMember(r.uid)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
-                      selected
-                        ? 'border-transparent text-white shadow-xs'
-                        : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
-                    }`}
-                    style={selected ? { backgroundColor: r.color } : undefined}
-                  >
-                    <span>{r.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 0. 선택한 크루 합동 라이딩 횟수 & 전체 크루 대비 비율 */}
-            <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+            {/* 0. '나' 기준 크루원별 합동 라이딩 횟수 & 전체 합동 대비 비율 */}
+            <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                    선택한 크루 합동 라이딩 & 전체 크루 대비 비율
+                    나와 크루원 합동 라이딩
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    선택된 {selectedRiders.length}명 ({selectedRiders.map((r) => r.name).join(', ') || '없음'}) · 같은 날 함께 달린 라이딩 기준
+                    기준: <strong className="text-[var(--text-primary)]">{selfRider?.name ?? '나'}</strong> · 같은 날 함께 달린 라이딩 기준
                   </p>
                 </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] num">
+                  <span className="px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-semibold whitespace-nowrap">
+                    전체 크루 합동 <strong className="text-[var(--text-primary)]">{allCrewTogetherDays}회</strong>
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] font-bold whitespace-nowrap">
+                    내 합동 참여 {myTogetherDays}회 ({myShareOfAllCrewPct}%)
+                  </span>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-1">
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {selectedRiders.length >= 2
-                      ? `선택한 ${selectedRiders.length}명 전원 함께 탄 횟수`
-                      : '다른 크루원과 함께 탄 횟수'}
-                  </div>
-                  <div className="num whitespace-nowrap text-2xl font-extrabold text-[var(--brand)]">
-                    {selectedAllTogetherDays}회
-                  </div>
-                  {selectedRiders.length >= 3 && (
-                    <div className="text-[11px] text-[var(--text-muted)] num">
-                      선택 인원 중 2명↑ 합동: {selectedAnyPairDays}회
-                    </div>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-1">
-                  <div className="text-xs text-[var(--text-muted)]">전체 크루 합동 라이딩 총 횟수</div>
-                  <div className="num whitespace-nowrap text-2xl font-extrabold text-[var(--text-primary)]">
-                    {allCrewTogetherDays}회
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    전체 {activeRiders.length}명 중 2명 이상 같은 날 주행
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-1.5">
-                  <div className="text-xs text-[var(--text-muted)]">전체 크루 합동 중 선택한 크루 비율</div>
-                  <div className="num whitespace-nowrap text-2xl font-extrabold text-[var(--text-primary)]">
-                    {selectedShareOfAllCrewPct}%
-                  </div>
-                  <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
+              {peerCoRides.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-2">
+                  다른 크루원이 합류하면 크루원별 함께 탄 횟수와 전체 합동 대비 비율이 자동으로 집계됩니다.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {peerCoRides.map(({ peer, count, pctOfAllCrew }) => (
                     <div
-                      className="h-full rounded-full bg-[#FC4C02] transition-all"
-                      style={{ width: `${Math.min(100, selectedShareOfAllCrewPct)}%` }}
-                    />
-                  </div>
+                      key={peer.uid}
+                      className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: peer.color }}
+                          />
+                          <span className="font-bold text-[var(--text-primary)] truncate">
+                            {peer.name}
+                          </span>
+                        </div>
+                        <span className="num whitespace-nowrap font-bold text-[var(--text-primary)] shrink-0">
+                          {count}회{' '}
+                          <span className="text-[var(--brand)]">({pctOfAllCrew}%)</span>
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.min(100, pctOfAllCrew)}%`,
+                            backgroundColor: peer.color,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              )}
             </section>
 
             {/* 1. 크루 합산 마일스톤 환산 */}

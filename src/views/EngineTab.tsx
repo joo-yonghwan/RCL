@@ -254,41 +254,46 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
         )}
       </section>
 
-      {/* Named Metric Group Tabs */}
-      <div
-        role="tablist"
-        aria-label="엔진 지표 그룹"
-        className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-color)] shadow-xs"
-      >
-        {(
-          [
-            { id: 'power', label: '파워 엔진', desc: 'W/kg · VI · 체력·피로·폼 · kJ' },
-            { id: 'hr', label: '심박 강도', desc: '노력도 · Zone 분포 · 한계 세션' },
-            { id: 'growth', label: '엔진 성장', desc: '유산소 효율(EF) · MIP' },
-          ] as const
-        ).map((g) => (
-          <button
-            key={g.id}
-            type="button"
-            role="tab"
-            aria-selected={group === g.id}
-            onClick={() => setGroup(g.id)}
-            className={`px-2 py-2 rounded-lg text-center transition-colors cursor-pointer ${
-              group === g.id
-                ? 'bg-[var(--brand)] text-white'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <div className="text-xs sm:text-sm font-bold whitespace-nowrap">{g.label}</div>
-            <div
-              className={`hidden sm:block text-[10px] mt-0.5 ${
-                group === g.id ? 'text-white/80' : 'text-[var(--text-muted)]'
+      {/* Sticky Named Metric Group Tabs */}
+      <div className="sticky top-14 z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md">
+        <div
+          role="tablist"
+          aria-label="엔진 지표 그룹"
+          className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-color)] shadow-xs"
+        >
+          {(
+            [
+              { id: 'power', label: '파워 엔진', desc: 'W/kg · VI · 체력·피로·폼 · kJ' },
+              { id: 'hr', label: '심박 강도', desc: '노력도 · Zone 분포 · 한계 세션' },
+              { id: 'growth', label: '엔진 성장', desc: '유산소 효율(EF) · MIP' },
+            ] as const
+          ).map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              role="tab"
+              aria-selected={group === g.id}
+              onClick={() => {
+                setGroup(g.id);
+                if (window.scrollY > 80) window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`px-2 py-2 rounded-lg text-center transition-colors cursor-pointer ${
+                group === g.id
+                  ? 'bg-[var(--brand)] text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {g.desc}
-            </div>
-          </button>
-        ))}
+              <div className="text-xs sm:text-sm font-bold whitespace-nowrap">{g.label}</div>
+              <div
+                className={`hidden sm:block text-[10px] mt-0.5 ${
+                  group === g.id ? 'text-white/80' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {g.desc}
+              </div>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Chart 10: Aerobic Efficiency (EF) Growth Curve */}

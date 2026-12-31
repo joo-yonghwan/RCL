@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { formatLocalSyncTime } from '../utils/formatTime';
 import {
   Activity,
   BarChart3,
@@ -75,7 +76,7 @@ export function Shell({
                   RideCrew League
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] hidden sm:block truncate">
-                  동기화 {lastSyncedLabel}
+                  동기화 {formatLocalSyncTime(lastSyncedLabel)}
                 </div>
               </div>
             </button>
