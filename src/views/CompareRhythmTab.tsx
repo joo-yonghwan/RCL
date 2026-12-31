@@ -1121,6 +1121,28 @@ export function CompareRhythmTab({
 
         return (
           <div className="space-y-4">
+            {/* Member Chips */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeRiders.map((r) => {
+                const selected = selectedUids.includes(r.uid);
+                return (
+                  <button
+                    key={r.uid}
+                    type="button"
+                    onClick={() => toggleMember(r.uid)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                      selected
+                        ? 'border-transparent text-white shadow-xs'
+                        : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                    }`}
+                    style={selected ? { backgroundColor: r.color } : undefined}
+                  >
+                    <span>{r.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             {/* 0. 선택한 크루 합동 라이딩 횟수 & 전체 크루 대비 비율 */}
             <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
