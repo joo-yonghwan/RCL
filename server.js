@@ -36,6 +36,12 @@ const distDir = path.join(__dirname, 'dist');
 const RIDER_COLORS = ['#FC4C02', '#2563EB', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#06B6D4', '#84CC16'];
 const STRAVA_2027_AFTER_EPOCH = Math.floor(Date.UTC(2027, 0, 1, 0, 0, 0) / 1000);
 const OAUTH_STATE_SECRET = process.env.STRAVA_STATE_SECRET || process.env.STRAVA_CLIENT_SECRET || 'rcl-2027-oauth-state';
+const ADMIN_EMAILS = new Set(
+  String(process.env.ADMIN_EMAILS || 'krcoba@gmail.com')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+);
 
 const DEFAULT_GRAN_FONDOS = [
   {
@@ -359,24 +365,37 @@ app.get('/api/health', (_req, res) => {
 app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
   try {
     const { uid, email = '', name = '', picture = '' } = req.authUser;
+    const isDesignatedAdmin = ADMIN_EMAILS.has(String(email || '').toLowerCase());
     const userRef = db.collection('users').doc(uid);
     const snap = await userRef.get();
 
     if (snap.exists) {
-      const existing = snap.data();
+      let existing = snap.data();
+      let promoted = false;
+      if (isDesignatedAdmin && (existing.role !== 'admin' || !existing.crewMember)) {
+        const patch = {
+          role: 'admin',
+          crewMember: true,
+          tagline: 'RCL 크루장 · 2027 시즌',
+        };
+        await userRef.set(patch, { merge: true });
+        existing = { ...existing, ...patch };
+        promoted = true;
+      }
       if (existing.crewMember) {
         await ensureDefaultGranFondos(uid);
       }
       return res.json({
         user: existing,
         needsInvite: !existing.crewMember,
+        bootstrappedAsAdmin: promoted,
         stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
       });
     }
 
-    // Check if an admin already exists; first user automatically becomes Crew Admin!
+    // Designated admin or very first user becomes Crew Admin; everyone else requires an invite code
     const adminCheck = await db.collection('users').where('role', '==', 'admin').limit(1).get();
-    const isFirstUser = adminCheck.empty;
+    const isFirstAdmin = isDesignatedAdmin || adminCheck.empty;
     const allUsersCount = (await db.collection('users').count().get()).data().count;
     const displayName = (name || email.split('@')[0] || '라이더').slice(0, 40);
 
@@ -386,9 +405,9 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
       initials: makeInitials(displayName),
       photoURL: picture || '',
       color: RIDER_COLORS[allUsersCount % RIDER_COLORS.length],
-      tagline: isFirstUser ? 'RCL 크루장 · 2027 시즌' : 'RCL 2027 크루원',
-      role: isFirstUser ? 'admin' : 'member',
-      crewMember: isFirstUser,
+      tagline: isFirstAdmin ? 'RCL 크루장 · 2027 시즌' : 'RCL 2027 크루원',
+      role: isFirstAdmin ? 'admin' : 'member',
+      crewMember: isFirstAdmin,
       stravaConnected: false,
       shareInCrew: true,
       shareWkg: false,
@@ -399,14 +418,14 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
     };
 
     await userRef.set(newUser);
-    if (isFirstUser) {
+    if (isFirstAdmin) {
       await ensureDefaultGranFondos(uid);
     }
 
     return res.json({
       user: newUser,
       needsInvite: !newUser.crewMember,
-      bootstrappedAsAdmin: isFirstUser,
+      bootstrappedAsAdmin: isFirstAdmin,
       stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
     });
   } catch (err) {
