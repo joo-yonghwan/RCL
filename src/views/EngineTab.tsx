@@ -4,7 +4,6 @@ import { Activity, Flame, Heart, ShieldAlert, TrendingUp, Zap } from 'lucide-rea
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
-import { useAutoHideSticky } from '../hooks/useAutoHideSticky';
 import type { RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface EngineTabProps {
@@ -16,7 +15,6 @@ interface EngineTabProps {
 }
 
 export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetricInfo }: EngineTabProps) {
-  const { visible: stickyVisible, bindStickyProps } = useAutoHideSticky(1600);
   const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
   const powerRiders = useMemo(
     () => activeRiders.filter((r) => r.sensor.hasPower),
@@ -258,14 +256,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
       </section>
 
       {/* Sticky Named Metric Group Tabs */}
-      <div
-        {...bindStickyProps}
-        className={`sticky top-14 z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md transition-all duration-300 ease-out ${
-          stickyVisible
-            ? 'opacity-100 translate-y-0'
-            : 'opacity-0 -translate-y-3 pointer-events-none'
-        }`}
-      >
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md">
         <div
           role="tablist"
           aria-label="엔진 지표 그룹"

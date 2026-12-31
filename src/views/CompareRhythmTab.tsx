@@ -4,7 +4,6 @@ import { Info } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
-import { useAutoHideSticky } from '../hooks/useAutoHideSticky';
 import type { CompareSubTab, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface CompareRhythmTabProps {
@@ -26,7 +25,6 @@ export function CompareRhythmTab({
   theme,
   onSelectMetricInfo,
 }: CompareRhythmTabProps) {
-  const { visible: stickyVisible, bindStickyProps } = useAutoHideSticky(1600);
   const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
   const storageKey = `rcl.compare.selectedUids.${currentUserUid}`;
   const [subTab, setSubTab] = useState<CompareSubTab>('style');
@@ -750,14 +748,7 @@ export function CompareRhythmTab({
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Sticky Named Metric Group Tabs (+ Crew Member Chips on Style tab) */}
-      <div
-        {...bindStickyProps}
-        className={`sticky top-14 z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md space-y-2 transition-all duration-300 ease-out ${
-          stickyVisible
-            ? 'opacity-100 translate-y-0'
-            : 'opacity-0 -translate-y-3 pointer-events-none'
-        }`}
-      >
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md space-y-2">
         <div
           role="tablist"
           aria-label="비교 지표 그룹"
