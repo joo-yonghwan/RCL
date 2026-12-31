@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  Info,
   Mountain,
   Route,
   TrendingUp,
@@ -632,7 +633,10 @@ export function OverviewTab({
               {seasonYear} 다관왕 리더보드 (7개 부문)
             </h3>
           </div>
-          <span className="text-xs text-[var(--text-muted)]">(i)를 눌러 지표 해설 확인</span>
+          <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+            <Info className="w-3.5 h-3.5 shrink-0" />
+            <span>눌러서 지표 해설 확인</span>
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

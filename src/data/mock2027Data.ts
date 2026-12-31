@@ -306,6 +306,7 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
 
   // Weekday (0=Mon..6=Sun) x Slot (0=Dawn, 1=Day, 2=Night)
   const matrixCounts = Array.from({ length: 7 }, () => [0, 0, 0]);
+  const monthlyMatrixCounts = Array.from({ length: 12 }, () => [0, 0, 0]);
   const timeSlotTotals = [0, 0, 0];
 
   // Shared crew group-ride dates so crew heatmap highlights popular meetup days!
@@ -416,6 +417,7 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
     const rTime = rand();
     const slot = rTime < cfg.timeBias[0] ? 0 : rTime < cfg.timeBias[0] + cfg.timeBias[1] ? 1 : 2;
     matrixCounts[weekday][slot] += 1;
+    monthlyMatrixCounts[monthIdx][slot] += 1;
     timeSlotTotals[slot] += 1;
 
     daily.push({ date: iso, km, elevM, count: 1 });
@@ -543,6 +545,12 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
       weekdayHourMatrix.push([wd, sl, matrixCounts[wd][sl]]);
     }
   }
+  const monthlyHourMatrix: [number, number, number][] = [];
+  for (let m = 0; m < 12; m++) {
+    for (let sl = 0; sl < 3; sl++) {
+      monthlyHourMatrix.push([m, sl, monthlyMatrixCounts[m][sl]]);
+    }
+  }
 
   // Sensor summary stats
   const validEfPower = weekly.map((w) => w.efPower).filter((v): v is number => v !== null);
@@ -631,6 +639,7 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
         ),
       },
       weekdayHourMatrix,
+      monthlyHourMatrix,
     },
     sensor: {
       hasPower: cfg.hasPower,
@@ -952,12 +961,19 @@ export const INITIAL_RIDERS_2026: RiderProfile[] = INITIAL_RIDERS.map((r, idx) =
       activeDays: Math.min(310, Math.round(r.rhythm.activeDays * 2.4)),
       activeWeeks: Math.min(52, Math.round(r.rhythm.activeWeeks * 2.8)),
       longestWeeklyStreak: Math.min(36, Math.round(r.rhythm.longestWeeklyStreak * 1.9)),
-      seasonalGoldenTime: {
-        spring: { dawn: 28, day: 52, night: 20, rides: 32 + idx * 3 },
-        summer: { dawn: 46, day: 28, night: 26, rides: 28 + idx * 2 },
-        autumn: { dawn: 24, day: 56, night: 20, rides: 34 + idx * 2 },
-        winter: { dawn: 12, day: 48, night: 40, rides: 16 + idx },
-      },
+      monthlyHourMatrix: monthly.flatMap((mObj, mIdx) => {
+        const tot = mObj.rides || 0;
+        const dawnShare = mIdx >= 5 && mIdx <= 7 ? 0.42 : mIdx >= 2 && mIdx <= 4 ? 0.28 : 0.18;
+        const nightShare = mIdx <= 1 || mIdx === 11 ? 0.36 : 0.24;
+        const dawn = Math.round(tot * dawnShare);
+        const night = Math.round(tot * nightShare);
+        const day = Math.max(0, tot - dawn - night);
+        return [
+          [mIdx, 0, dawn] as [number, number, number],
+          [mIdx, 1, day] as [number, number, number],
+          [mIdx, 2, night] as [number, number, number],
+        ];
+      }),
     },
     monthly,
     weekly,

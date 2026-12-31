@@ -104,6 +104,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
 
   const dailyMap = new Map();
   const matrixCounts = Array.from({ length: 7 }, () => [0, 0, 0]);
+  const monthlyMatrixCounts = Array.from({ length: 12 }, () => [0, 0, 0]);
   const timeSlotTotals = [0, 0, 0];
   const seasonalSlotCounts = {
     spring: [0, 0, 0],
@@ -206,6 +207,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     const seasonKey = getSeasonKey(monthIdx);
     const slot = getMonthlySunSlot(monthIdx, localMins);
     matrixCounts[weekday][slot] += 1;
+    monthlyMatrixCounts[monthIdx][slot] += 1;
     timeSlotTotals[slot] += 1;
     seasonalSlotCounts[seasonKey][slot] += 1;
 
@@ -384,6 +386,13 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     }
   }
 
+  const monthlyHourMatrix = [];
+  for (let m = 0; m < 12; m++) {
+    for (let sl = 0; sl < 3; sl++) {
+      monthlyHourMatrix.push([m, sl, monthlyMatrixCounts[m][sl]]);
+    }
+  }
+
   const avgNpWatts = hasPower && npMovingHSum > 0 ? Math.round(npWeightedSum / npMovingHSum) : null;
   const avgWatts = hasPower && npMovingHSum > 0 ? Math.round(avgWWeightedSum / npMovingHSum) : null;
   const vi = avgNpWatts && avgWatts ? Math.round((avgNpWatts / avgWatts) * 100) / 100 : null;
@@ -467,6 +476,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
       goldenTimePct: { dawn: dawnPct, day: dayPct, night: nightPct },
       seasonalGoldenTime,
       weekdayHourMatrix,
+      monthlyHourMatrix,
     },
     sensor: {
       hasPower,

@@ -502,11 +502,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                 파워 프로필 (W/kg · VI · 펀치력 · 총 kJ)
               </h3>
             </div>
-            <div className="flex items-center gap-1">
-              <MetricInfoButton metricId="wPerKg" onSelect={onSelectMetricInfo} />
-              <MetricInfoButton metricId="vi" onSelect={onSelectMetricInfo} />
-              <MetricInfoButton metricId="totalKj" onSelect={onSelectMetricInfo} />
-            </div>
+            <MetricInfoButton metricId="wPerKg" onSelect={onSelectMetricInfo} />
           </div>
 
           <div className="space-y-2.5">

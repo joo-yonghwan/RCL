@@ -61,9 +61,16 @@ import { GranFondoTab } from './views/GranFondoTab';
 import { MyRideTab } from './views/MyRideTab';
 import { OverviewTab } from './views/OverviewTab';
 
+function getThemeStorageKey(): string {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches) {
+    return 'rcl.theme.mobile';
+  }
+  return 'rcl.theme.desktop';
+}
+
 function getInitialTheme(): ThemeMode {
   try {
-    const saved = localStorage.getItem('rcl.theme');
+    const saved = localStorage.getItem(getThemeStorageKey());
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
     // ignore
@@ -71,7 +78,7 @@ function getInitialTheme(): ThemeMode {
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
     return 'dark';
   }
-  return 'dark';
+  return 'light';
 }
 
 function buildEmptyRiderFromUserDoc(
@@ -167,6 +174,7 @@ function buildEmptyRiderFromUserDoc(
       weekendRatioPct: 0,
       goldenTimePct: { dawn: 0, day: 0, night: 0 },
       weekdayHourMatrix: [],
+      monthlyHourMatrix: [],
     },
     sensor: sSensor ?? {
       hasPower: false,
@@ -264,10 +272,9 @@ export function App() {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
-    try {
-      localStorage.setItem('rcl.theme', theme);
-    } catch {
-      // ignore
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0B1120' : '#F8FAFC');
     }
   }, [theme]);
 
@@ -804,7 +811,17 @@ export function App() {
           seasonYear={seasonYear}
           onChangeSeasonYear={setSeasonYear}
           theme={theme}
-          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onToggleTheme={() =>
+            setTheme((t) => {
+              const next: ThemeMode = t === 'dark' ? 'light' : 'dark';
+              try {
+                localStorage.setItem(getThemeStorageKey(), next);
+              } catch {
+                // ignore
+              }
+              return next;
+            })
+          }
           onOpenGlossary={() => setGlossaryOpen(true)}
           onOpenFeedback={() => setFeedbackOpen(true)}
           openFeedbackCount={openFeedbackCount}

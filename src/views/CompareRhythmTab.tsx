@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type * as echarts from 'echarts';
+import { Info } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import type { CompareSubTab, RiderProfile, SeasonYear, ThemeMode } from '../types';
@@ -13,7 +14,8 @@ interface CompareRhythmTabProps {
 }
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
-const TIME_SLOTS = ['새벽 (계절별)', '주간 (계절별)', '야라 (계절별)'];
+const MONTHS = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'];
+const TIME_SLOTS = ['새벽', '주간', '야라'];
 
 export function CompareRhythmTab({
   riders,
@@ -361,13 +363,19 @@ export function CompareRhythmTab({
     };
   }, [activeRiders, calendarScope, seasonYear, theme]);
 
-  // Chart 9: Weekday x GoldenTime Heatmap Matrix
+  // Chart 9A: Weekday x GoldenTime Heatmap Matrix (새벽 top -> 주간 -> 야라 bottom)
   const goldenTimeOption = useMemo<echarts.EChartsOption>(() => {
     const ct = getChartTheme(theme);
+    const scopeRiders =
+      calendarScope === 'crew'
+        ? activeRiders
+        : activeRiders.filter((r) => r.uid === calendarScope);
+    const scopeLabel =
+      calendarScope === 'crew' ? '크루 누적' : `${scopeRiders[0]?.name ?? '라이더'} 누적`;
     const agg = Array.from({ length: 7 }, () => [0, 0, 0]);
-    for (const r of activeRiders) {
+    for (const r of scopeRiders) {
       for (const [wd, sl, cnt] of r.rhythm.weekdayHourMatrix) {
-        agg[wd][sl] += cnt;
+        if (agg[wd]) agg[wd][sl] += cnt;
       }
     }
     const data: [number, number, number][] = [];
@@ -388,10 +396,10 @@ export function CompareRhythmTab({
         formatter: (p: unknown) => {
           const v = (p as { value?: [number, number, number] }).value;
           if (!v) return '';
-          return `<strong>${WEEKDAYS[v[0]]}요일 · ${TIME_SLOTS[v[1]]}</strong><br/>크루 누적 ${v[2]}회`;
+          return `<strong>${WEEKDAYS[v[0]]}요일 · ${TIME_SLOTS[v[1]]}</strong><br/>${scopeLabel} ${v[2]}회`;
         },
       },
-      grid: { left: 82, right: 14, top: 12, bottom: 28 },
+      grid: { left: 46, right: 12, top: 12, bottom: 28 },
       xAxis: {
         type: 'category',
         data: WEEKDAYS,
@@ -402,9 +410,10 @@ export function CompareRhythmTab({
       yAxis: {
         type: 'category',
         data: TIME_SLOTS,
+        inverse: true,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: ct.axis, fontSize: 11 },
+        axisLabel: { color: ct.axis, fontSize: 11, fontWeight: 600 },
       },
       visualMap: {
         min: 0,
@@ -431,7 +440,88 @@ export function CompareRhythmTab({
         },
       ],
     };
-  }, [activeRiders, theme]);
+  }, [activeRiders, calendarScope, theme]);
+
+  // Chart 9B: Monthly (1~12월) x GoldenTime Heatmap Matrix (same format as Weekday x Time)
+  const monthlyGoldenTimeOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const scopeRiders =
+      calendarScope === 'crew'
+        ? activeRiders
+        : activeRiders.filter((r) => r.uid === calendarScope);
+    const scopeLabel =
+      calendarScope === 'crew' ? '크루 누적' : `${scopeRiders[0]?.name ?? '라이더'} 누적`;
+    const agg = Array.from({ length: 12 }, () => [0, 0, 0]);
+    for (const r of scopeRiders) {
+      if (r.rhythm.monthlyHourMatrix && r.rhythm.monthlyHourMatrix.length > 0) {
+        for (const [m, sl, cnt] of r.rhythm.monthlyHourMatrix) {
+          if (agg[m]) agg[m][sl] += cnt;
+        }
+      }
+    }
+    const data: [number, number, number][] = [];
+    let maxCnt = 1;
+    for (let m = 0; m < 12; m++) {
+      for (let sl = 0; sl < 3; sl++) {
+        data.push([m, sl, agg[m][sl]]);
+        if (agg[m][sl] > maxCnt) maxCnt = agg[m][sl];
+      }
+    }
+
+    return {
+      tooltip: {
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+        formatter: (p: unknown) => {
+          const v = (p as { value?: [number, number, number] }).value;
+          if (!v) return '';
+          return `<strong>${MONTHS[v[0]]} · ${TIME_SLOTS[v[1]]}</strong><br/>${scopeLabel} ${v[2]}회`;
+        },
+      },
+      grid: { left: 46, right: 12, top: 12, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: MONTHS,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: ct.text, fontSize: 11, fontWeight: 600, interval: 0 },
+      },
+      yAxis: {
+        type: 'category',
+        data: TIME_SLOTS,
+        inverse: true,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: ct.axis, fontSize: 11, fontWeight: 600 },
+      },
+      visualMap: {
+        min: 0,
+        max: maxCnt,
+        show: false,
+        inRange: {
+          color:
+            theme === 'dark'
+              ? ['#162032', '#1e3a8a', '#2563eb', '#38bdf8']
+              : ['#eff6ff', '#bfdbfe', '#60a5fa', '#2563eb'],
+        },
+      },
+      series: [
+        {
+          type: 'heatmap',
+          data,
+          label: {
+            show: true,
+            color: theme === 'dark' ? '#f8fafc' : '#0f172a',
+            fontSize: 10,
+            fontWeight: 700,
+          },
+          itemStyle: { borderRadius: 5, borderColor: ct.surface, borderWidth: 2 },
+        },
+      ],
+    };
+  }, [activeRiders, calendarScope, theme]);
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -675,8 +765,9 @@ export function CompareRhythmTab({
                   <h3 className="text-sm font-bold text-[var(--text-primary)]">
                     라이딩 스타일 지표별 순위 (6개 지표)
                   </h3>
-                  <span className="text-[11px] text-[var(--text-muted)]">
-                    (i) 클릭으로 해설 확인
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                    <Info className="w-3.5 h-3.5 shrink-0" />
+                    <span>클릭으로 해설 확인</span>
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -799,7 +890,7 @@ export function CompareRhythmTab({
             </div>
           </section>
 
-          {/* Chart 9: Golden Time Matrix + Eddington Mission Board */}
+          {/* Chart 9A & 9B: Weekday x GoldenTime + Monthly x GoldenTime */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
               <div className="flex items-center gap-1.5">
@@ -814,43 +905,57 @@ export function CompareRhythmTab({
               <EChartBox option={goldenTimeOption} height={210} />
             </section>
 
-            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
               <div className="flex items-center gap-1.5">
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                  에딩턴 수(E) & 다음 E+1 미션 보드
+                  월별 × 시간대 골든타임 매트릭스
                 </h3>
-                <MetricInfoButton metricId="eddington" onSelect={onSelectMetricInfo} />
+                <MetricInfoButton metricId="goldenTime" onSelect={onSelectMetricInfo} />
               </div>
-              <div className="space-y-2">
-                {[...activeRiders]
-                  .sort((a, b) => b.rhythm.eddingtonE - a.rhythm.eddingtonE)
-                  .map((r) => (
-                    <div
-                      key={r.uid}
-                      className="rounded-xl bg-[var(--bg-subtle)]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: r.color }}
-                        />
-                        <span className="font-bold text-[var(--text-primary)]">{r.name}</span>
-                        <span className="num px-2 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-color)] font-extrabold text-[var(--brand)]">
-                          E = {r.rhythm.eddingtonE}
-                        </span>
-                      </div>
-                      <span className="num text-[11px] text-[var(--text-secondary)]">
-                        {r.rhythm.eddingtonE + 1}km↑{' '}
-                        <strong className="text-[var(--text-primary)]">
-                          {r.rhythm.eddingtonNextDaysNeeded}일
-                        </strong>{' '}
-                        남음
-                      </span>
-                    </div>
-                  ))}
-              </div>
+              <p className="text-xs text-[var(--text-muted)]">
+                1월~12월 월별 새벽·주간·야라 라이딩 빈도 분포를 한눈에 비교합니다.
+              </p>
+              <EChartBox option={monthlyGoldenTimeOption} height={210} />
             </section>
           </div>
+
+          {/* Eddington Mission Board */}
+          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                에딩턴 수(E) & 다음 E+1 미션 보드
+              </h3>
+              <MetricInfoButton metricId="eddington" onSelect={onSelectMetricInfo} />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {[...activeRiders]
+                .sort((a, b) => b.rhythm.eddingtonE - a.rhythm.eddingtonE)
+                .map((r) => (
+                  <div
+                    key={r.uid}
+                    className="rounded-xl bg-[var(--bg-subtle)]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: r.color }}
+                      />
+                      <span className="font-bold text-[var(--text-primary)] truncate">{r.name}</span>
+                      <span className="num px-2 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-color)] font-extrabold text-[var(--brand)] shrink-0">
+                        E = {r.rhythm.eddingtonE}
+                      </span>
+                    </div>
+                    <span className="num whitespace-nowrap text-[11px] text-[var(--text-secondary)] shrink-0">
+                      {r.rhythm.eddingtonE + 1}km↑{' '}
+                      <strong className="text-[var(--text-primary)]">
+                        {r.rhythm.eddingtonNextDaysNeeded}일
+                      </strong>{' '}
+                      남음
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </section>
 
           {/* Consistency, Streak, Max Rest Gap, Weekend Index Cards */}
           <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
@@ -859,19 +964,18 @@ export function CompareRhythmTab({
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">
                   꾸준함 · 모멘텀 · 공백일 · 주말 편중도 & 시간대 성향
                 </h3>
-                <MetricInfoButton metricId="weekendIndex" onSelect={onSelectMetricInfo} />
-                <MetricInfoButton metricId="momentum4W" onSelect={onSelectMetricInfo} />
+                <MetricInfoButton metricId="consistency" onSelect={onSelectMetricInfo} />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {activeRiders.map((r) => {
                 const mom = Number.isFinite(r.rhythm.momentum4W) ? r.rhythm.momentum4W : 0;
                 const momBadge =
-                  mom >= 1.3
+                  mom >= 1.2
                     ? { icon: '🔥', label: `급상승 ${mom.toFixed(2)}x`, cls: 'bg-[var(--brand-soft)] text-[var(--brand)]' }
-                    : mom <= 0.5
-                      ? { icon: '😴', label: `슬럼프 ${mom.toFixed(2)}x`, cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' }
-                      : { icon: '✅', label: `유지 ${mom.toFixed(2)}x`, cls: 'bg-[var(--bg-card)] text-[var(--text-secondary)]' };
+                    : mom >= 0.8
+                      ? { icon: '✅', label: `안정 ${mom.toFixed(2)}x`, cls: 'bg-[var(--bg-card)] text-[var(--text-secondary)]' }
+                      : { icon: '😴', label: `휴식 ${mom.toFixed(2)}x`, cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' };
                 return (
                 <div
                   key={r.uid}
@@ -940,144 +1044,6 @@ export function CompareRhythmTab({
               })}
             </div>
           </section>
-
-          {/* 내가 강한 계절 & 계절별 골든타임 (봄 · 여름 · 가을 · 겨울) */}
-          {(() => {
-            const seasonDefs = [
-              { key: 'spring' as const, emoji: '🌸', name: '봄 (3~5월)', months: [2, 3, 4] },
-              { key: 'summer' as const, emoji: '☀️', name: '여름 (6~8월)', months: [5, 6, 7] },
-              { key: 'autumn' as const, emoji: '🍂', name: '가을 (9~11월)', months: [8, 9, 10] },
-              { key: 'winter' as const, emoji: '❄️', name: '겨울 (12~2월)', months: [11, 0, 1] },
-            ];
-            const scopeRiders = selectedRiders.length > 0 ? selectedRiders : activeRiders;
-            const selfRider =
-              activeRiders.find((r) => r.uid === currentUserUid) ?? scopeRiders[0];
-            const hasSeasonalData = scopeRiders.some((r) => Boolean(r.rhythm.seasonalGoldenTime));
-
-            // Compute seasonal distance/elevation for selfRider (내가 어떤 계절에 강한지!)
-            const mySeasonStats = seasonDefs.map((s) => {
-              const km = selfRider
-                ? s.months.reduce((sum, m) => sum + (selfRider.monthly[m]?.distanceKm || 0), 0)
-                : 0;
-              const elev = selfRider
-                ? s.months.reduce((sum, m) => sum + (selfRider.monthly[m]?.elevationM || 0), 0)
-                : 0;
-              const rides = selfRider
-                ? s.months.reduce((sum, m) => sum + (selfRider.monthly[m]?.rides || 0), 0)
-                : 0;
-              return { ...s, km: Math.round(km), elev: Math.round(elev), rides };
-            });
-            const myTotalKm = mySeasonStats.reduce((sum, s) => sum + s.km, 0);
-            const strongestSeason = [...mySeasonStats].sort((a, b) => b.km - a.km)[0];
-
-            return (
-              <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                      내가 강한 계절 & 계절별 골든타임
-                    </h3>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      월별 실제 일출·일몰 시각 기준으로 새벽과 야라를 분류합니다
-                    </p>
-                  </div>
-                  {strongestSeason && strongestSeason.km > 0 && (
-                    <span className="num whitespace-nowrap inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] border border-[#FC4C02]/30">
-                      🏆 {selfRider?.name}님 최강 계절: {strongestSeason.emoji} {strongestSeason.name.split(' ')[0]} ({strongestSeason.km.toLocaleString()}km · {myTotalKm > 0 ? Math.round((strongestSeason.km / myTotalKm) * 100) : 0}%)
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {mySeasonStats.map((s) => {
-                    const isBest = Boolean(strongestSeason && strongestSeason.km > 0 && s.key === strongestSeason.key);
-                    const sharePct = myTotalKm > 0 ? Math.round((s.km / myTotalKm) * 100) : 0;
-
-                    let totalSlotRides = 0;
-                    let wDawn = 0;
-                    let wDay = 0;
-                    let wNight = 0;
-                    for (const r of scopeRiders) {
-                      const b = r.rhythm.seasonalGoldenTime?.[s.key];
-                      if (b && b.rides > 0) {
-                        totalSlotRides += b.rides;
-                        wDawn += b.dawn * b.rides;
-                        wDay += b.day * b.rides;
-                        wNight += b.night * b.rides;
-                      }
-                    }
-                    const dawn = totalSlotRides > 0 ? Math.round(wDawn / totalSlotRides) : 0;
-                    const day = totalSlotRides > 0 ? Math.round(wDay / totalSlotRides) : 0;
-                    const night = totalSlotRides > 0 ? Math.max(0, 100 - dawn - day) : 0;
-                    const topSlot =
-                      totalSlotRides === 0
-                        ? null
-                        : dawn >= day && dawn >= night
-                          ? `🌅 새벽 ${dawn}%`
-                          : day >= night
-                            ? `☀️ 주간 ${day}%`
-                            : `🌙 야라 ${night}%`;
-
-                    return (
-                      <div
-                        key={s.key}
-                        className={`rounded-xl border p-3.5 space-y-2 ${
-                          isBest
-                            ? 'border-[#FC4C02]/60 bg-[var(--brand-soft)]/25'
-                            : 'border-[var(--border-color)] bg-[var(--bg-page)]/60'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-[var(--text-primary)]">
-                            {s.emoji} {s.name}
-                          </span>
-                          {isBest ? (
-                            <span className="num whitespace-nowrap text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FC4C02] text-white">
-                              🏆 최강
-                            </span>
-                          ) : topSlot ? (
-                            <span className="num whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
-                              {topSlot}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className="flex items-baseline justify-between gap-2 num">
-                          <span className="text-base font-extrabold text-[var(--text-primary)] whitespace-nowrap">
-                            {s.km.toLocaleString()} km
-                          </span>
-                          <span className="text-[11px] text-[var(--text-muted)] whitespace-nowrap">
-                            ↑{s.elev.toLocaleString()}m ({sharePct}%)
-                          </span>
-                        </div>
-
-                        {totalSlotRides > 0 ? (
-                          <>
-                            <div className="h-2 rounded-full overflow-hidden flex bg-[var(--border-color)]">
-                              <div className="bg-amber-400" style={{ width: `${dawn}%` }} />
-                              <div className="bg-sky-500" style={{ width: `${day}%` }} />
-                              <div className="bg-indigo-500" style={{ width: `${night}%` }} />
-                            </div>
-                            <div className="flex justify-between text-[10px] text-[var(--text-muted)] num">
-                              <span>새벽 {dawn}%</span>
-                              <span>주간 {day}%</span>
-                              <span>야라 {night}%</span>
-                            </div>
-                          </>
-                        ) : (
-                          <div className="text-[10px] text-[var(--text-muted)]">
-                            {hasSeasonalData
-                              ? '해당 계절 시간대 기록 없음'
-                              : '수동 동기화 시 시간대 비율 집계'}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })()}
         </div>
       )}
 
@@ -1135,9 +1101,12 @@ export function CompareRhythmTab({
             <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                    나와 크루원 합동 라이딩
-                  </h3>
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                      나와 크루원 합동 라이딩
+                    </h3>
+                    <MetricInfoButton metricId="coRiding" onSelect={onSelectMetricInfo} />
+                  </div>
                   <p className="text-xs text-[var(--text-muted)]">
                     기준: <strong className="text-[var(--text-primary)]">{selfRider?.name ?? '나'}</strong> · 같은 날 함께 달린 라이딩 기준
                   </p>
@@ -1319,7 +1288,7 @@ export function CompareRhythmTab({
                 </div>
                 {sortedByDist.length < 2 ? (
                   <p className="text-xs text-[var(--text-muted)]">
-                    2명 이상의 라이더를 선택하면 추월 예상 시점을 계산합니다.
+                    크루원이 2명 이상이면 추월 예상 시점을 자동 계산합니다.
                   </p>
                 ) : (
                   <div className="space-y-2.5">

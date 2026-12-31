@@ -135,6 +135,7 @@ export interface RiderProfile {
       winter: { dawn: number; day: number; night: number; rides: number };
     };
     weekdayHourMatrix: [number, number, number][]; // [weekday 0(월)..6(일), slot 0(새벽)..2(야라), count]
+    monthlyHourMatrix?: [number, number, number][]; // [month 0(1월)..11(12월), slot 0(새벽)..2(야라), count]
   };
   sensor: {
     hasPower: boolean;

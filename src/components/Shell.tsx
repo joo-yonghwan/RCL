@@ -192,7 +192,7 @@ export function Shell({
       {/* Subtle Strava Footer Attribution (Desktop) */}
       <footer className="hidden lg:block border-t border-[var(--border-color)] bg-[var(--bg-card)]/60">
         <div className="max-w-7xl mx-auto px-5 py-3 flex items-center justify-between text-xs text-[var(--text-muted)]">
-          <span>RCL · RideCrew League 2027 Season (로드 + 실내 통합 집계 · GPS 원본 비저장)</span>
+          <span>RCL · RideCrew League {seasonYear} Season (로드 + 실내 통합 집계 · GPS 원본 비저장)</span>
           <span className="font-semibold text-[#FC4C02]">Powered by Strava</span>
         </div>
       </footer>
