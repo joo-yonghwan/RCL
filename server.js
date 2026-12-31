@@ -959,28 +959,27 @@ app.get('/api/strava/webhook', (req, res) => {
 });
 
 app.post('/api/strava/webhook', async (req, res) => {
-  res.status(200).json({ received: true });
   try {
     const { object_type, aspect_type, owner_id, updates } = req.body || {};
-    if (!owner_id) return;
-    const tokenSnap = await db
-      .collection('stravaTokens')
-      .where('athleteId', '==', String(owner_id))
-      .limit(1)
-      .get();
-    if (tokenSnap.empty) return;
-    const uid = tokenSnap.docs[0].id;
-
-    if (object_type === 'athlete' && updates?.authorized === 'false') {
-      await purgeUserStravaData(uid);
-      return;
-    }
-    if (object_type === 'activity' && ['create', 'update', 'delete'].includes(aspect_type)) {
-      await syncStravaForUid(uid);
+    if (owner_id) {
+      const tokenSnap = await db
+        .collection('stravaTokens')
+        .where('athleteId', '==', String(owner_id))
+        .limit(1)
+        .get();
+      if (!tokenSnap.empty) {
+        const uid = tokenSnap.docs[0].id;
+        if (object_type === 'athlete' && updates?.authorized === 'false') {
+          await purgeUserStravaData(uid);
+        } else if (object_type === 'activity' && ['create', 'update', 'delete'].includes(aspect_type)) {
+          await syncStravaForUid(uid);
+        }
+      }
     }
   } catch (err) {
     console.error('strava webhook processing error:', err);
   }
+  return res.status(200).json({ received: true });
 });
 
 // ---------- Static SPA Serving ----------
