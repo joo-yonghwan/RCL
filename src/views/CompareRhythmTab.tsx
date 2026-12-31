@@ -4,6 +4,7 @@ import { Info } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
+import { useAutoHideSticky } from '../hooks/useAutoHideSticky';
 import type { CompareSubTab, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface CompareRhythmTabProps {
@@ -25,6 +26,7 @@ export function CompareRhythmTab({
   theme,
   onSelectMetricInfo,
 }: CompareRhythmTabProps) {
+  const { visible: stickyVisible, bindStickyProps } = useAutoHideSticky(1600);
   const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
   const storageKey = `rcl.compare.selectedUids.${currentUserUid}`;
   const [subTab, setSubTab] = useState<CompareSubTab>('style');
@@ -747,8 +749,15 @@ export function CompareRhythmTab({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Sticky Named Metric Group Tabs */}
-      <div className="sticky top-14 z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md">
+      {/* Sticky Named Metric Group Tabs (+ Crew Member Chips on Style tab) */}
+      <div
+        {...bindStickyProps}
+        className={`sticky top-14 z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md space-y-2 transition-all duration-300 ease-out ${
+          stickyVisible
+            ? 'opacity-100 translate-y-0'
+            : 'opacity-0 -translate-y-3 pointer-events-none'
+        }`}
+      >
         <div
           role="tablist"
           aria-label="비교 지표 그룹"
@@ -787,13 +796,10 @@ export function CompareRhythmTab({
             </button>
           ))}
         </div>
-      </div>
 
-      {/* GROUP: RIDING STYLE */}
-      {subTab === 'style' && (
-        <div className="space-y-4">
-          {/* Member Chips */}
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Sticky Crew Member Chips (Riding Style tab) */}
+        {subTab === 'style' && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
             {activeRiders.map((r) => {
               const selected = selectedUids.includes(r.uid);
               return (
@@ -801,7 +807,7 @@ export function CompareRhythmTab({
                   key={r.uid}
                   type="button"
                   onClick={() => toggleMember(r.uid)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     selected
                       ? 'border-transparent text-white shadow-xs'
                       : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
@@ -814,7 +820,12 @@ export function CompareRhythmTab({
               );
             })}
           </div>
+        )}
+      </div>
 
+      {/* GROUP: RIDING STYLE */}
+      {subTab === 'style' && (
+        <div className="space-y-4">
           {/* Chart 5: Monthly / Weekly12 Volume Bar */}
           <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

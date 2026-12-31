@@ -4,6 +4,7 @@ import { Activity, Flame, Heart, ShieldAlert, TrendingUp, Zap } from 'lucide-rea
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
+import { useAutoHideSticky } from '../hooks/useAutoHideSticky';
 import type { RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface EngineTabProps {
@@ -15,6 +16,7 @@ interface EngineTabProps {
 }
 
 export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetricInfo }: EngineTabProps) {
+  const { visible: stickyVisible, bindStickyProps } = useAutoHideSticky(1600);
   const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
   const powerRiders = useMemo(
     () => activeRiders.filter((r) => r.sensor.hasPower),
@@ -256,7 +258,14 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
       </section>
 
       {/* Sticky Named Metric Group Tabs */}
-      <div className="sticky top-14 z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md">
+      <div
+        {...bindStickyProps}
+        className={`sticky top-14 z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md transition-all duration-300 ease-out ${
+          stickyVisible
+            ? 'opacity-100 translate-y-0'
+            : 'opacity-0 -translate-y-3 pointer-events-none'
+        }`}
+      >
         <div
           role="tablist"
           aria-label="엔진 지표 그룹"
@@ -496,14 +505,45 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
       {/* Power Profile Card (파워 엔진 탭) */}
       {group === 'power' && (
         <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-[#FC4C02]" />
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                파워 프로필 (W/kg · VI · 펀치력 · 총 kJ)
-              </h3>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-[#FC4C02]" />
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  파워 프로필 (W/kg · VI · 펀치력 · 총 일량)
+                </h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'wPerKg', label: 'W/kg' },
+                    { id: 'vi', label: '가변성 VI' },
+                    { id: 'peakRatio', label: '펀치력' },
+                    { id: 'totalKj', label: '총 일량' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectMetricInfo(item.id)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[#FC4C02] hover:text-[#FC4C02] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>{item.label}</span>
+                    <span className="text-[10px] opacity-80">ⓘ</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <MetricInfoButton metricId="wPerKg" onSelect={onSelectMetricInfo} />
+            <div className="rounded-xl bg-[var(--bg-subtle)]/75 border border-[var(--border-color)]/70 px-3 py-2 text-[11px] text-[var(--text-muted)] space-y-1 leading-relaxed">
+              <p>
+                <strong className="text-[var(--text-secondary)]">주행 성향(~형, VI 기준):</strong>{' '}
+                ≤1.05 일정한 항속·TT형 · 1.06~1.14 밸런스 로드 주행형 · ≥1.15 어택·인터벌 공격형
+              </p>
+              <p>
+                <strong className="text-[var(--text-secondary)]">에너지 환산 (총 일량 kJ):</strong>{' '}
+                인체 효율(~24%) 기준 1 kJ ≈ 1 kcal · 🍲 국밥 1그릇(650 kcal) · 🍗 치킨 1마리(1,800 kcal)
+              </p>
+            </div>
           </div>
 
           <div className="space-y-2.5">
