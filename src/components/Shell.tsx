@@ -61,17 +61,17 @@ export function Shell({
       <header className="sticky top-0 z-40 h-14 border-b border-[var(--border-color)] bg-[var(--bg-card)]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto h-full px-3 sm:px-5 flex items-center justify-between gap-2">
           {/* Left: Boxed RCL + Full Name (RideCrew League) + Clickable Season Year Badge */}
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0">
             <button
               type="button"
               onClick={() => onChangeTab('overview')}
-              className="flex items-center gap-1.5 sm:gap-2 cursor-pointer min-w-0"
+              className="flex items-center gap-1 sm:gap-2 cursor-pointer shrink-0"
             >
-              <span className="inline-flex items-center justify-center px-1.5 sm:px-2 h-7 sm:h-8 rounded-lg bg-[#FC4C02] text-white font-black text-[11px] sm:text-xs tracking-wider shadow-sm shrink-0">
+              <span className="inline-flex items-center justify-center px-1.5 sm:px-2 h-6 sm:h-8 rounded-lg bg-[#FC4C02] text-white font-black text-[10px] sm:text-xs tracking-wider shadow-sm shrink-0">
                 RCL
               </span>
-              <div className="text-left leading-tight min-w-0">
-                <div className="text-[12px] sm:text-sm font-extrabold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
+              <div className="text-left leading-tight shrink-0">
+                <div className="text-[11px] sm:text-sm font-extrabold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
                   RideCrew League
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] hidden sm:block truncate">

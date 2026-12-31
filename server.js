@@ -87,6 +87,21 @@ function makeInitials(name = '') {
   return clean.slice(0, 2).toUpperCase();
 }
 
+function formatStravaName(athlete) {
+  if (!athlete || typeof athlete !== 'object') return '';
+  const first = String(athlete.firstname || '').trim();
+  const last = String(athlete.lastname || '').trim();
+  const username = String(athlete.username || '').trim();
+  if (first && last) {
+    // Korean names: 성 + 이름 (no space) when both are Hangul
+    if (/^[가-힣]+$/.test(first) && /^[가-힣]+$/.test(last)) {
+      return `${last}${first}`.slice(0, 40);
+    }
+    return `${first} ${last}`.slice(0, 40);
+  }
+  return (first || last || username).slice(0, 40);
+}
+
 function signState(payloadObj) {
   const encoded = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
   const sig = crypto.createHmac('sha256', OAUTH_STATE_SECRET).update(encoded).digest('base64url');
@@ -255,14 +270,30 @@ async function syncStravaForUid(uid) {
   ]);
   const summary = nowDate.getUTCFullYear() >= 2027 ? summary2027 : summary2026;
 
-  await db.collection('users').doc(uid).set(
-    {
-      stravaConnected: true,
-      lastSyncedAt: summary.syncedAt,
-      cacheExpiresAt: summary.cacheExpiresAt,
-    },
-    { merge: true }
-  );
+  // Fetch Strava athlete profile name (so Strava display name overrides Google account name)
+  let stravaDisplayName = '';
+  try {
+    const athResp = await fetch('https://www.strava.com/api/v3/athlete', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (athResp.ok) {
+      const athData = await athResp.json();
+      stravaDisplayName = formatStravaName(athData);
+    }
+  } catch {
+    // non-fatal; keep existing displayName
+  }
+
+  const userUpdates = {
+    stravaConnected: true,
+    lastSyncedAt: summary.syncedAt,
+    cacheExpiresAt: summary.cacheExpiresAt,
+  };
+  if (stravaDisplayName) {
+    userUpdates.displayName = stravaDisplayName;
+    userUpdates.initials = makeInitials(stravaDisplayName);
+  }
+  await db.collection('users').doc(uid).set(userUpdates, { merge: true });
 
   // Match race-day Gran Fondo summaries
   const events = gfSnap.docs.map((d) => d.data());
@@ -680,6 +711,7 @@ app.get('/api/strava/callback', async (req, res) => {
     }
     const tokenRes = await resp.json();
     const athleteId = String(tokenRes.athlete?.id || '');
+    const stravaName = formatStravaName(tokenRes.athlete);
 
     await db.collection('stravaTokens').doc(parsed.uid).set({
       uid: parsed.uid,
@@ -690,12 +722,14 @@ app.get('/api/strava/callback', async (req, res) => {
       scope: String(req.query.scope || 'read,activity:read'),
       updatedAt: new Date().toISOString(),
     });
-    await db.collection('users').doc(parsed.uid).set(
-      {
-        stravaConnected: true,
-      },
-      { merge: true }
-    );
+    const callbackUserUpdates = {
+      stravaConnected: true,
+    };
+    if (stravaName) {
+      callbackUserUpdates.displayName = stravaName;
+      callbackUserUpdates.initials = makeInitials(stravaName);
+    }
+    await db.collection('users').doc(parsed.uid).set(callbackUserUpdates, { merge: true });
 
     await syncStravaForUid(parsed.uid);
     return res.redirect(`/?tab=myride&strava=connected`);

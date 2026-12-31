@@ -18,7 +18,7 @@ import { LandingGate } from './components/LandingGate';
 import { MetricInfoModal } from './components/MetricInfoModal';
 import { Shell } from './components/Shell';
 
-const LIVE_MVP_URL = 'https://rcl-2027.cloud.run';
+const LIVE_MVP_URL = 'https://rcl2027.cloud.run';
 const IS_PREVIEW_HOST =
   typeof window !== 'undefined' && window.location.hostname.endsWith('.run.app');
 import {
@@ -220,7 +220,6 @@ export function App() {
   const [isCrewApproved, setIsCrewApproved] = useState(false);
   const [liveRole, setLiveRole] = useState<UserRole>('member');
   const [stravaConfigured, setStravaConfigured] = useState(false);
-  const [includeSampleCrew, setIncludeSampleCrew] = useState(true);
   const [authBanner, setAuthBanner] = useState<{
     message: string;
     externalUrl?: string;
@@ -464,18 +463,14 @@ export function App() {
     setSelectedEventId((cur) => (list.some((e) => e.id === cur) ? cur : list[0]?.id || cur));
   }, [seasonYear, sampleGranFondosForSeason]);
 
-  // Compose live riders (plus optional sample crew when real synced riders < 3 so charts look rich on Day 1)
+  // Compose live riders (strictly real crew members only — no virtual/sample users in live mode)
   const liveRiders = useMemo<RiderProfile[]>(() => {
-    const real = Object.values(liveUserDocs).map((u) => {
+    return Object.values(liveUserDocs).map((u) => {
       const uid = String(u.uid || '');
       const priv = fbUser && uid === fbUser.uid ? liveMyPrivate : undefined;
       return buildEmptyRiderFromUserDoc(u, priv, liveSummaryDocs[`${seasonYear}_${uid}`]);
     });
-    if (includeSampleCrew && real.length < 3) {
-      return [...real, ...sampleRidersForSeason];
-    }
-    return real;
-  }, [fbUser, includeSampleCrew, liveMyPrivate, liveSummaryDocs, liveUserDocs, sampleRidersForSeason, seasonYear]);
+  }, [fbUser, liveMyPrivate, liveSummaryDocs, liveUserDocs, seasonYear]);
 
   const effectiveRiders = isLiveMode ? liveRiders : sampleRidersForSeason;
   const effectiveRole: UserRole = isLiveMode ? liveRole : demoRole;
@@ -495,33 +490,17 @@ export function App() {
   const effectiveGranFondos = useMemo<GranFondoEvent[]>(() => {
     if (!isLiveMode) return sampleGranFondosForSeason;
     const seasonLiveGfs = liveGfDocs.filter((ev) => ev.eventDate.startsWith(`${seasonYear}-`));
-    if (seasonLiveGfs.length === 0) return sampleGranFondosForSeason;
-    return seasonLiveGfs.map((ev) => {
-      const realRsvps = liveRsvps.filter((r) => r.eventId === ev.id);
-      const realResults = liveResults.filter((r) => r.eventId === ev.id);
-      const sampleMatch = includeSampleCrew
-        ? sampleGranFondosForSeason.find((s) => s.id === ev.id)
-        : undefined;
-      return {
-        ...ev,
-        rsvps: [
-          ...realRsvps,
-          ...(sampleMatch?.rsvps.filter((sr) => !realRsvps.some((rr) => rr.uid === sr.uid)) ?? []),
-        ],
-        results: [
-          ...realResults,
-          ...(sampleMatch?.results.filter((sr) => !realResults.some((rr) => rr.uid === sr.uid)) ??
-            []),
-        ],
-      };
-    });
-  }, [includeSampleCrew, isLiveMode, liveGfDocs, liveResults, liveRsvps, sampleGranFondosForSeason, seasonYear]);
+    if (seasonLiveGfs.length === 0) {
+      return sampleGranFondosForSeason.map((ev) => ({ ...ev, rsvps: [], results: [] }));
+    }
+    return seasonLiveGfs.map((ev) => ({
+      ...ev,
+      rsvps: liveRsvps.filter((r) => r.eventId === ev.id),
+      results: liveResults.filter((r) => r.eventId === ev.id),
+    }));
+  }, [isLiveMode, liveGfDocs, liveResults, liveRsvps, sampleGranFondosForSeason, seasonYear]);
 
-  const effectiveFeedback = isLiveMode
-    ? liveFeedback.length > 0
-      ? liveFeedback
-      : INITIAL_FEEDBACK
-    : INITIAL_FEEDBACK;
+  const effectiveFeedback = isLiveMode ? liveFeedback : INITIAL_FEEDBACK;
   const effectiveInvites = isLiveMode ? liveInvites : INITIAL_INVITES;
 
   // Deferred Google Sign-In helper for any save action
@@ -814,21 +793,6 @@ export function App() {
                 <LogIn className="w-3.5 h-3.5" />
                 가입하기
               </button>
-            </div>
-          ) : fbUser && Object.keys(liveUserDocs).length < 3 ? (
-            <div className="mb-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-[var(--text-secondary)]">
-                크루 멤버가 모이기 전 비교 차트를 미리 보려면 샘플 크루 데이터를 함께 표시할 수 있습니다.
-              </span>
-              <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeSampleCrew}
-                  onChange={(e) => setIncludeSampleCrew(e.target.checked)}
-                  className="accent-[#FC4C02]"
-                />
-                샘플 크루 함께 보기
-              </label>
             </div>
           ) : null}
 
