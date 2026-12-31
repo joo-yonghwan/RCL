@@ -1,5 +1,6 @@
 export type TabId = 'overview' | 'granfondo' | 'compare' | 'engine' | 'myride';
-export type CompareSubTab = 'members' | 'rhythm';
+export type CompareSubTab = 'style' | 'rhythm' | 'synergy';
+export type SeasonYear = 2026 | 2027;
 export type ThemeMode = 'light' | 'dark';
 export type UserRole = 'admin' | 'member';
 

@@ -14,14 +14,21 @@ import { FeedbackDrawer } from './components/FeedbackDrawer';
 import { GlossaryDrawer } from './components/GlossaryDrawer';
 import { InviteOnboardingModal } from './components/InviteOnboardingModal';
 import { InviteRedeemModal } from './components/InviteRedeemModal';
+import { LandingGate } from './components/LandingGate';
 import { MetricInfoModal } from './components/MetricInfoModal';
 import { Shell } from './components/Shell';
+
+const LIVE_MVP_URL = 'https://rcl-2027.cloud.run';
+const IS_PREVIEW_HOST =
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.run.app');
 import {
   CURRENT_USER_UID,
   INITIAL_FEEDBACK,
   INITIAL_GRAN_FONDOS,
+  INITIAL_GRAN_FONDOS_2026,
   INITIAL_INVITES,
   INITIAL_RIDERS,
+  INITIAL_RIDERS_2026,
 } from './data/mock2027Data';
 import { api } from './lib/api';
 import {
@@ -41,6 +48,7 @@ import type {
   GranFondoResult,
   GranFondoRsvp,
   RiderProfile,
+  SeasonYear,
   TabId,
   ThemeMode,
   UserRole,
@@ -189,8 +197,13 @@ function buildEmptyRiderFromUserDoc(
   };
 }
 
+function getDefaultSeasonYear(): SeasonYear {
+  return new Date().getFullYear() >= 2027 ? 2027 : 2026;
+}
+
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [seasonYear, setSeasonYear] = useState<SeasonYear>(getDefaultSeasonYear);
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search).get('tab');
@@ -199,8 +212,10 @@ export function App() {
     return 'overview';
   });
 
-  // Firebase Auth + Bootstrap State
+  // Auth + Bootstrap State
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
   const [needsInvite, setNeedsInvite] = useState(false);
   const [isCrewApproved, setIsCrewApproved] = useState(false);
   const [liveRole, setLiveRole] = useState<UserRole>('member');
@@ -227,7 +242,9 @@ export function App() {
 
   // Demo Preview State (shown before signing in)
   const [demoRole, setDemoRole] = useState<UserRole>('admin');
-  const [selectedEventId, setSelectedEventId] = useState<string>(INITIAL_GRAN_FONDOS[0].id);
+  const [selectedEventId, setSelectedEventId] = useState<string>(
+    (getDefaultSeasonYear() === 2026 ? INITIAL_GRAN_FONDOS_2026 : INITIAL_GRAN_FONDOS)[0].id
+  );
 
   // Overlays & Drawers
   const [activeMetricInfoId, setActiveMetricInfoId] = useState<string | null>(null);
@@ -235,7 +252,10 @@ export function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
-  const isLiveMode = Boolean(fbUser && isCrewApproved);
+  const isLiveMode = !IS_PREVIEW_HOST && Boolean(fbUser && isCrewApproved);
+  const showLandingGate = !IS_PREVIEW_HOST && authReady && !fbUser && !previewMode;
+  const showInviteGate = Boolean(!IS_PREVIEW_HOST && fbUser && needsInvite);
+  const isGateLocked = showLandingGate || showInviteGate;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -263,6 +283,10 @@ export function App() {
 
   // Auth listener + Bootstrap
   useEffect(() => {
+    if (IS_PREVIEW_HOST) {
+      setAuthReady(true);
+      return;
+    }
     const unsubAuth = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
       if (!user) {
@@ -277,6 +301,7 @@ export function App() {
         setLiveResults([]);
         setLiveFeedback([]);
         setLiveInvites([]);
+        setAuthReady(true);
         return;
       }
       try {
@@ -295,6 +320,8 @@ export function App() {
         setAuthBanner({
           message: err instanceof Error ? err.message : '계정 초기화에 실패했습니다.',
         });
+      } finally {
+        setAuthReady(true);
       }
     });
     return () => unsubAuth();
@@ -326,7 +353,10 @@ export function App() {
           const next: Record<string, Record<string, unknown>> = {};
           snap.docs.forEach((d) => {
             const data = d.data();
-            if (data.uid) next[String(data.uid)] = data;
+            if (data.uid) {
+              const yr = Number(data.season) === 2026 ? 2026 : 2027;
+              next[`${yr}_${String(data.uid)}`] = data;
+            }
           });
           setLiveSummaryDocs(next);
         },
@@ -424,20 +454,30 @@ export function App() {
     };
   }, [fbUser, isCrewApproved, liveRole]);
 
-  // Compose live riders (plus optional 2027 sample crew when real synced riders < 2 so charts look rich on Day 1)
+  const sampleRidersForSeason = seasonYear === 2026 ? INITIAL_RIDERS_2026 : INITIAL_RIDERS;
+  const sampleGranFondosForSeason =
+    seasonYear === 2026 ? INITIAL_GRAN_FONDOS_2026 : INITIAL_GRAN_FONDOS;
+
+  // Keep selectedEventId in sync when switching seasonYear
+  useEffect(() => {
+    const list = sampleGranFondosForSeason;
+    setSelectedEventId((cur) => (list.some((e) => e.id === cur) ? cur : list[0]?.id || cur));
+  }, [seasonYear, sampleGranFondosForSeason]);
+
+  // Compose live riders (plus optional sample crew when real synced riders < 3 so charts look rich on Day 1)
   const liveRiders = useMemo<RiderProfile[]>(() => {
     const real = Object.values(liveUserDocs).map((u) => {
       const uid = String(u.uid || '');
       const priv = fbUser && uid === fbUser.uid ? liveMyPrivate : undefined;
-      return buildEmptyRiderFromUserDoc(u, priv, liveSummaryDocs[uid]);
+      return buildEmptyRiderFromUserDoc(u, priv, liveSummaryDocs[`${seasonYear}_${uid}`]);
     });
     if (includeSampleCrew && real.length < 3) {
-      return [...real, ...INITIAL_RIDERS];
+      return [...real, ...sampleRidersForSeason];
     }
     return real;
-  }, [fbUser, includeSampleCrew, liveMyPrivate, liveSummaryDocs, liveUserDocs]);
+  }, [fbUser, includeSampleCrew, liveMyPrivate, liveSummaryDocs, liveUserDocs, sampleRidersForSeason, seasonYear]);
 
-  const effectiveRiders = isLiveMode ? liveRiders : INITIAL_RIDERS;
+  const effectiveRiders = isLiveMode ? liveRiders : sampleRidersForSeason;
   const effectiveRole: UserRole = isLiveMode ? liveRole : demoRole;
 
   const currentUser = useMemo<RiderProfile>(() => {
@@ -449,17 +489,18 @@ export function App() {
         liveMyPrivate
       );
     }
-    return INITIAL_RIDERS.find((r) => r.uid === CURRENT_USER_UID) ?? INITIAL_RIDERS[0];
-  }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole]);
+    return sampleRidersForSeason.find((r) => r.uid === CURRENT_USER_UID) ?? sampleRidersForSeason[0];
+  }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole, sampleRidersForSeason]);
 
   const effectiveGranFondos = useMemo<GranFondoEvent[]>(() => {
-    if (!isLiveMode) return INITIAL_GRAN_FONDOS;
-    if (liveGfDocs.length === 0) return INITIAL_GRAN_FONDOS;
-    return liveGfDocs.map((ev) => {
+    if (!isLiveMode) return sampleGranFondosForSeason;
+    const seasonLiveGfs = liveGfDocs.filter((ev) => ev.eventDate.startsWith(`${seasonYear}-`));
+    if (seasonLiveGfs.length === 0) return sampleGranFondosForSeason;
+    return seasonLiveGfs.map((ev) => {
       const realRsvps = liveRsvps.filter((r) => r.eventId === ev.id);
       const realResults = liveResults.filter((r) => r.eventId === ev.id);
       const sampleMatch = includeSampleCrew
-        ? INITIAL_GRAN_FONDOS.find((s) => s.id === ev.id)
+        ? sampleGranFondosForSeason.find((s) => s.id === ev.id)
         : undefined;
       return {
         ...ev,
@@ -474,7 +515,7 @@ export function App() {
         ],
       };
     });
-  }, [includeSampleCrew, isLiveMode, liveGfDocs, liveResults, liveRsvps]);
+  }, [includeSampleCrew, isLiveMode, liveGfDocs, liveResults, liveRsvps, sampleGranFondosForSeason, seasonYear]);
 
   const effectiveFeedback = isLiveMode
     ? liveFeedback.length > 0
@@ -485,6 +526,13 @@ export function App() {
 
   // Deferred Google Sign-In helper for any save action
   const ensureSignedInForWrite = async (): Promise<boolean> => {
+    if (IS_PREVIEW_HOST) {
+      setAuthBanner({
+        message: '미리보기 전용 사이트입니다. 실서비스에서 로그인해 기록을 저장하세요.',
+        externalUrl: LIVE_MVP_URL,
+      });
+      return false;
+    }
     if (auth.currentUser && isCrewApproved) return true;
     if (auth.currentUser && needsInvite) {
       setAuthBanner({ message: '초대 코드 승인을 먼저 완료해 주세요.' });
@@ -502,6 +550,10 @@ export function App() {
   };
 
   const handleSignInClick = async () => {
+    if (IS_PREVIEW_HOST) {
+      window.location.href = LIVE_MVP_URL;
+      return;
+    }
     const res = await signInWithGoogle();
     if (!res.ok && (res.errorMessage || res.needsExternalBrowser)) {
       setAuthBanner({
@@ -676,72 +728,94 @@ export function App() {
 
   return (
     <>
-      <Shell
-        activeTab={activeTab}
-        onChangeTab={setActiveTab}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        onOpenGlossary={() => setGlossaryOpen(true)}
-        onOpenFeedback={() => setFeedbackOpen(true)}
-        openFeedbackCount={openFeedbackCount}
-        lastSyncedLabel={currentUser.lastSyncedAt}
-        signedInUser={
-          fbUser
-            ? {
-                displayName: currentUser.name,
-                email: fbUser.email || '',
-                isAdmin: liveRole === 'admin',
-              }
-            : null
+      <div
+        className={
+          isGateLocked
+            ? 'blur-sm pointer-events-none select-none transition-[filter] duration-200'
+            : ''
         }
-        onSignIn={handleSignInClick}
-        onSignOut={() => {
-          signOutUser().catch(() => {});
-        }}
+        aria-hidden={isGateLocked || undefined}
       >
-        {/* Status / Auth / Sample-Toggle Strip */}
-        {authBanner && (
-          <div className="mb-3 rounded-xl border border-[#FC4C02]/40 bg-[var(--brand-soft)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[var(--text-primary)]">{authBanner.message}</span>
-            <div className="flex items-center gap-2">
-              {authBanner.externalUrl && (
-                <a
-                  href={authBanner.externalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FC4C02] text-white font-bold"
+        <Shell
+          activeTab={activeTab}
+          onChangeTab={setActiveTab}
+          seasonYear={seasonYear}
+          onChangeSeasonYear={setSeasonYear}
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onOpenGlossary={() => setGlossaryOpen(true)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+          openFeedbackCount={openFeedbackCount}
+          lastSyncedLabel={currentUser.lastSyncedAt}
+          signedInUser={
+            !IS_PREVIEW_HOST && fbUser
+              ? {
+                  displayName: currentUser.name,
+                  email: fbUser.email || '',
+                  isAdmin: liveRole === 'admin',
+                }
+              : null
+          }
+          onSignIn={handleSignInClick}
+          onSignOut={() => {
+            signOutUser().catch(() => {});
+          }}
+        >
+          {/* Status / Auth / Preview Strip */}
+          {authBanner && !isGateLocked && (
+            <div className="mb-3 rounded-xl border border-[#FC4C02]/40 bg-[var(--brand-soft)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[var(--text-primary)]">{authBanner.message}</span>
+              <div className="flex items-center gap-2">
+                {authBanner.externalUrl && (
+                  <a
+                    href={authBanner.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FC4C02] text-white font-bold"
+                  >
+                    {IS_PREVIEW_HOST ? '실서비스 바로가기' : '새 창에서 로그인'}
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAuthBanner(null)}
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-semibold cursor-pointer"
                 >
-                  Open in Browser to Sign In
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
+                  닫기
+                </button>
+              </div>
+            </div>
+          )}
+
+          {IS_PREVIEW_HOST ? (
+            <div className="sticky top-[57px] z-30 mb-3 rounded-xl border border-[#FC4C02]/35 bg-[var(--bg-card)]/95 backdrop-blur-md px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+              <span className="text-[var(--text-secondary)]">
+                <strong className="text-[var(--brand)]">미리보기 사이트</strong> · {seasonYear} 시즌 샘플 데이터로 둘러보는 중입니다.
+              </span>
+              <a
+                href={LIVE_MVP_URL}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap transition-colors"
+              >
+                실서비스 바로가기
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          ) : !fbUser && previewMode ? (
+            <div className="sticky top-[57px] z-30 mb-3 rounded-xl border border-[#FC4C02]/35 bg-[var(--bg-card)]/95 backdrop-blur-md px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+              <span className="text-[var(--text-secondary)]">
+                <strong className="text-[var(--brand)]">미리보기 중</strong> · {seasonYear} 시즌 샘플 데이터로 표시됩니다. 가입 후 내 Strava 기록을 연동하세요.
+              </span>
               <button
                 type="button"
-                onClick={() => setAuthBanner(null)}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-semibold cursor-pointer"
+                onClick={handleSignInClick}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap cursor-pointer transition-colors"
               >
-                닫기
+                <LogIn className="w-3.5 h-3.5" />
+                가입하기
               </button>
             </div>
-          </div>
-        )}
-
-        {!fbUser ? (
-          <div className="mb-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-[var(--text-secondary)]">
-              2027 시즌 미리보기 중입니다. <strong className="text-[var(--text-primary)]">Google 로그인</strong> 후 초대 코드로 합류해 내 Strava 기록을 저장하세요.
-            </span>
-            <button
-              type="button"
-              onClick={handleSignInClick}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] text-white font-bold cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              Google로 시작하기
-            </button>
-          </div>
-        ) : (
-          Object.keys(liveUserDocs).length < 3 && (
+          ) : fbUser && Object.keys(liveUserDocs).length < 3 ? (
             <div className="mb-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-[var(--text-secondary)]">
                 크루 멤버가 모이기 전 비교 차트를 미리 보려면 샘플 크루 데이터를 함께 표시할 수 있습니다.
@@ -756,83 +830,90 @@ export function App() {
                 샘플 크루 함께 보기
               </label>
             </div>
-          )
-        )}
+          ) : null}
 
-        {activeTab === 'overview' && (
-          <OverviewTab
-            riders={effectiveRiders}
-            currentUser={currentUser}
-            granFondos={effectiveGranFondos}
-            theme={theme}
-            onSelectMetricInfo={setActiveMetricInfoId}
-            onToggleRsvp={handleToggleRsvp}
-            onGoToGranFondo={(evId) => {
-              setSelectedEventId(evId);
-              setActiveTab('granfondo');
-            }}
-          />
-        )}
+          {activeTab === 'overview' && (
+            <OverviewTab
+              riders={effectiveRiders}
+              currentUser={currentUser}
+              granFondos={effectiveGranFondos}
+              theme={theme}
+              onSelectMetricInfo={setActiveMetricInfoId}
+              onToggleRsvp={handleToggleRsvp}
+              onGoToGranFondo={(evId) => {
+                setSelectedEventId(evId);
+                setActiveTab('granfondo');
+              }}
+            />
+          )}
 
-        {activeTab === 'granfondo' && (
-          <GranFondoTab
-            events={effectiveGranFondos}
-            selectedEventId={selectedEventId}
-            onSelectEventId={setSelectedEventId}
-            riders={effectiveRiders}
-            currentUser={currentUser}
-            currentRole={effectiveRole}
-            theme={theme}
-            onToggleRsvp={handleToggleRsvp}
-            onUpdateRsvpCourse={handleUpdateRsvpCourse}
-            onAddEvent={handleAddGranFondo}
-            onSelectMetricInfo={setActiveMetricInfoId}
-          />
-        )}
+          {activeTab === 'granfondo' && (
+            <GranFondoTab
+              events={effectiveGranFondos}
+              selectedEventId={selectedEventId}
+              onSelectEventId={setSelectedEventId}
+              riders={effectiveRiders}
+              currentUser={currentUser}
+              currentRole={effectiveRole}
+              theme={theme}
+              onToggleRsvp={handleToggleRsvp}
+              onUpdateRsvpCourse={handleUpdateRsvpCourse}
+              onAddEvent={handleAddGranFondo}
+              onSelectMetricInfo={setActiveMetricInfoId}
+            />
+          )}
 
-        {activeTab === 'compare' && (
-          <CompareRhythmTab
-            riders={effectiveRiders}
-            theme={theme}
-            onSelectMetricInfo={setActiveMetricInfoId}
-          />
-        )}
+          {activeTab === 'compare' && (
+            <CompareRhythmTab
+              riders={effectiveRiders}
+              theme={theme}
+              onSelectMetricInfo={setActiveMetricInfoId}
+            />
+          )}
 
-        {activeTab === 'engine' && (
-          <EngineTab
-            riders={effectiveRiders}
-            currentUser={currentUser}
-            theme={theme}
-            onSelectMetricInfo={setActiveMetricInfoId}
-          />
-        )}
+          {activeTab === 'engine' && (
+            <EngineTab
+              riders={effectiveRiders}
+              currentUser={currentUser}
+              theme={theme}
+              onSelectMetricInfo={setActiveMetricInfoId}
+            />
+          )}
 
-        {activeTab === 'myride' && (
-          <MyRideTab
-            currentUser={currentUser}
-            currentRole={effectiveRole}
-            isLiveAuthenticated={isLiveMode}
-            stravaConfigured={stravaConfigured}
-            onToggleRolePreview={() =>
-              setDemoRole((r) => (r === 'admin' ? 'member' : 'admin'))
-            }
-            connectedStravaCount={connectedStravaCount}
-            onUpdateGoals={handleUpdateGoals}
-            onUpdatePrivateSettings={handleUpdatePrivateSettings}
-            onManualSync={handleManualSync}
-            onConnectStrava={handleConnectStrava}
-            onDisconnectStrava={handleDisconnectStrava}
-            invites={effectiveInvites}
-            onCreateInvite={handleCreateInvite}
-            onOpenOnboardingPreview={() => setOnboardingOpen(true)}
-            feedbackItems={effectiveFeedback}
-            onCreateFeedback={handleCreateFeedback}
-            onToggleFeedbackUpvote={handleToggleFeedbackUpvote}
-            onUpdateFeedbackStatus={handleUpdateFeedbackStatus}
-            onSelectMetricInfo={setActiveMetricInfoId}
-          />
-        )}
-      </Shell>
+          {activeTab === 'myride' && (
+            <MyRideTab
+              currentUser={currentUser}
+              currentRole={effectiveRole}
+              isLiveAuthenticated={isLiveMode}
+              stravaConfigured={stravaConfigured}
+              onToggleRolePreview={() =>
+                setDemoRole((r) => (r === 'admin' ? 'member' : 'admin'))
+              }
+              connectedStravaCount={connectedStravaCount}
+              onUpdateGoals={handleUpdateGoals}
+              onUpdatePrivateSettings={handleUpdatePrivateSettings}
+              onManualSync={handleManualSync}
+              onConnectStrava={handleConnectStrava}
+              onDisconnectStrava={handleDisconnectStrava}
+              invites={effectiveInvites}
+              onCreateInvite={handleCreateInvite}
+              onOpenOnboardingPreview={() => setOnboardingOpen(true)}
+              feedbackItems={effectiveFeedback}
+              onCreateFeedback={handleCreateFeedback}
+              onToggleFeedbackUpvote={handleToggleFeedbackUpvote}
+              onUpdateFeedbackStatus={handleUpdateFeedbackStatus}
+              onSelectMetricInfo={setActiveMetricInfoId}
+            />
+          )}
+        </Shell>
+      </div>
+
+      <LandingGate
+        open={showLandingGate}
+        onSignIn={handleSignInClick}
+        onPreview={() => setPreviewMode(true)}
+        errorMessage={authBanner?.message}
+      />
 
       <MetricInfoModal
         metricId={activeMetricInfoId}
@@ -859,7 +940,7 @@ export function App() {
       />
 
       <InviteRedeemModal
-        open={Boolean(fbUser && needsInvite)}
+        open={Boolean(!IS_PREVIEW_HOST && fbUser && needsInvite)}
         email={fbUser?.email || ''}
         onSubmitCode={handleRedeemInvite}
         onSignOut={() => {

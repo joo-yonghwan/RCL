@@ -199,10 +199,11 @@ async function syncStravaForUid(uid) {
   }
   const accessToken = await refreshStravaTokenIfNeeded(uid, tokenSnap.data());
 
-  // Paginated fetch of 2027 activities (200 per page -> typically 1~2 calls total!)
+  // Paginated fetch of 2026~2027 activities (200 per page)
+  const after2026Epoch = Math.floor(Date.UTC(2026, 0, 1, 0, 0, 0) / 1000);
   const allActivities = [];
-  for (let page = 1; page <= 5; page++) {
-    const url = `https://www.strava.com/api/v3/athlete/activities?after=${STRAVA_2027_AFTER_EPOCH}&per_page=200&page=${page}`;
+  for (let page = 1; page <= 8; page++) {
+    const url = `https://www.strava.com/api/v3/athlete/activities?after=${after2026Epoch}&per_page=200&page=${page}`;
     const resp = await fetch(url, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
@@ -224,18 +225,35 @@ async function syncStravaForUid(uid) {
 
   const userData = userSnap.data() || {};
   const privData = privSnap.exists ? privSnap.data() : {};
+  const nowDate = new Date();
 
-  // Aggregate strictly in memory; discard raw activities/GPS!
-  const summary = aggregate2027Activities(allActivities, {
+  // Aggregate strictly in memory for both 2026 and 2027; discard raw activities/GPS!
+  const summary2026 = aggregate2027Activities(allActivities, {
+    seasonYear: 2026,
     privateSettings: privData,
     shareWkg: Boolean(userData.shareWkg),
-    nowDate: new Date(),
+    nowDate,
+  });
+  const summary2027 = aggregate2027Activities(allActivities, {
+    seasonYear: 2027,
+    privateSettings: privData,
+    shareWkg: Boolean(userData.shareWkg),
+    nowDate,
   });
 
-  await db.collection('seasonSummaries').doc(`2027_${uid}`).set({
-    uid,
-    ...summary,
-  });
+  await Promise.all([
+    db.collection('seasonSummaries').doc(`2026_${uid}`).set({
+      uid,
+      season: 2026,
+      ...summary2026,
+    }),
+    db.collection('seasonSummaries').doc(`2027_${uid}`).set({
+      uid,
+      season: 2027,
+      ...summary2027,
+    }),
+  ]);
+  const summary = nowDate.getUTCFullYear() >= 2027 ? summary2027 : summary2026;
 
   await db.collection('users').doc(uid).set(
     {

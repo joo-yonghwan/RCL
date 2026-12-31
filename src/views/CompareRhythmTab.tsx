@@ -15,7 +15,7 @@ const TIME_SLOTS = ['새벽 (05~09)', '주간 (09~17)', '야라 (17~05)'];
 
 export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareRhythmTabProps) {
   const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
-  const [subTab, setSubTab] = useState<CompareSubTab>('members');
+  const [subTab, setSubTab] = useState<CompareSubTab>('style');
   const [selectedUids, setSelectedUids] = useState<string[]>(() =>
     activeRiders.slice(0, 3).map((r) => r.uid)
   );
@@ -395,41 +395,45 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Top Sub-Segment Control */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-color)] shadow-xs">
+      {/* Named Metric Group Tabs */}
+      <div
+        role="tablist"
+        aria-label="비교 지표 그룹"
+        className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-color)] shadow-xs"
+      >
+        {(
+          [
+            { id: 'style', label: '라이딩 스타일', desc: '업힐 밀도 · 종합 볼륨 · 커피 비율' },
+            { id: 'rhythm', label: '리듬·꾸준함', desc: '잔디 · 골든타임 · 에딩턴 · 모멘텀' },
+            { id: 'synergy', label: '크루 시너지', desc: '목표 달성 · 추월 레이더 · 팩 비중' },
+          ] as const
+        ).map((g) => (
           <button
+            key={g.id}
             type="button"
-            onClick={() => setSubTab('members')}
-            className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
-              subTab === 'members'
+            role="tab"
+            aria-selected={subTab === g.id}
+            onClick={() => setSubTab(g.id)}
+            className={`px-1.5 py-2 rounded-lg text-center transition-colors cursor-pointer ${
+              subTab === g.id
                 ? 'bg-[var(--brand)] text-white'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            멤버 비교
+            <div className="text-xs sm:text-sm font-bold whitespace-nowrap">{g.label}</div>
+            <div
+              className={`hidden sm:block text-[10px] mt-0.5 ${
+                subTab === g.id ? 'text-white/80' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              {g.desc}
+            </div>
           </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('rhythm')}
-            className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
-              subTab === 'rhythm'
-                ? 'bg-[var(--brand)] text-white'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            리듬·패턴
-          </button>
-        </div>
-        <span className="text-xs text-[var(--text-muted)] hidden sm:inline">
-          {subTab === 'members'
-            ? '최소 2명 ~ 최대 4명 선택 비교'
-            : '시즌 출석 밀도 · 정모 타이밍 · 에딩턴 미션'}
-        </span>
+        ))}
       </div>
 
-      {/* SUB-TAB A: MEMBERS COMPARE */}
-      {subTab === 'members' && (
+      {/* GROUP: RIDING STYLE */}
+      {subTab === 'style' && (
         <div className="space-y-4">
           {/* Member Chips */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -543,11 +547,11 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
             </section>
           </div>
 
-          {/* Group A Style & Solo/Pack Comparison Table */}
+          {/* Riding Style Comparison Table */}
           <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] overflow-hidden">
             <div className="px-4 py-3 border-b border-[var(--border-color)] flex items-center justify-between">
               <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                그룹 A 주행 스타일 & 동반 성향 비교표
+                라이딩 스타일 비교표
               </h3>
               <span className="text-[11px] text-[var(--text-muted)]">헤더 (i) 클릭으로 해설 확인</span>
             </div>
@@ -582,11 +586,6 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
                     <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
                       <span className="inline-flex items-center gap-1">
                         고도보정평속 <MetricInfoButton metricId="gradeAdjustedSpeed" onSelect={onSelectMetricInfo} />
-                      </span>
-                    </th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1">
-                        팩 비중 <MetricInfoButton metricId="packRatio" onSelect={onSelectMetricInfo} />
                       </span>
                     </th>
                   </tr>
@@ -635,9 +634,6 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
                       </td>
                       <td className="py-2.5 px-3 text-right num font-bold text-[var(--text-primary)]">
                         {r.totals.gradeAdjustedSpeedKmh} km/h
-                      </td>
-                      <td className="py-2.5 px-3 text-right num text-[var(--text-secondary)]">
-                        {r.totals.packRideRatioPct}%
                       </td>
                     </tr>
                   ))}
@@ -756,29 +752,45 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
 
           {/* Consistency, Streak, Max Rest Gap, Weekend Index Cards */}
           <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center gap-1.5">
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                꾸준함 · 공백일 · 주말 편중도 & 시간대 성향
-              </h3>
-              <MetricInfoButton metricId="weekendIndex" onSelect={onSelectMetricInfo} />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  꾸준함 · 모멘텀 · 공백일 · 주말 편중도 & 시간대 성향
+                </h3>
+                <MetricInfoButton metricId="weekendIndex" onSelect={onSelectMetricInfo} />
+                <MetricInfoButton metricId="momentum4W" onSelect={onSelectMetricInfo} />
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {activeRiders.map((r) => (
+              {activeRiders.map((r) => {
+                const mom = Number.isFinite(r.rhythm.momentum4W) ? r.rhythm.momentum4W : 0;
+                const momBadge =
+                  mom >= 1.3
+                    ? { icon: '🔥', label: `급상승 ${mom.toFixed(2)}x`, cls: 'bg-[var(--brand-soft)] text-[var(--brand)]' }
+                    : mom <= 0.5
+                      ? { icon: '😴', label: `슬럼프 ${mom.toFixed(2)}x`, cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' }
+                      : { icon: '✅', label: `유지 ${mom.toFixed(2)}x`, cls: 'bg-[var(--bg-card)] text-[var(--text-secondary)]' };
+                return (
                 <div
                   key={r.uid}
                   className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-2.5"
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className="w-2.5 h-2.5 rounded-full"
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: r.color }}
                       />
-                      <span className="text-sm font-bold text-[var(--text-primary)]">{r.name}</span>
+                      <span className="text-sm font-bold text-[var(--text-primary)] truncate">{r.name}</span>
                     </div>
-                    <span className="num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
-                      주말 {r.rhythm.weekendRatioPct}%
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className={`num whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full border border-[var(--border-color)] ${momBadge.cls}`}>
+                        {momBadge.icon} {momBadge.label}
+                      </span>
+                      <span className="num whitespace-nowrap text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
+                        주말 {r.rhythm.weekendRatioPct}%
+                      </span>
+                    </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="rounded-lg bg-[var(--bg-card)] p-2">
@@ -822,11 +834,244 @@ export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareR
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         </div>
       )}
+
+      {subTab === 'synergy' && (() => {
+        const crewTotalKm = activeRiders.reduce((s, r) => s + (r.totals.distanceKm || 0), 0);
+        const crewTotalElevM = activeRiders.reduce((s, r) => s + (r.totals.elevationM || 0), 0);
+        const sortedByDist = [...activeRiders].sort((a, b) => b.totals.distanceKm - a.totals.distanceKm);
+        const avgWeekly4W = (r: RiderProfile) => {
+          const last4 = r.weekly.slice(-4);
+          if (last4.length === 0) return 0;
+          return last4.reduce((sum, w) => sum + (w.distanceKm || 0), 0) / last4.length;
+        };
+
+        return (
+          <div className="space-y-4">
+            {/* 1. 크루 합산 마일스톤 환산 */}
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    크루 합산 마일스톤 환산
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    선택된 {activeRiders.length}명 누적 거리{' '}
+                    <strong className="num text-[var(--text-primary)]">{Math.round(crewTotalKm).toLocaleString()} km</strong> · 누적 고도{' '}
+                    <strong className="num text-[var(--text-primary)]">{Math.round(crewTotalElevM).toLocaleString()} m</strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  { emoji: '🚄', title: '서울 ↔ 부산 (400km)', val: `${(crewTotalKm / 400).toFixed(1)}회`, sub: '편도 기준' },
+                  { emoji: '🗺️', title: '국토종주 (633km)', val: `${(crewTotalKm / 633).toFixed(1)}회`, sub: '인천~부산' },
+                  { emoji: '🗼', title: '남산 업힐 (262m)', val: `${Math.round(crewTotalElevM / 262).toLocaleString()}회`, sub: '고도 환산' },
+                  { emoji: '🏔️', title: '에베레스트 (8,848m)', val: `${(crewTotalElevM / 8848).toFixed(1)}회`, sub: '에베레스팅' },
+                ].map((m) => (
+                  <div
+                    key={m.title}
+                    className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3 space-y-1"
+                  >
+                    <div className="text-xs text-[var(--text-muted)] flex items-center gap-1">
+                      <span>{m.emoji}</span>
+                      <span className="truncate">{m.title}</span>
+                    </div>
+                    <div className="num whitespace-nowrap text-xl font-extrabold text-[var(--text-primary)]">
+                      {m.val}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">{m.sub}</div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* 2. 개인 2027 목표 달성률 & 연말 페이스 예측 */}
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    2027 목표 달성률 & 연말 완주 페이스
+                  </h3>
+                  <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {activeRiders.map((r) => {
+                  const distGoal = Math.max(1, r.goals2027.distanceKm || 6000);
+                  const elevGoal = Math.max(1, r.goals2027.elevationM || 70000);
+                  const distPct = Math.min(100, Math.round((r.totals.distanceKm / distGoal) * 100));
+                  const elevPct = Math.min(100, Math.round((r.totals.elevationM / elevGoal) * 100));
+                  const projKm = Math.round(r.totals.projectedYearEndKm || 0);
+                  const onTrack = projKm >= distGoal;
+                  return (
+                    <div
+                      key={r.uid}
+                      className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
+                          <span className="text-sm font-bold text-[var(--text-primary)]">{r.name}</span>
+                        </div>
+                        <span
+                          className={`num whitespace-nowrap text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                            onTrack
+                              ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
+                              : 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                          }`}
+                        >
+                          연말 예상 {projKm.toLocaleString()} km
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5 text-xs">
+                        <div>
+                          <div className="flex justify-between mb-1 num">
+                            <span className="text-[var(--text-secondary)]">거리 목표</span>
+                            <span className="font-bold text-[var(--text-primary)] whitespace-nowrap">
+                              {Math.round(r.totals.distanceKm).toLocaleString()} / {distGoal.toLocaleString()} km ({distPct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{ width: `${distPct}%`, backgroundColor: r.color }}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between mb-1 num">
+                            <span className="text-[var(--text-secondary)]">고도 목표</span>
+                            <span className="font-bold text-[var(--text-primary)] whitespace-nowrap">
+                              {Math.round(r.totals.elevationM).toLocaleString()} / {elevGoal.toLocaleString()} m ({elevPct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-amber-500 transition-all"
+                              style={{ width: `${elevPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* 3. 추월 레이더 & 솔로 vs 팩 라이딩 비율 */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    추월 레이더 (최근 4주 주간 페이스 기준)
+                  </h3>
+                  <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
+                </div>
+                {sortedByDist.length < 2 ? (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    2명 이상의 라이더를 선택하면 추월 예상 시점을 계산합니다.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {sortedByDist.slice(0, -1).map((leader, idx) => {
+                      const chaser = sortedByDist[idx + 1];
+                      const gap = Math.max(0, leader.totals.distanceKm - chaser.totals.distanceKm);
+                      const leaderPace = avgWeekly4W(leader);
+                      const chaserPace = avgWeekly4W(chaser);
+                      const paceDiff = chaserPace - leaderPace;
+                      const weeksToOvertake = paceDiff > 0.5 && gap > 0 ? gap / paceDiff : null;
+                      return (
+                        <div
+                          key={`${leader.uid}-${chaser.uid}`}
+                          className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
+                              <span className="num text-[var(--text-muted)]">#{idx + 1}</span>
+                              <span>{leader.name}</span>
+                              <span className="text-[var(--text-muted)]">←</span>
+                              <span>{chaser.name}</span>
+                            </div>
+                            <span className="num whitespace-nowrap font-bold text-[var(--text-secondary)]">
+                              격차 {Math.round(gap).toLocaleString()} km
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                            <span className="num text-[var(--text-muted)]">
+                              4주 평균: {leader.name} {Math.round(leaderPace)}km/주 · {chaser.name} {Math.round(chaserPace)}km/주
+                            </span>
+                            {weeksToOvertake !== null ? (
+                              <span className="num whitespace-nowrap font-bold text-[var(--brand)]">
+                                ⚡ 약 {weeksToOvertake.toFixed(1)}주 후 추월 예상
+                              </span>
+                            ) : (
+                              <span className="num whitespace-nowrap text-[var(--text-muted)]">
+                                현재 선두 유지 페이스
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                      솔로 vs 팩(그룹) 라이딩 비율
+                    </h3>
+                    <MetricInfoButton metricId="packRatio" onSelect={onSelectMetricInfo} />
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  {activeRiders.map((r) => {
+                    const packPct = Math.max(0, Math.min(100, Math.round(r.totals.packRideRatioPct || 0)));
+                    const soloPct = 100 - packPct;
+                    return (
+                      <div key={r.uid} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
+                            <span className="font-bold text-[var(--text-primary)]">{r.name}</span>
+                          </div>
+                          <span className="num whitespace-nowrap text-[var(--text-secondary)]">
+                            팩 <strong className="text-[var(--brand)]">{packPct}%</strong> · 솔로 {soloPct}%
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full overflow-hidden flex bg-[var(--border-color)]">
+                          <div
+                            className="bg-[#FC4C02]"
+                            style={{ width: `${packPct}%` }}
+                            title={`팩 라이딩 ${packPct}%`}
+                          />
+                          <div
+                            className="bg-slate-400/70 dark:bg-slate-600"
+                            style={{ width: `${soloPct}%` }}
+                            title={`솔로 라이딩 ${soloPct}%`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -21,7 +21,8 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
   const hrRiders = useMemo(() => activeRiders.filter((r) => r.sensor.hasHr), [activeRiders]);
 
   const [efMode, setEfMode] = useState<'power' | 'speedHr'>('power');
-  const [loadMode, setLoadMode] = useState<'pmc' | 're'>('pmc');
+  const [group, setGroup] = useState<'power' | 'hr' | 'growth'>('power');
+  const loadMode: 'pmc' | 're' = group === 'hr' ? 're' : 'pmc';
   const [focusUid, setFocusUid] = useState<string>(
     currentUser.sensor.hasPower ? currentUser.uid : powerRiders[0]?.uid ?? activeRiders[0]?.uid
   );
@@ -237,7 +238,45 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
         )}
       </section>
 
+      {/* Named Metric Group Tabs */}
+      <div
+        role="tablist"
+        aria-label="엔진 지표 그룹"
+        className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-color)] shadow-xs"
+      >
+        {(
+          [
+            { id: 'power', label: '파워 엔진', desc: 'W/kg · VI · 체력·피로·폼 · kJ' },
+            { id: 'hr', label: '심박 강도', desc: '노력도 · Zone 분포 · 한계 세션' },
+            { id: 'growth', label: '엔진 성장', desc: '유산소 효율(EF) · MIP' },
+          ] as const
+        ).map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            role="tab"
+            aria-selected={group === g.id}
+            onClick={() => setGroup(g.id)}
+            className={`px-2 py-2 rounded-lg text-center transition-colors cursor-pointer ${
+              group === g.id
+                ? 'bg-[var(--brand)] text-white'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <div className="text-xs sm:text-sm font-bold whitespace-nowrap">{g.label}</div>
+            <div
+              className={`hidden sm:block text-[10px] mt-0.5 ${
+                group === g.id ? 'text-white/80' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              {g.desc}
+            </div>
+          </button>
+        ))}
+      </div>
+
       {/* Chart 10: Aerobic Efficiency (EF) Growth Curve */}
+      {group === 'growth' && (
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -280,8 +319,59 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
 
         <EChartBox option={efChartOption} height={265} />
       </section>
+      )}
+
+      {/* MIP (Engine Growth Rate) Ranking */}
+      {group === 'growth' && (
+        <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-1.5">
+            <TrendingUp className="w-4 h-4 text-emerald-500" />
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">엔진 성장률(MIP) 순위</h3>
+            <MetricInfoButton metricId="efPower" onSelect={onSelectMetricInfo} />
+          </div>
+          <p className="text-xs text-[var(--text-muted)]">
+            시즌 초반 대비 최근 4주 평균 EF 변화율 — 심박계가 있어야 계산됩니다
+          </p>
+          <div className="space-y-2">
+            {[...activeRiders]
+              .sort((a, b) => (b.sensor.efGrowthPct ?? -999) - (a.sensor.efGrowthPct ?? -999))
+              .map((r, idx) => {
+                const g = r.sensor.efGrowthPct;
+                return (
+                  <div
+                    key={r.uid}
+                    className="rounded-xl bg-[var(--bg-subtle)]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="num w-5 text-[var(--text-muted)] font-bold">
+                        {g === null ? '—' : idx + 1}
+                      </span>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: r.color }}
+                      />
+                      <span className="font-bold text-[var(--text-primary)] truncate">{r.name}</span>
+                    </div>
+                    <span
+                      className={`num font-extrabold whitespace-nowrap ${
+                        g === null
+                          ? 'text-[var(--text-muted)]'
+                          : g >= 0
+                            ? 'text-[var(--up,#e11d48)]'
+                            : 'text-[var(--down,#2563eb)]'
+                      }`}
+                    >
+                      {g === null ? '—' : `${g > 0 ? '+' : g < 0 ? '−' : ''}${Math.abs(g).toFixed(1)}%`}
+                    </span>
+                  </div>
+                );
+              })}
+          </div>
+        </section>
+      )}
 
       {/* Chart 11: CTL/ATL/TSB vs Relative Effort */}
+      {group !== 'growth' && (
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -301,31 +391,6 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
                 ? 'IF·추정 TSS 기반 주간 체력·피로·폼 변화 — 대회 직전 TSB가 양수(+)로 올라오면 최상 컨디션'
                 : '심박 존 기반 Strava 상대적 노력도(suffer_score) 주간 누적'}
             </p>
-          </div>
-
-          <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)] self-start">
-            <button
-              type="button"
-              onClick={() => setLoadMode('pmc')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                loadMode === 'pmc'
-                  ? 'bg-[var(--bg-card)] text-[var(--brand)]'
-                  : 'text-[var(--text-muted)]'
-              }`}
-            >
-              파워 CTL/ATL/TSB
-            </button>
-            <button
-              type="button"
-              onClick={() => setLoadMode('re')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                loadMode === 're'
-                  ? 'bg-[var(--bg-card)] text-[var(--brand)]'
-                  : 'text-[var(--text-muted)]'
-              }`}
-            >
-              심박 노력도
-            </button>
           </div>
         </div>
 
@@ -404,10 +469,10 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
           <EChartBox option={loadChartOption} height={260} />
         )}
       </section>
+      )}
 
-      {/* Power Profile Cards + HR Zone Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Power Profile Card */}
+      {/* Power Profile Card (파워 엔진 탭) */}
+      {group === 'power' && (
         <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
@@ -493,8 +558,10 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
             })}
           </div>
         </section>
+      )}
 
-        {/* Heart Rate Zone & Peak Sessions Card */}
+      {/* Heart Rate Zone & Peak Sessions Card (심박 강도 탭) */}
+      {group === 'hr' && (
         <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
@@ -571,7 +638,7 @@ export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: En
             ))}
           </div>
         </section>
-      </div>
+      )}
     </div>
   );
 }

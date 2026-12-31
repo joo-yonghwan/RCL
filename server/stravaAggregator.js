@@ -29,8 +29,9 @@ function getLocalHour(startDateLocal) {
   return Number.isFinite(h) ? h : 12;
 }
 
-export function aggregate2027Activities(rawActivities, options = {}) {
+export function aggregateSeasonActivities(rawActivities, options = {}) {
   const {
+    seasonYear = 2027,
     privateSettings = {},
     shareWkg = false,
     nowDate = new Date(),
@@ -40,15 +41,16 @@ export function aggregate2027Activities(rawActivities, options = {}) {
   const ftpWatts = Number(privateSettings.ftpWatts) > 0 ? Number(privateSettings.ftpWatts) : null;
   const maxHrSetting = Number(privateSettings.maxHr) > 0 ? Number(privateSettings.maxHr) : null;
 
+  const yearPrefix = `${seasonYear}-`;
   const rides2027 = (Array.isArray(rawActivities) ? rawActivities : []).filter((a) => {
     const st = a.sport_type || a.type;
     if (!ALLOWED_TYPES.has(st)) return false;
     const iso = getIsoDate(a.start_date_local);
-    return iso !== null && iso.startsWith('2027-');
+    return iso !== null && iso.startsWith(yearPrefix);
   });
 
-  const yearStartMs = Date.UTC(2027, 0, 1);
-  const effectiveEndMs = Math.max(yearStartMs, Math.min(nowDate.getTime(), Date.UTC(2027, 11, 31)));
+  const yearStartMs = Date.UTC(seasonYear, 0, 1);
+  const effectiveEndMs = Math.max(yearStartMs, Math.min(nowDate.getTime(), Date.UTC(seasonYear, 11, 31)));
   const elapsedDays = Math.max(1, Math.floor((effectiveEndMs - yearStartMs) / 86400000) + 1);
   const weekCount = Math.min(53, Math.max(1, Math.ceil(elapsedDays / 7)));
 
@@ -453,6 +455,8 @@ export function aggregate2027Activities(rawActivities, options = {}) {
     cacheExpiresAt: cacheExpiresIso,
   };
 }
+
+export const aggregate2027Activities = aggregateSeasonActivities;
 
 /**
  * Matches completed Gran Fondo race dates against 2027 Strava rides (no raw GPS stored).

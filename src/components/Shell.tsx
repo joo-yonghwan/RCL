@@ -17,6 +17,8 @@ import type { TabId, ThemeMode } from '../types';
 interface ShellProps {
   activeTab: TabId;
   onChangeTab: (tab: TabId) => void;
+  seasonYear: 2026 | 2027;
+  onChangeSeasonYear: (year: 2026 | 2027) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenGlossary: () => void;
@@ -40,6 +42,8 @@ const TABS: { id: TabId; label: string; shortLabel: string; icon: typeof LayoutD
 export function Shell({
   activeTab,
   onChangeTab,
+  seasonYear,
+  onChangeSeasonYear,
   theme,
   onToggleTheme,
   onOpenGlossary,
@@ -56,7 +60,7 @@ export function Shell({
       {/* Sticky GNB */}
       <header className="sticky top-0 z-40 h-14 border-b border-[var(--border-color)] bg-[var(--bg-card)]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto h-full px-3 sm:px-5 flex items-center justify-between gap-2">
-          {/* Left: Boxed RCL + Full Name (RideCrew League) always visible */}
+          {/* Left: Boxed RCL + Full Name (RideCrew League) + Clickable Season Year Badge */}
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
@@ -67,16 +71,23 @@ export function Shell({
                 RCL
               </span>
               <div className="text-left leading-tight min-w-0">
-                <div className="text-[12px] sm:text-sm font-extrabold tracking-tight text-[var(--text-primary)] flex items-center gap-1.5 whitespace-nowrap">
-                  <span>RideCrew League</span>
-                  <span className="hidden sm:inline text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--brand-soft)] text-[var(--brand)] shrink-0">
-                    2027
-                  </span>
+                <div className="text-[12px] sm:text-sm font-extrabold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
+                  RideCrew League
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] hidden sm:block truncate">
                   동기화 {lastSyncedLabel}
                 </div>
               </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSeasonYear(seasonYear === 2027 ? 2026 : 2027)}
+              title="클릭하여 2026 / 2027 시즌 전환"
+              aria-label={`현재 ${seasonYear} 시즌, 클릭하여 ${seasonYear === 2027 ? 2026 : 2027} 시즌으로 전환`}
+              className="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-extrabold px-1.5 sm:px-2 py-0.5 rounded-md bg-[var(--brand-soft)] hover:bg-[#FC4C02] text-[var(--brand)] hover:text-white border border-[#FC4C02]/30 transition-colors shrink-0 cursor-pointer num whitespace-nowrap"
+            >
+              <span>{seasonYear}</span>
+              <span className="text-[9px] opacity-80">⇄</span>
             </button>
           </div>
 

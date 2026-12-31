@@ -997,3 +997,118 @@ export function computePaceOvertakeAlerts(riders: RiderProfile[]): PaceOvertakeA
   }
   return alerts;
 }
+
+// ---------- 2026 Completed Season Sample Data (for 2026 ↔ 2027 season switcher) ----------
+const MONTH_WEIGHTS_2026 = [0.04, 0.05, 0.08, 0.11, 0.13, 0.11, 0.09, 0.08, 0.12, 0.11, 0.05, 0.03];
+
+export const INITIAL_RIDERS_2026: RiderProfile[] = INITIAL_RIDERS.map((r, idx) => {
+  const fullYearFactor = [2.45, 2.35, 2.6, 2.2, 2.5, 2.3][idx % 6];
+  const totalDist = Math.round(r.totals.distanceKm * fullYearFactor);
+  const totalElev = Math.round(r.totals.elevationM * (fullYearFactor * 0.96));
+  const totalAdj = Math.round(totalDist + totalElev / 100);
+  const totalMovingH = Math.round(r.totals.movingTimeH * fullYearFactor * 10) / 10;
+  const totalElapsedH = Math.round(r.totals.elapsedTimeH * fullYearFactor * 10) / 10;
+  const totalRides = Math.round(r.totals.rides * fullYearFactor);
+
+  const monthly = MONTH_WEIGHTS_2026.map((w, mIdx) => {
+    const dist = Math.round(totalDist * w);
+    const elev = Math.round(totalElev * w);
+    return {
+      month: mIdx + 1,
+      label: `${mIdx + 1}월`,
+      distanceKm: dist,
+      elevationM: elev,
+      adjustedDistanceKm: Math.round(dist + elev / 100),
+      movingTimeH: Math.round(totalMovingH * w * 10) / 10,
+      rides: Math.max(1, Math.round(totalRides * w)),
+    };
+  });
+
+  let cumD = 0;
+  let cumE = 0;
+  let cumA = 0;
+  const weekly = r.weekly.map((wk, wIdx) => {
+    const scale = fullYearFactor * (0.9 + ((wIdx + idx) % 4) * 0.05);
+    const d = Math.round(wk.distanceKm * scale);
+    const e = Math.round(wk.elevationM * scale);
+    const a = Math.round(d + e / 100);
+    cumD += d;
+    cumE += e;
+    cumA += a;
+    return {
+      ...wk,
+      distanceKm: d,
+      elevationM: e,
+      adjustedDistanceKm: a,
+      cumDistanceKm: cumD,
+      cumElevationM: cumE,
+      cumAdjustedDistanceKm: cumA,
+    };
+  });
+
+  const daily = r.daily.map((d) => ({
+    ...d,
+    date: d.date.replace(/^2027-/, '2026-'),
+  }));
+
+  return {
+    ...r,
+    lastSyncedAt: '2026-12-31 23:59',
+    totals: {
+      ...r.totals,
+      distanceKm: totalDist,
+      elevationM: totalElev,
+      adjustedDistanceKm: totalAdj,
+      movingTimeH: totalMovingH,
+      elapsedTimeH: totalElapsedH,
+      rides: totalRides,
+      centuryRideCount: Math.round(r.totals.centuryRideCount * 2.2),
+      projectedYearEndKm: totalDist,
+      projectedYearEndElevM: totalElev,
+    },
+    rhythm: {
+      ...r.rhythm,
+      eddingtonE: Math.min(120, r.rhythm.eddingtonE + 14),
+      activeDays: Math.min(310, Math.round(r.rhythm.activeDays * 2.4)),
+      activeWeeks: Math.min(52, Math.round(r.rhythm.activeWeeks * 2.8)),
+      longestWeeklyStreak: Math.min(36, Math.round(r.rhythm.longestWeeklyStreak * 1.9)),
+    },
+    monthly,
+    weekly,
+    daily,
+  };
+});
+
+export const INITIAL_GRAN_FONDOS_2026: GranFondoEvent[] = INITIAL_GRAN_FONDOS.map((ev) => ({
+  ...ev,
+  id: ev.id.replace('2027', '2026'),
+  title: ev.title.replace('2027', '2026'),
+  eventDate: ev.eventDate.replace(/^2027-/, '2026-'),
+  results:
+    ev.results.length > 0
+      ? ev.results
+      : ev.rsvps
+          .filter((rv) => rv.attending)
+          .map((rv, idx) => {
+            const course = ev.courses.find((c) => c.id === rv.courseId) || ev.courses[0];
+            const movingTimeMin = Math.max(120, rv.targetTimeMin - 8 + idx * 14);
+            return {
+              uid: rv.uid,
+              courseId: course.id,
+              distanceKm: course.distanceKm,
+              elevationM: course.elevationM,
+              movingTimeMin,
+              elapsedTimeMin: movingTimeMin + 24,
+              avgSpeedKmh: Math.round((course.distanceKm / (movingTimeMin / 60)) * 10) / 10,
+              npWatts: 195 + idx * 8,
+              ifVal: 0.78,
+              kj: Math.round(course.distanceKm * 18),
+              avgHr: 152 + idx * 2,
+              maxHr: 178 + idx,
+              ef: 1.28,
+              readinessSnapshot: 84,
+              deviceName: 'Garmin Edge 840',
+            };
+          }),
+}));
+
