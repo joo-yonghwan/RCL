@@ -35,6 +35,9 @@ export function CompareRhythmTab({
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
           const valid = parsed.filter((id): id is string => typeof id === 'string');
+          if (currentUserUid) {
+            return Array.from(new Set([currentUserUid, ...valid]));
+          }
           if (valid.length > 0) return valid;
         }
       }
@@ -46,16 +49,18 @@ export function CompareRhythmTab({
   const [barMetric, setBarMetric] = useState<'distance' | 'elevation' | 'rides'>('distance');
   const [barRange, setBarRange] = useState<'monthly' | 'weekly12'>('monthly');
   const [calendarScope, setCalendarScope] = useState<'crew' | string>('crew');
-  const [classRadarMode, setClassRadarMode] = useState<'tendency' | 'ability'>('tendency');
+  const [classRadarMode, setClassRadarMode] = useState<'tendency' | 'ability' | 'both'>('both');
 
-  // Re-sync when activeRiders or currentUserUid changes (ensure at least currentUser is selected if none match)
+  // Re-sync when activeRiders or currentUserUid changes (always include currentUser)
   useEffect(() => {
     if (activeRiders.length === 0) return;
     setSelectedUids((prev) => {
       const valid = prev.filter((id) => activeRiders.some((r) => r.uid === id));
-      if (valid.length > 0) return valid;
       const self = activeRiders.find((r) => r.uid === currentUserUid);
-      return [self ? self.uid : activeRiders[0].uid];
+      if (self) {
+        return Array.from(new Set([self.uid, ...valid]));
+      }
+      return valid.length > 0 ? valid : [activeRiders[0].uid];
     });
   }, [activeRiders, currentUserUid]);
 
@@ -65,15 +70,14 @@ export function CompareRhythmTab({
   );
 
   const toggleMember = (uid: string) => {
+    if (uid === currentUserUid) return; // '나'는 항상 기본 선택 유지
     setSelectedUids((prev) => {
+      const base = currentUserUid && !prev.includes(currentUserUid) ? [currentUserUid, ...prev] : prev;
       let next: string[];
-      if (prev.includes(uid)) {
-        if (prev.length <= 1) return prev; // Keep at least 1 member
-        next = prev.filter((id) => id !== uid);
-      } else if (prev.length >= 4) {
-        next = [...prev.slice(1), uid]; // Max 4 members
+      if (base.includes(uid)) {
+        next = base.filter((id) => id !== uid);
       } else {
-        next = [...prev, uid];
+        next = [...base, uid];
       }
       try {
         localStorage.setItem(storageKey, JSON.stringify(next));
@@ -387,6 +391,36 @@ export function CompareRhythmTab({
 
   const classRadarOption = useMemo<echarts.EChartsOption>(() => {
     const ct = getChartTheme(theme);
+    const seriesData =
+      classRadarMode === 'both'
+        ? riderClassProfiles.flatMap((p) => [
+            {
+              name: `${p.rider.name} (성향)`,
+              value: p.tendency,
+              lineStyle: { color: p.rider.color, width: 2.2, type: 'solid' as const },
+              itemStyle: { color: p.rider.color },
+              areaStyle: { color: p.rider.color, opacity: 0.16 },
+            },
+            {
+              name: `${p.rider.name} (역량)`,
+              value: p.ability,
+              lineStyle: { color: p.rider.color, width: 1.8, type: 'dashed' as const },
+              itemStyle: { color: p.rider.color },
+              areaStyle: { color: p.rider.color, opacity: 0.05 },
+            },
+          ])
+        : riderClassProfiles.map((p) => ({
+            name: p.rider.name,
+            value: classRadarMode === 'ability' ? p.ability : p.tendency,
+            lineStyle: {
+              color: p.rider.color,
+              width: 2,
+              type: classRadarMode === 'ability' ? ('dashed' as const) : ('solid' as const),
+            },
+            itemStyle: { color: p.rider.color },
+            areaStyle: { color: p.rider.color, opacity: 0.16 },
+          }));
+
     return {
       tooltip: {
         confine: true,
@@ -397,7 +431,7 @@ export function CompareRhythmTab({
       legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
       radar: {
         radius: '60%',
-        center: ['50%', '45%'],
+        center: ['50%', '44%'],
         indicator: CLASS_META.map((c) => ({ name: c.label, max: 100 })),
         axisName: { color: ct.axis, fontSize: 10, lineHeight: 13 },
         splitLine: { lineStyle: { color: ct.grid } },
@@ -406,13 +440,7 @@ export function CompareRhythmTab({
       series: [
         {
           type: 'radar',
-          data: riderClassProfiles.map((p) => ({
-            name: p.rider.name,
-            value: classRadarMode === 'ability' ? p.ability : p.tendency,
-            lineStyle: { color: p.rider.color, width: 2 },
-            itemStyle: { color: p.rider.color },
-            areaStyle: { color: p.rider.color, opacity: 0.16 },
-          })),
+          data: seriesData,
         },
       ],
     };
@@ -814,25 +842,34 @@ export function CompareRhythmTab({
             </section>
           </div>
 
-          {/* Chart 7B: Rider Class 6-Axis Radar (성향 Tendency / 역량 Ability) */}
+          {/* Chart 7B: Rider Class 6-Axis Radar (동시 보기 / 성향 / 역량) */}
           <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div className="flex items-center gap-1.5">
                   <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                    라이더 클래스 6축 레이더 ({classRadarMode === 'tendency' ? '성향' : '역량'})
+                    라이더 클래스 6축 레이더 (
+                    {classRadarMode === 'both'
+                      ? '성향 + 역량'
+                      : classRadarMode === 'tendency'
+                        ? '성향'
+                        : '역량'}
+                    )
                   </h3>
                   <MetricInfoButton metricId="riderClass" onSelect={onSelectMetricInfo} />
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {classRadarMode === 'tendency'
-                    ? '성향 모드: 내 6개 클래스 중 어떤 스타일이 상대적으로 가장 강한지 특화 프로필을 보여줍니다.'
-                    : '역량 모드: 6개 클래스(클라이머·펀쳐·올라운더·TT·로드/트랙스프린터)별 절대 기량 점수를 비교합니다.'}
+                  {classRadarMode === 'both'
+                    ? '실선=성향(상대적 특화) · 점선=역량(절대 기량)을 한 그래프에서 동시에 비교합니다.'
+                    : classRadarMode === 'tendency'
+                      ? '성향 모드: 내 6개 클래스 중 어떤 스타일이 상대적으로 가장 강한지 특화 프로필을 보여줍니다.'
+                      : '역량 모드: 6개 클래스(클라이머·펀쳐·올라운더·TT·로드/트랙스프린터)별 절대 기량 점수를 비교합니다.'}
                 </p>
               </div>
               <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)] self-start">
                 {(
                   [
+                    { id: 'both', label: '동시 보기' },
                     { id: 'tendency', label: '성향' },
                     { id: 'ability', label: '역량' },
                   ] as const
@@ -841,7 +878,7 @@ export function CompareRhythmTab({
                     key={mode.id}
                     type="button"
                     onClick={() => setClassRadarMode(mode.id)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
                       classRadarMode === mode.id
                         ? 'bg-[var(--brand)] text-white'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'

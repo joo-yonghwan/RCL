@@ -43,6 +43,8 @@ interface GranFondoTabProps {
     isFeatured: boolean;
   }) => void;
   onDeleteEvent?: (id: string) => Promise<void> | void;
+  onApproveEvent?: (id: string) => Promise<void> | void;
+  onRejectEvent?: (id: string) => Promise<void> | void;
   onSelectMetricInfo: (metricId: string) => void;
 }
 
@@ -59,11 +61,29 @@ export function GranFondoTab({
   onUpdateRsvpCourse,
   onAddEvent,
   onDeleteEvent,
+  onApproveEvent,
+  onRejectEvent,
   onSelectMetricInfo,
 }: GranFondoTabProps) {
+  const approvedEvents = useMemo(
+    () => events.filter((e) => e.approvalStatus !== 'pending'),
+    [events]
+  );
+  const pendingEvents = useMemo(
+    () => events.filter((e) => e.approvalStatus === 'pending'),
+    [events]
+  );
+  const visiblePendingEvents = useMemo(
+    () =>
+      currentRole === 'admin'
+        ? pendingEvents
+        : pendingEvents.filter((e) => e.createdBy === currentUser.uid),
+    [currentRole, currentUser.uid, pendingEvents]
+  );
+
   const event = useMemo(
-    () => events.find((e) => e.id === selectedEventId) ?? events[0],
-    [events, selectedEventId]
+    () => approvedEvents.find((e) => e.id === selectedEventId) ?? approvedEvents[0],
+    [approvedEvents, selectedEventId]
   );
 
   const todayIso = useMemo(() => {
@@ -375,10 +395,10 @@ export function GranFondoTab({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* 1. Event Selector Chips + Admin Add Button */}
+      {/* 1. Event Selector Chips + Crew Add Button */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 flex-1">
-          {events.map((ev) => {
+          {approvedEvents.map((ev) => {
             const diff = daysBetween(todayIso, ev.eventDate);
             const active = ev.id === event?.id;
             return (
@@ -407,33 +427,91 @@ export function GranFondoTab({
           })}
         </div>
 
-        {currentRole === 'admin' && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onDeleteEvent && event && events.length > 1 && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(`'${event.title}' 대회를 삭제할까요?`)) {
-                    onDeleteEvent(event.id);
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                대회 삭제
-              </button>
-            )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {currentRole === 'admin' && onDeleteEvent && event && approvedEvents.length > 1 && (
             <button
               type="button"
-              onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold shadow-xs cursor-pointer"
+              onClick={() => {
+                if (window.confirm(`'${event.title}' 대회를 삭제할까요?`)) {
+                  onDeleteEvent(event.id);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              새 대회 추가
+              <Trash2 className="w-3.5 h-3.5" />
+              대회 삭제
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold shadow-xs cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {currentRole === 'admin' ? '새 대회 추가' : '새 대회 등록 요청'}
+          </button>
+        </div>
       </div>
+
+      {/* Pending Approval Gran Fondos (Admin sees all to approve/reject; Member sees own pending) */}
+      {visiblePendingEvents.length > 0 && (
+        <section className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs sm:text-sm font-extrabold text-amber-800 dark:text-amber-200">
+              {currentRole === 'admin'
+                ? `승인 대기 그란폰도 요청 (${visiblePendingEvents.length}건)`
+                : `내가 등록 요청한 그란폰도 (${visiblePendingEvents.length}건 · 크루장 승인 대기)`}
+            </h3>
+          </div>
+          <div className="space-y-2">
+            {visiblePendingEvents.map((pe) => {
+              const c = pe.courses[0];
+              return (
+                <div
+                  key={pe.id}
+                  className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold text-[var(--text-primary)]">{pe.title}</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                        승인 대기
+                      </span>
+                      {pe.createdByName && (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          요청자: {pe.createdByName}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] num">
+                      {pe.eventDate} · {pe.location}
+                      {c ? ` · ${c.name} (${c.distanceKm}km / ↑${c.elevationM.toLocaleString()}m)` : ''}
+                    </div>
+                  </div>
+                  {currentRole === 'admin' && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onApproveEvent?.(pe.id)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        승인
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRejectEvent?.(pe.id)}
+                        className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-bold cursor-pointer"
+                      >
+                        거절
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {!event ? (
         <section className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-card)] p-8 sm:p-10 text-center space-y-2">
@@ -793,10 +871,10 @@ export function GranFondoTab({
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
-                  크루장 전용
+                  {currentRole === 'admin' ? '크루장 즉시 등록' : '크루원 등록 요청 · 승인 후 공개'}
                 </span>
                 <h3 className="text-base font-bold text-[var(--text-primary)] mt-1">
-                  새 그란폰도 대회 추가
+                  {currentRole === 'admin' ? '새 그란폰도 대회 추가' : '새 그란폰도 등록 요청'}
                 </h3>
               </div>
               <button
@@ -889,24 +967,26 @@ export function GranFondoTab({
                   />
                 </div>
               </div>
-              <label className="flex items-center gap-2 pt-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newFeatured}
-                  onChange={(e) => setNewFeatured(e.target.checked)}
-                  className="rounded accent-[#FC4C02]"
-                />
-                <span className="text-[var(--text-secondary)]">
-                  오버뷰 상단 대표 D-Day 대회로 설정
-                </span>
-              </label>
+              {currentRole === 'admin' && (
+                <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newFeatured}
+                    onChange={(e) => setNewFeatured(e.target.checked)}
+                    className="rounded accent-[#FC4C02]"
+                  />
+                  <span className="text-[var(--text-secondary)]">
+                    오버뷰 상단 대표 D-Day 대회로 설정
+                  </span>
+                </label>
+              )}
             </div>
 
             <button
               type="submit"
               className="w-full py-2.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-sm font-bold cursor-pointer"
             >
-              그란폰도 등록하기
+              {currentRole === 'admin' ? '그란폰도 등록하기' : '그란폰도 승인 요청하기'}
             </button>
           </form>
         </div>

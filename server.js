@@ -751,9 +751,10 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
   }
 });
 
-// ---------- Gran Fondo (Admin Creation) ----------
-app.post('/api/granfondos', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+// ---------- Gran Fondo (Crew Submission + Admin Approval) ----------
+app.post('/api/granfondos', requireAuth, requireCrew, async (req, res) => {
   try {
+    const isAdmin = req.crewUser?.role === 'admin';
     const title = String(req.body?.title || '').trim().slice(0, 100);
     const eventDate = String(req.body?.eventDate || '').trim();
     const location = String(req.body?.location || '').trim().slice(0, 100);
@@ -761,7 +762,7 @@ app.post('/api/granfondos', requireAuth, requireCrew, requireAdmin, async (req, 
     const distanceKm = Number(req.body?.distanceKm);
     const elevationM = Number(req.body?.elevationM);
     const cutoffHours = Number(req.body?.cutoffHours);
-    const isFeatured = Boolean(req.body?.isFeatured);
+    const isFeatured = isAdmin ? Boolean(req.body?.isFeatured) : false;
 
     if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || !location || !Number.isFinite(distanceKm)) {
       return res.status(400).json({ error: '대회 필수 항목을 확인해 주세요.' });
@@ -782,6 +783,7 @@ app.post('/api/granfondos', requireAuth, requireCrew, requireAdmin, async (req, 
       eventDate,
       location,
       isFeatured,
+      approvalStatus: isAdmin ? 'approved' : 'pending',
       courses: [
         {
           id: courseId,
@@ -792,6 +794,7 @@ app.post('/api/granfondos', requireAuth, requireCrew, requireAdmin, async (req, 
         },
       ],
       createdBy: req.authUser.uid,
+      createdByName: String(req.crewUser?.displayName || req.authUser.name || '크루원'),
       createdAt: new Date().toISOString(),
     };
     batch.set(db.collection('granFondos').doc(id), eventDoc);
@@ -801,6 +804,40 @@ app.post('/api/granfondos', requireAuth, requireCrew, requireAdmin, async (req, 
   } catch (err) {
     console.error('create granfondo error:', err);
     return res.status(500).json({ error: '그란폰도 등록 실패' });
+  }
+});
+
+app.post('/api/granfondos/:id/approve', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ error: '대회 ID가 올바르지 않습니다.' });
+    const ref = db.collection('granFondos').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: '대회를 찾을 수 없습니다.' });
+    await ref.set(
+      {
+        approvalStatus: 'approved',
+        approvedBy: req.authUser.uid,
+        approvedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('approve granfondo error:', err);
+    return res.status(500).json({ error: '그란폰도 승인 실패' });
+  }
+});
+
+app.post('/api/granfondos/:id/reject', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ error: '대회 ID가 올바르지 않습니다.' });
+    await db.collection('granFondos').doc(id).delete();
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('reject granfondo error:', err);
+    return res.status(500).json({ error: '그란폰도 거절 실패' });
   }
 });
 

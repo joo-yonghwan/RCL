@@ -106,6 +106,16 @@ export const api = {
       method: 'DELETE',
     }),
 
+  approveGranFondo: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/granfondos/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+    }),
+
+  rejectGranFondo: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/granfondos/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+    }),
+
   createFeedback: (payload: { category: string; title: string; description: string }) =>
     apiRequest<{ item: Record<string, unknown> }>('/api/feedback', {
       method: 'POST',

@@ -217,6 +217,9 @@ export interface GranFondoEvent {
   eventDate: string; // YYYY-MM-DD
   location: string;
   isFeatured: boolean;
+  approvalStatus?: 'approved' | 'pending';
+  createdBy?: string;
+  createdByName?: string;
   courses: GranFondoCourse[];
   rsvps: GranFondoRsvp[];
   results: GranFondoResult[];

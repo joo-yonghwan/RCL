@@ -767,7 +767,13 @@ export function App() {
   }) => {
     if (!(await ensureSignedInForWrite())) return;
     const res = await api.createGranFondo(payload);
-    if (res.event?.id) setSelectedEventId(String(res.event.id));
+    if (res.event?.approvalStatus === 'pending') {
+      setAuthBanner({
+        message: '그란폰도 등록 요청이 접수되었습니다. 크루장 승인 후 크루 전체에 공개됩니다.',
+      });
+    } else if (res.event?.id) {
+      setSelectedEventId(String(res.event.id));
+    }
   };
 
   const handleCreateFeedback = async (payload: {
@@ -1127,7 +1133,7 @@ export function App() {
               <OverviewTab
                 riders={visibleCrewRiders}
                 currentUser={currentUser}
-                granFondos={effectiveGranFondos}
+                granFondos={effectiveGranFondos.filter((ev) => ev.approvalStatus !== 'pending')}
                 seasonYear={seasonYear}
                 theme={theme}
                 onSelectMetricInfo={setActiveMetricInfoId}
@@ -1157,6 +1163,16 @@ export function App() {
                 if (!(await ensureSignedInForWrite())) return;
                 await api.deleteGranFondo(id);
                 setAuthBanner({ message: '선택한 그란폰도 대회가 삭제되었습니다.' });
+              }}
+              onApproveEvent={async (id) => {
+                if (!(await ensureSignedInForWrite())) return;
+                await api.approveGranFondo(id);
+                setAuthBanner({ message: '요청된 그란폰도 대회를 승인해 전체 공개했습니다!' });
+              }}
+              onRejectEvent={async (id) => {
+                if (!(await ensureSignedInForWrite())) return;
+                await api.rejectGranFondo(id);
+                setAuthBanner({ message: '요청된 그란폰도 대회를 거절했습니다.' });
               }}
               onSelectMetricInfo={setActiveMetricInfoId}
             />

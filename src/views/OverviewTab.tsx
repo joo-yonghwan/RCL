@@ -523,13 +523,19 @@ export function OverviewTab({
         {/* Member filter chips */}
         <div className="flex flex-wrap gap-1.5">
           {activeRiders.map((r) => {
-            const isHidden = hiddenUids.includes(r.uid);
+            const isSelf = r.uid === currentUser.uid;
+            const isHidden = !isSelf && hiddenUids.includes(r.uid);
             return (
               <button
                 key={r.uid}
                 type="button"
-                onClick={() => toggleSeriesUid(r.uid)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                onClick={() => {
+                  if (!isSelf) toggleSeriesUid(r.uid);
+                }}
+                title={isSelf ? '나는 항상 기본 표시됩니다' : undefined}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all ${
+                  isSelf ? 'cursor-default' : 'cursor-pointer'
+                } ${
                   isHidden
                     ? 'border-[var(--border-color)] bg-transparent text-[var(--text-muted)] opacity-50'
                     : 'border-transparent bg-[var(--bg-subtle)] text-[var(--text-primary)]'
@@ -539,7 +545,7 @@ export function OverviewTab({
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: r.color }}
                 />
-                {r.uid === currentUser.uid && <MeBadge />}
+                {isSelf && <MeBadge />}
                 <span>{r.name}</span>
               </button>
             );
@@ -666,7 +672,7 @@ export function OverviewTab({
                   <div
                     key={entry.rider.uid}
                     className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs ${
-                      idx === 0
+                      entry.rider.uid === currentUser.uid
                         ? 'bg-[var(--brand-soft)]/70 font-bold'
                         : 'bg-[var(--bg-subtle)]/60'
                     }`}
