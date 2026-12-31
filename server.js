@@ -47,7 +47,7 @@ const DEFAULT_GRAN_FONDOS = [
   {
     id: 'gf-seorak-2027',
     title: '설악 그란폰도 2027',
-    eventDate: '2027-05-15',
+    eventDate: '2027-05-29',
     location: '강원 인제군 상남면',
     isFeatured: true,
     courses: [
@@ -158,6 +158,11 @@ async function ensureDefaultGranFondos(adminUid) {
       results.docs.forEach((d) => b.delete(d.ref));
       await b.commit();
     }
+  }
+  const seorakRef = db.collection('granFondos').doc('gf-seorak-2027');
+  const seorakSnap = await seorakRef.get();
+  if (seorakSnap.exists && seorakSnap.data()?.eventDate === '2027-05-15') {
+    await seorakRef.set({ eventDate: '2027-05-29' }, { merge: true });
   }
   const existing = await db.collection('granFondos').limit(1).get();
   if (!existing.empty) return;

@@ -686,7 +686,7 @@ export const INITIAL_GRAN_FONDOS: GranFondoEvent[] = [
   {
     id: 'gf-seorak-2027',
     title: '설악 그란폰도 2027',
-    eventDate: '2027-05-15', // D-20 upcoming!
+    eventDate: '2027-05-29',
     location: '강원 인제군 상남면',
     isFeatured: true,
     courses: [

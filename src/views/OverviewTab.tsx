@@ -16,7 +16,6 @@ import { MetricInfoButton } from '../components/MetricInfoModal';
 import {
   computePaceOvertakeAlerts,
   daysBetween,
-  SIMULATED_TODAY,
 } from '../data/mock2027Data';
 import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
@@ -46,15 +45,20 @@ export function OverviewTab({
   const [raceGranularity, setRaceGranularity] = useState<'weekly' | 'monthly'>('weekly');
   const [hiddenUids, setHiddenUids] = useState<string[]>([]);
 
+  const todayIso = useMemo(() => {
+    const kst = new Date(Date.now() + 9 * 3600 * 1000);
+    return kst.toISOString().slice(0, 10);
+  }, []);
+
   // Featured upcoming Gran Fondo
   const featuredEvent = useMemo(() => {
     const upcoming = granFondos
-      .filter((e) => daysBetween(SIMULATED_TODAY, e.eventDate) >= 0)
+      .filter((e) => daysBetween(todayIso, e.eventDate) >= 0)
       .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
     return upcoming.find((e) => e.isFeatured) ?? upcoming[0] ?? granFondos[0];
-  }, [granFondos]);
+  }, [granFondos, todayIso]);
 
-  const featuredDDay = featuredEvent ? daysBetween(SIMULATED_TODAY, featuredEvent.eventDate) : 0;
+  const featuredDDay = featuredEvent ? daysBetween(todayIso, featuredEvent.eventDate) : 0;
   const featuredMyRsvp = featuredEvent?.rsvps.find((r) => r.uid === currentUser.uid);
   const featuredAttendees = featuredEvent
     ? featuredEvent.rsvps.filter((r) => r.attending)

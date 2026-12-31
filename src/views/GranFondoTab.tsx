@@ -18,7 +18,6 @@ import {
   computeGranFondoReadiness,
   daysBetween,
   formatMinutes,
-  SIMULATED_TODAY,
 } from '../data/mock2027Data';
 import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode, UserRole } from '../types';
 
@@ -67,7 +66,12 @@ export function GranFondoTab({
     [events, selectedEventId]
   );
 
-  const dDay = event ? daysBetween(SIMULATED_TODAY, event.eventDate) : 0;
+  const todayIso = useMemo(() => {
+    const kst = new Date(Date.now() + 9 * 3600 * 1000);
+    return kst.toISOString().slice(0, 10);
+  }, []);
+
+  const dDay = event ? daysBetween(todayIso, event.eventDate) : 0;
   const isCompleted = Boolean(event && dDay < 0 && event.results.length > 0);
   const [viewMode, setViewMode] = useState<'readiness' | 'results'>(
     isCompleted ? 'results' : 'readiness'
@@ -375,7 +379,7 @@ export function GranFondoTab({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 flex-1">
           {events.map((ev) => {
-            const diff = daysBetween(SIMULATED_TODAY, ev.eventDate);
+            const diff = daysBetween(todayIso, ev.eventDate);
             const active = ev.id === event?.id;
             return (
               <button
