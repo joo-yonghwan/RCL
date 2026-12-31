@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
+import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import {
   computePaceOvertakeAlerts,
@@ -197,7 +198,7 @@ export function OverviewTab({
         title: '거리왕',
         subtitle: `${seasonYear} 누적 주행거리`,
         badge: 'KM',
-        entries: sortBy((r) => r.totals.distanceKm).slice(0, 3).map((r) => ({
+        entries: sortBy((r) => r.totals.distanceKm).slice(0, 6).map((r) => ({
           rider: r,
           value: `${r.totals.distanceKm.toLocaleString()} km`,
         })),
@@ -208,7 +209,7 @@ export function OverviewTab({
         title: '업힐왕',
         subtitle: `${seasonYear} 누적 획득고도`,
         badge: 'ELEV',
-        entries: sortBy((r) => r.totals.elevationM).slice(0, 3).map((r) => ({
+        entries: sortBy((r) => r.totals.elevationM).slice(0, 6).map((r) => ({
           rider: r,
           value: `${r.totals.elevationM.toLocaleString()} m`,
         })),
@@ -219,7 +220,7 @@ export function OverviewTab({
         title: '종합볼륨왕',
         subtitle: '업힐 보정 거리 순위',
         badge: 'EQ',
-        entries: sortBy((r) => r.totals.adjustedDistanceKm).slice(0, 3).map((r) => ({
+        entries: sortBy((r) => r.totals.adjustedDistanceKm).slice(0, 6).map((r) => ({
           rider: r,
           value: `${r.totals.adjustedDistanceKm.toLocaleString()} km`,
         })),
@@ -230,7 +231,7 @@ export function OverviewTab({
         title: '에딩턴(E)왕',
         subtitle: 'E km 이상을 E일 달성',
         badge: 'E-NUM',
-        entries: sortBy((r) => r.rhythm.eddingtonE).slice(0, 3).map((r) => ({
+        entries: sortBy((r) => r.rhythm.eddingtonE).slice(0, 6).map((r) => ({
           rider: r,
           value: `E = ${r.rhythm.eddingtonE}`,
         })),
@@ -241,7 +242,7 @@ export function OverviewTab({
         title: '꾸준함왕',
         subtitle: `${seasonYear} 라이딩 출석일수`,
         badge: 'DAYS',
-        entries: sortBy((r) => r.rhythm.activeDays).slice(0, 3).map((r) => ({
+        entries: sortBy((r) => r.rhythm.activeDays).slice(0, 6).map((r) => ({
           rider: r,
           value: `${r.rhythm.activeDays}일 (${r.rhythm.longestWeeklyStreak}주 연속)`,
         })),
@@ -255,7 +256,7 @@ export function OverviewTab({
         entries: sortBy(
           (r) => r.totals.centuryRideCount * 1000 + r.totals.longestRideKm
         )
-          .slice(0, 3)
+          .slice(0, 6)
           .map((r) => ({
             rider: r,
             value: `${r.totals.centuryRideCount}회 (최장 ${r.totals.longestRideKm}km)`,
@@ -269,7 +270,7 @@ export function OverviewTab({
         badge: 'MIP',
         entries: [...efRiders]
           .sort((a, b) => (b.sensor.efGrowthPct ?? -99) - (a.sensor.efGrowthPct ?? -99))
-          .slice(0, 3)
+          .slice(0, 6)
           .map((r) => ({
             rider: r,
             value: `+${r.sensor.efGrowthPct?.toFixed(1)}%`,
@@ -538,6 +539,7 @@ export function OverviewTab({
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: r.color }}
                 />
+                {r.uid === currentUser.uid && <MeBadge />}
                 <span>{r.name}</span>
               </button>
             );
@@ -609,8 +611,9 @@ export function OverviewTab({
                   className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-2.5 flex items-center justify-between gap-1.5"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-[var(--text-primary)] truncate">
-                      {r.name}
+                    <div className="flex items-center gap-1 text-xs font-bold text-[var(--text-primary)] min-w-0">
+                      {r.uid === currentUser.uid && <MeBadge />}
+                      <span className="truncate">{r.name}</span>
                     </div>
                     <div className="num text-[11px] text-[var(--text-muted)]">{m.toFixed(2)}x</div>
                   </div>
@@ -658,7 +661,7 @@ export function OverviewTab({
                 <MetricInfoButton metricId={lb.metricId} onSelect={onSelectMetricInfo} />
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {lb.entries.map((entry, idx) => (
                   <div
                     key={entry.rider.uid}
@@ -668,19 +671,20 @@ export function OverviewTab({
                         : 'bg-[var(--bg-subtle)]/60'
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="num w-4 text-center font-extrabold text-[var(--text-muted)]">
-                        {idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'}
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="num w-4 text-center font-extrabold text-[var(--text-muted)] shrink-0">
+                        {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1}
                       </span>
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{ backgroundColor: entry.rider.color }}
                       />
+                      {entry.rider.uid === currentUser.uid && <MeBadge />}
                       <span className="truncate text-[var(--text-primary)]">
                         {entry.rider.name}
                       </span>
                     </div>
-                    <span className="num text-[11px] font-bold text-[var(--text-primary)]">
+                    <span className="num whitespace-nowrap text-[11px] font-bold text-[var(--text-primary)] shrink-0">
                       {entry.value}
                     </span>
                   </div>

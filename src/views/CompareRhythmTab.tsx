@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type * as echarts from 'echarts';
 import { Info } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
+import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import type { CompareSubTab, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
@@ -45,6 +46,7 @@ export function CompareRhythmTab({
   const [barMetric, setBarMetric] = useState<'distance' | 'elevation' | 'rides'>('distance');
   const [barRange, setBarRange] = useState<'monthly' | 'weekly12'>('monthly');
   const [calendarScope, setCalendarScope] = useState<'crew' | string>('crew');
+  const [classRadarMode, setClassRadarMode] = useState<'tendency' | 'ability'>('tendency');
 
   // Re-sync when activeRiders or currentUserUid changes (ensure at least currentUser is selected if none match)
   useEffect(() => {
@@ -286,6 +288,135 @@ export function CompareRhythmTab({
       ],
     };
   }, [activeRiders, selectedRiders, theme]);
+
+  // Chart 7B: 6-Axis Rider Class Radar (역량 Ability vs 성향 Tendency — Riduck 6 Classes)
+  const CLASS_META = useMemo(
+    () => [
+      { key: 'CLMB', name: '클라이머', emoji: '🏔️', label: '클라이머\n(CLMB)' },
+      { key: 'PCH', name: '펀쳐', emoji: '⚡', label: '펀쳐\n(PCH)' },
+      { key: 'ALLR', name: '올라운더', emoji: '🌟', label: '올라운더\n(ALLR)' },
+      { key: 'TTST', name: '타임트라이얼', emoji: '⏱️', label: '타임트라이얼\n(TTST)' },
+      { key: 'RSPT', name: '로드스프린터', emoji: '🚀', label: '로드스프린터\n(RSPT)' },
+      { key: 'TSPT', name: '트랙스프린터', emoji: '🔥', label: '트랙스프린터\n(TSPT)' },
+    ],
+    []
+  );
+
+  const riderClassProfiles = useMemo(() => {
+    const clamp = (v: number, lo = 10, hi = 100) => Math.max(lo, Math.min(hi, Math.round(v)));
+    const maxAdj = Math.max(...activeRiders.map((r) => r.totals.adjustedDistanceKm), 1500);
+    const maxElev = Math.max(...activeRiders.map((r) => r.totals.elevationM), 15000);
+    const maxDays = Math.max(...activeRiders.map((r) => r.rhythm.activeDays), 30);
+
+    return selectedRiders.map((r) => {
+      const climbIdxScore = Math.min(100, (r.totals.climbingIndexMPerKm / 18) * 100);
+      const elevScore = Math.min(100, (r.totals.elevationM / maxElev) * 100);
+      const spdScore = Math.min(100, Math.max(0, ((r.totals.avgSpeedKmh - 18) / 16) * 100));
+      const gasScore = Math.min(100, Math.max(0, ((r.totals.gradeAdjustedSpeedKmh - 20) / 16) * 100));
+      const longScore = Math.min(100, (r.totals.longestRideKm / 150) * 100);
+      const steadyScore = Math.max(0, Math.min(100, 100 - r.totals.coffeeRatioPct * 2.4));
+      const adjScore = Math.min(100, (r.totals.adjustedDistanceKm / maxAdj) * 100);
+      const daysScore = Math.min(100, (r.rhythm.activeDays / maxDays) * 100);
+
+      const wkgScore = r.sensor.ftpWPerKg
+        ? Math.min(100, Math.max(0, ((r.sensor.ftpWPerKg - 1.8) / 2.7) * 100))
+        : null;
+      const viAttackScore = r.sensor.vi
+        ? Math.min(100, Math.max(0, ((r.sensor.vi - 1.0) / 0.25) * 100))
+        : null;
+      const viSteadyScore = r.sensor.vi
+        ? Math.min(100, Math.max(0, 100 - ((r.sensor.vi - 1.0) / 0.25) * 100))
+        : null;
+      const punchScore = r.sensor.peakRatio
+        ? Math.min(100, Math.max(0, ((r.sensor.peakRatio - 1.8) / 2.6) * 100))
+        : null;
+      const npScore = r.sensor.avgNpWatts
+        ? Math.min(100, Math.max(0, ((r.sensor.avgNpWatts - 110) / 160) * 100))
+        : null;
+      const peakHrScore = Math.min(100, ((r.sensor.peakHrSessions ?? 0) / 12) * 100);
+      const shortBurstScore = Math.max(
+        0,
+        Math.min(100, 100 - Math.max(0, r.totals.avgDistancePerRideKm - 30) * 1.1)
+      );
+
+      // 6 Class Ability Scores (0..100)
+      const clmb = clamp(
+        wkgScore !== null
+          ? climbIdxScore * 0.45 + wkgScore * 0.35 + elevScore * 0.2
+          : climbIdxScore * 0.65 + elevScore * 0.35
+      );
+      const pch = clamp(
+        punchScore !== null && viAttackScore !== null
+          ? punchScore * 0.4 + viAttackScore * 0.35 + climbIdxScore * 0.25
+          : climbIdxScore * 0.45 + peakHrScore * 0.3 + gasScore * 0.25
+      );
+      const allr = clamp(adjScore * 0.35 + gasScore * 0.35 + daysScore * 0.3);
+      const ttst = clamp(
+        viSteadyScore !== null
+          ? spdScore * 0.35 + longScore * 0.25 + steadyScore * 0.2 + viSteadyScore * 0.2
+          : spdScore * 0.4 + longScore * 0.3 + steadyScore * 0.3
+      );
+      const rspt = clamp(
+        punchScore !== null && npScore !== null
+          ? spdScore * 0.4 + npScore * 0.35 + punchScore * 0.25
+          : spdScore * 0.65 + (100 - climbIdxScore * 0.4) * 0.35
+      );
+      const tspt = clamp(
+        punchScore !== null && viAttackScore !== null
+          ? punchScore * 0.45 + viAttackScore * 0.3 + shortBurstScore * 0.25
+          : shortBurstScore * 0.4 + peakHrScore * 0.3 + spdScore * 0.3
+      );
+
+      const ability = [clmb, pch, allr, ttst, rspt, tspt];
+      const mean = ability.reduce((a, b) => a + b, 0) / 6;
+      const tendency = ability.map((v) => clamp(58 + (v - mean) * 2.1, 18, 100));
+
+      let topIdx = 0;
+      for (let i = 1; i < 6; i++) {
+        if (tendency[i] > tendency[topIdx]) topIdx = i;
+      }
+
+      return {
+        rider: r,
+        ability,
+        tendency,
+        topClass: CLASS_META[topIdx],
+      };
+    });
+  }, [CLASS_META, activeRiders, selectedRiders]);
+
+  const classRadarOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    return {
+      tooltip: {
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+      },
+      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
+      radar: {
+        radius: '60%',
+        center: ['50%', '45%'],
+        indicator: CLASS_META.map((c) => ({ name: c.label, max: 100 })),
+        axisName: { color: ct.axis, fontSize: 10, lineHeight: 13 },
+        splitLine: { lineStyle: { color: ct.grid } },
+        splitArea: { areaStyle: { color: [ct.splitAreaA, ct.splitAreaB] } },
+      },
+      series: [
+        {
+          type: 'radar',
+          data: riderClassProfiles.map((p) => ({
+            name: p.rider.name,
+            value: classRadarMode === 'ability' ? p.ability : p.tendency,
+            lineStyle: { color: p.rider.color, width: 2 },
+            itemStyle: { color: p.rider.color },
+            areaStyle: { color: p.rider.color, opacity: 0.16 },
+          })),
+        },
+      ],
+    };
+  }, [CLASS_META, classRadarMode, riderClassProfiles, theme]);
 
   // Chart 8: 2027 Season Calendar Heatmap (Crew Meetup / Individual)
   const calendarOption = useMemo<echarts.EChartsOption>(() => {
@@ -586,6 +717,7 @@ export function CompareRhythmTab({
                   }`}
                   style={selected ? { backgroundColor: r.color } : undefined}
                 >
+                  {r.uid === currentUserUid && <MeBadge />}
                   <span>{r.name}</span>
                 </button>
               );
@@ -681,6 +813,68 @@ export function CompareRhythmTab({
               <EChartBox option={dnaRadarOption} height={270} />
             </section>
           </div>
+
+          {/* Chart 7B: Rider Class 6-Axis Radar (성향 Tendency / 역량 Ability) */}
+          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                    라이더 클래스 6축 레이더 ({classRadarMode === 'tendency' ? '성향' : '역량'})
+                  </h3>
+                  <MetricInfoButton metricId="riderClass" onSelect={onSelectMetricInfo} />
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {classRadarMode === 'tendency'
+                    ? '성향 모드: 내 6개 클래스 중 어떤 스타일이 상대적으로 가장 강한지 특화 프로필을 보여줍니다.'
+                    : '역량 모드: 6개 클래스(클라이머·펀쳐·올라운더·TT·로드/트랙스프린터)별 절대 기량 점수를 비교합니다.'}
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)] self-start">
+                {(
+                  [
+                    { id: 'tendency', label: '성향' },
+                    { id: 'ability', label: '역량' },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setClassRadarMode(mode.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                      classRadarMode === mode.id
+                        ? 'bg-[var(--brand)] text-white'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Selected riders' detected primary class badges */}
+            <div className="flex flex-wrap items-center gap-2">
+              {riderClassProfiles.map((p) => (
+                <span
+                  key={p.rider.uid}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border border-[var(--border-color)] bg-[var(--bg-page)]/70"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: p.rider.color }}
+                  />
+                  {p.rider.uid === currentUserUid && <MeBadge />}
+                  <span className="text-[var(--text-primary)]">{p.rider.name}</span>
+                  <span className="text-[var(--brand)]">
+                    {p.topClass.emoji} {p.topClass.name} ({p.topClass.key})
+                  </span>
+                </span>
+              ))}
+            </div>
+
+            <EChartBox option={classRadarOption} height={300} />
+          </section>
 
           {/* Riding Style Comparison: 6 Metric Ranking Cards (No Horizontal Scroll) */}
           {(() => {
@@ -805,6 +999,7 @@ export function CompareRhythmTab({
                                       className="w-2 h-2 rounded-full shrink-0"
                                       style={{ backgroundColor: it.rider.color }}
                                     />
+                                    {it.rider.uid === currentUserUid && <MeBadge />}
                                     <span className="font-bold text-[var(--text-primary)] truncate">
                                       {it.rider.name}
                                     </span>
@@ -940,6 +1135,7 @@ export function CompareRhythmTab({
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: r.color }}
                       />
+                      {r.uid === currentUserUid && <MeBadge />}
                       <span className="font-bold text-[var(--text-primary)] truncate">{r.name}</span>
                       <span className="num px-2 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-color)] font-extrabold text-[var(--brand)] shrink-0">
                         E = {r.rhythm.eddingtonE}
@@ -987,6 +1183,7 @@ export function CompareRhythmTab({
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: r.color }}
                       />
+                      {r.uid === currentUserUid && <MeBadge />}
                       <span className="text-sm font-bold text-[var(--text-primary)] truncate">{r.name}</span>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -1227,6 +1424,7 @@ export function CompareRhythmTab({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
+                          {r.uid === currentUserUid && <MeBadge />}
                           <span className="text-sm font-bold text-[var(--text-primary)]">{r.name}</span>
                         </div>
                         <span
@@ -1354,6 +1552,7 @@ export function CompareRhythmTab({
                         <div className="flex items-center justify-between text-xs">
                           <div className="flex items-center gap-2">
                             <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
+                            {r.uid === currentUserUid && <MeBadge />}
                             <span className="font-bold text-[var(--text-primary)]">{r.name}</span>
                           </div>
                           <span className="num whitespace-nowrap text-[var(--text-secondary)]">

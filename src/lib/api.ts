@@ -30,6 +30,7 @@ export const api = {
       approvalStatus: 'approved' | 'pending_approval' | 'rejected' | 'code_required';
       needsInvite: boolean;
       bootstrappedAsAdmin?: boolean;
+      needsStravaReauth?: boolean;
       stravaConfigured: boolean;
       mailConfigured?: boolean;
     }>('/api/auth/bootstrap', { method: 'POST' }),

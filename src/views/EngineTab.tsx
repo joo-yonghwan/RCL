@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type * as echarts from 'echarts';
 import { Activity, Flame, Heart, ShieldAlert, TrendingUp, Zap } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
+import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import type { RiderProfile, SeasonYear, ThemeMode } from '../types';
 
@@ -520,6 +521,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                         className="w-2.5 h-2.5 rounded-full"
                         style={{ backgroundColor: r.color }}
                       />
+                      {r.uid === currentUser.uid && <MeBadge />}
                       <span className="text-xs font-bold text-[var(--text-primary)]">{r.name}</span>
                       {!r.sensor.hasPower && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)]">

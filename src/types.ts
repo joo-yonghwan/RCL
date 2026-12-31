@@ -86,6 +86,7 @@ export interface RiderProfile {
   selectedCrewUids?: string[];
   stravaFriendUids?: string[];
   hasSavedCrewSelection?: boolean;
+  hasSavedGoals?: boolean;
   shareInCrew: boolean;
   shareWkg: boolean;
   lastSyncedAt: string;

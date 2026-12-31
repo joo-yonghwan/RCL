@@ -102,6 +102,20 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
       '30 km/h eq 이상: 크루 상위권 항속·업힐 밸런스',
     ],
   },
+  riderClass: {
+    id: 'riderClass',
+    name: '라이더 클래스 6축 (역량 · 성향)',
+    shortLabel: '클래스 역량·성향',
+    category: 'style',
+    categoryLabel: '라이딩 스타일',
+    unit: '점 / 100',
+    meaning: '6개 사이클링 클래스(클라이머·펀쳐·올라운더·타임트라이얼·로드스프린터·트랙스프린터)별로 크루 대비 절대 기량(역량)과 내 안의 상대적 특화 성향(성향)을 분석합니다.',
+    formula: '업힐밀도·보정거리·평속·최장거리·휴식비율 + 파워/심박(W/kg·VI·펀치력·한계심박) 조합 산출',
+    interpretation: [
+      '역량 모드: 크루 내 다른 라이더들과 비교한 각 클래스별 절대 실력 수준(0~100)',
+      '성향 모드: 내 6개 축 중 어떤 클래스가 상대적으로 가장 도드라지는지 특화 성향 확인',
+    ],
+  },
   eddington: {
     id: 'eddington',
     name: '에딩턴 수 (Eddington Number, E)',

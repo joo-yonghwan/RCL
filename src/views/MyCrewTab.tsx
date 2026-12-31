@@ -211,18 +211,93 @@ export function MyCrewTab({
         </div>
       </section>
 
-      {/* Crew List */}
-      {peers.length === 0 ? (
-        <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-8 text-center space-y-2">
-          <Users className="w-8 h-8 mx-auto text-[var(--text-muted)] opacity-60" />
-          <p className="text-sm font-bold text-[var(--text-primary)]">아직 다른 크루원이 없습니다</p>
-          <p className="text-xs text-[var(--text-muted)]">
-            크루원이 RCL에 가입하고 승인되면 이곳에서 비교할 크루원(최대 5명)을 선택할 수 있습니다.
-          </p>
-        </section>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {peers.map(({ peer, coRides, packRides }) => {
+      {/* Crew List (Self first as fixed default + selectable peers) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {/* 0. My Card (Always included by default, non-interactive indicator) */}
+        <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-subtle)]/45 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-[var(--text-primary)] text-[var(--bg-card)] whitespace-nowrap">
+              나 (본인)
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-color)] whitespace-nowrap select-none">
+              <Check className="w-3 h-3 text-[var(--text-muted)]" />
+              <span>기본 포함</span>
+            </span>
+          </div>
+
+          <div className="flex items-start gap-3">
+            {currentUser.stravaAvatarUrl ? (
+              <img
+                src={currentUser.stravaAvatarUrl}
+                alt={currentUser.name}
+                className="w-12 h-12 rounded-full object-cover border-2 shrink-0"
+                style={{ borderColor: currentUser.color }}
+              />
+            ) : (
+              <div
+                className="w-12 h-12 rounded-full flex items-center justify-center text-white font-extrabold text-sm shrink-0 shadow-xs"
+                style={{ backgroundColor: currentUser.color }}
+              >
+                {currentUser.initials}
+              </div>
+            )}
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-extrabold text-[var(--text-primary)] truncate">
+                  {currentUser.name}
+                </span>
+                {currentUser.stravaConnected && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                    Strava
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                <Bike className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
+                <span className="truncate">{currentUser.stravaBike || '자전거 미등록'}</span>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{currentUser.stravaLocation || '지역 정보 없음'}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border-color)] text-center">
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 누적 거리</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                {Math.round(currentUser.totals.distanceKm).toLocaleString()} km
+              </div>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 획득고도</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
+                ↑{Math.round(currentUser.totals.elevationM).toLocaleString()} m
+              </div>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">라이딩 / 팩</div>
+              <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
+                {currentUser.totals.rides}회 · {computePackRideCount(currentUser)}팩
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {peers.length === 0 ? (
+          <section className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-card)] p-8 text-center flex flex-col items-center justify-center space-y-2">
+            <Users className="w-7 h-7 text-[var(--text-muted)] opacity-60" />
+            <p className="text-sm font-bold text-[var(--text-primary)]">아직 다른 크루원이 없습니다</p>
+            <p className="text-xs text-[var(--text-muted)]">
+              크루원이 RCL에 가입하고 승인되면 이곳에서 비교할 크루원(최대 5명)을 선택할 수 있습니다.
+            </p>
+          </section>
+        ) : (
+          peers.map(({ peer, coRides, packRides }) => {
             const isSelected = selectedSet.has(peer.uid);
             return (
               <div
@@ -324,9 +399,9 @@ export function MyCrewTab({
                 </div>
               </div>
             );
-          })}
-        </div>
-      )}
+          })
+        )}
+      </div>
     </div>
   );
 }

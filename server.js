@@ -414,12 +414,23 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
       if (existing.crewMember) {
         await ensureDefaultGranFondos(uid);
       }
+      let needsStravaReauth = false;
+      if (existing.stravaConnected) {
+        try {
+          const tokSnap = await db.collection('stravaTokens').doc(uid).get();
+          const tokScope = String(tokSnap.data()?.scope || '');
+          needsStravaReauth = !tokScope.includes('profile:read_all');
+        } catch {
+          needsStravaReauth = false;
+        }
+      }
       const approvalStatus = resolveApprovalStatus(existing);
       return res.json({
         user: existing,
         approvalStatus,
         needsInvite: approvalStatus !== 'approved',
         bootstrappedAsAdmin: promoted,
+        needsStravaReauth,
         stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
         mailConfigured: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
       });
@@ -703,6 +714,7 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
       const elev = Number(req.body.goals2027.elevationM);
       if (Number.isFinite(dist) && dist >= 100 && dist <= 100000 && Number.isFinite(elev) && elev >= 100 && elev <= 1000000) {
         updates.goals2027 = { distanceKm: Math.round(dist), elevationM: Math.round(elev) };
+        updates.hasSavedGoals = true;
       }
     }
     if (typeof req.body.shareInCrew === 'boolean') updates.shareInCrew = req.body.shareInCrew;

@@ -85,11 +85,22 @@ function getInitialTheme(): ThemeMode {
 function buildEmptyRiderFromUserDoc(
   u: Record<string, unknown>,
   priv?: { weightKg?: number | null; ftpWatts?: number | null; maxHr?: number | null },
-  summary?: Record<string, unknown>
+  summary?: Record<string, unknown>,
+  summary2026?: Record<string, unknown>
 ): RiderProfile {
   const uid = String(u.uid || '');
   const name = String(u.displayName || '크루원');
+  const hasSavedGoals = Boolean(u.hasSavedGoals);
   const goals = (u.goals2027 as { distanceKm?: number; elevationM?: number }) || {};
+  const s2026Totals = summary2026?.totals as { distanceKm?: number; elevationM?: number } | undefined;
+  const fallbackDist =
+    !hasSavedGoals && s2026Totals && (s2026Totals.distanceKm || 0) >= 100
+      ? Math.max(100, Math.round(Number(s2026Totals.distanceKm) / 100) * 100)
+      : Number(goals.distanceKm) || 6000;
+  const fallbackElev =
+    !hasSavedGoals && s2026Totals && (s2026Totals.elevationM || 0) >= 100
+      ? Math.max(100, Math.round(Number(s2026Totals.elevationM) / 1000) * 1000)
+      : Number(goals.elevationM) || 70000;
   const defaultMonthly = Array.from({ length: 12 }, (_, idx) => ({
     month: idx + 1,
     label: `${idx + 1}월`,
@@ -140,13 +151,14 @@ function buildEmptyRiderFromUserDoc(
       ? u.stravaFriendUids.filter((v): v is string => typeof v === 'string')
       : undefined,
     hasSavedCrewSelection: Boolean(u.hasSavedCrewSelection),
+    hasSavedGoals,
     shareInCrew: u.shareInCrew !== false,
     shareWkg: Boolean(u.shareWkg),
     lastSyncedAt: String(u.lastSyncedAt || '미연동'),
     cacheExpiresAt: String(u.cacheExpiresAt || ''),
     goals2027: {
-      distanceKm: Number(goals.distanceKm) || 6000,
-      elevationM: Number(goals.elevationM) || 70000,
+      distanceKm: fallbackDist,
+      elevationM: fallbackElev,
     },
     privateSettings: {
       weightKg: priv?.weightKg ?? null,
@@ -242,6 +254,9 @@ export function App() {
   const [isCrewApproved, setIsCrewApproved] = useState(false);
   const [liveRole, setLiveRole] = useState<UserRole>('member');
   const [stravaConfigured, setStravaConfigured] = useState(false);
+  const [needsStravaReauth, setNeedsStravaReauth] = useState(false);
+  const [overviewSyncNoticeDismissed, setOverviewSyncNoticeDismissed] = useState(false);
+  const [overviewSyncing, setOverviewSyncing] = useState(false);
   const [stravaPromptDismissed, setStravaPromptDismissed] = useState(false);
   const [authBanner, setAuthBanner] = useState<{
     message: string;
@@ -306,6 +321,7 @@ export function App() {
   const runBootstrap = async () => {
     const res = await api.bootstrap();
     setStravaConfigured(Boolean(res.stravaConfigured));
+    setNeedsStravaReauth(Boolean(res.needsStravaReauth));
     const st: ApprovalStatus = res.approvalStatus || (res.needsInvite ? 'code_required' : 'approved');
     setApprovalStatus(st);
     setNeedsInvite(st !== 'approved');
@@ -516,7 +532,12 @@ export function App() {
     return Object.values(liveUserDocs).map((u) => {
       const uid = String(u.uid || '');
       const priv = fbUser && uid === fbUser.uid ? liveMyPrivate : undefined;
-      return buildEmptyRiderFromUserDoc(u, priv, liveSummaryDocs[`${seasonYear}_${uid}`]);
+      return buildEmptyRiderFromUserDoc(
+        u,
+        priv,
+        liveSummaryDocs[`${seasonYear}_${uid}`],
+        liveSummaryDocs[`2026_${uid}`]
+      );
     });
   }, [fbUser, liveMyPrivate, liveSummaryDocs, liveUserDocs, seasonYear]);
 
@@ -855,6 +876,36 @@ export function App() {
       !stravaPromptDismissed
   );
 
+  const needsStravaSync = useMemo(() => {
+    if (!isLiveMode || !currentUser.stravaConnected || needsStravaReauth) return false;
+    const missingMonthlyMatrix =
+      currentUser.totals.rides > 0 &&
+      (!currentUser.rhythm.monthlyHourMatrix || currentUser.rhythm.monthlyHourMatrix.length === 0);
+    if (missingMonthlyMatrix) return true;
+    const raw = (currentUser.lastSyncedAt || '').trim();
+    if (!raw || raw === '미연동') return true;
+    const iso = /^\d{4}-\d{2}-\d{2}T/.test(raw)
+      ? raw
+      : /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw)
+        ? `${raw.replace(' ', 'T')}${raw.length === 16 ? ':00Z' : 'Z'}`
+        : '';
+    if (!iso) return false;
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return false;
+    return Date.now() - dt.getTime() > 24 * 60 * 60 * 1000;
+  }, [currentUser, isLiveMode, needsStravaReauth]);
+
+  const used2026GoalDefault = useMemo(() => {
+    if (!isLiveMode || currentUser.hasSavedGoals) return false;
+    const s2026 = liveSummaryDocs[`2026_${currentUser.uid}`] as
+      | { totals?: { distanceKm?: number; elevationM?: number } }
+      | undefined;
+    return Boolean(
+      s2026?.totals &&
+        ((s2026.totals.distanceKm || 0) >= 100 || (s2026.totals.elevationM || 0) >= 100)
+    );
+  }, [currentUser.hasSavedGoals, currentUser.uid, isLiveMode, liveSummaryDocs]);
+
   const openFeedbackCount = useMemo(
     () => effectiveFeedback.filter((f) => f.status !== 'completed').length,
     [effectiveFeedback]
@@ -996,19 +1047,97 @@ export function App() {
           ) : null}
 
           {activeTab === 'overview' && (
-            <OverviewTab
-              riders={visibleCrewRiders}
-              currentUser={currentUser}
-              granFondos={effectiveGranFondos}
-              seasonYear={seasonYear}
-              theme={theme}
-              onSelectMetricInfo={setActiveMetricInfoId}
-              onToggleRsvp={handleToggleRsvp}
-              onGoToGranFondo={(evId) => {
-                setSelectedEventId(evId);
-                setActiveTab('granfondo');
-              }}
-            />
+            <>
+              {isLiveMode &&
+                liveUsersLoaded &&
+                !overviewSyncNoticeDismissed &&
+                (needsStravaReauth || needsStravaSync) && (
+                  <div className="mb-3 rounded-2xl border border-[#FC4C02]/40 bg-[var(--brand-soft)]/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                    <div className="text-[var(--text-primary)] leading-relaxed">
+                      <span className="inline-block font-extrabold text-[var(--brand)] mr-1.5">
+                        [공지]
+                      </span>
+                      {needsStravaReauth ? (
+                        <span>
+                          자전거(gear)·프로필 사진·지역 정보를 불러오려면{' '}
+                          <strong>Strava 권한 재연동</strong>이 필요합니다.
+                        </span>
+                      ) : (
+                        <span>
+                          새 지표(월별 골든타임 등) 반영과 최신 라이딩 기록 업데이트를 위해{' '}
+                          <strong>지금 동기화</strong>를 진행해 주세요.
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {needsStravaReauth ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await handleConnectStrava();
+                            } catch (err) {
+                              setAuthBanner({
+                                message:
+                                  err instanceof Error ? err.message : 'Strava 재연동에 실패했습니다.',
+                              });
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          Strava 권한 재연동
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={overviewSyncing}
+                          onClick={async () => {
+                            setOverviewSyncing(true);
+                            try {
+                              await handleManualSync();
+                              setAuthBanner({
+                                message: '2026~2027년 Strava 기록 동기화가 완료되었습니다!',
+                              });
+                              setOverviewSyncNoticeDismissed(true);
+                            } catch (err) {
+                              setAuthBanner({
+                                message:
+                                  err instanceof Error ? err.message : 'Strava 동기화에 실패했습니다.',
+                              });
+                            } finally {
+                              setOverviewSyncing(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] disabled:opacity-60 text-white font-bold whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          {overviewSyncing ? '동기화 중...' : '지금 동기화'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setOverviewSyncNoticeDismissed(true)}
+                        className="px-2 py-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] font-semibold cursor-pointer"
+                      >
+                        닫기
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              <OverviewTab
+                riders={visibleCrewRiders}
+                currentUser={currentUser}
+                granFondos={effectiveGranFondos}
+                seasonYear={seasonYear}
+                theme={theme}
+                onSelectMetricInfo={setActiveMetricInfoId}
+                onToggleRsvp={handleToggleRsvp}
+                onGoToGranFondo={(evId) => {
+                  setSelectedEventId(evId);
+                  setActiveTab('granfondo');
+                }}
+              />
+            </>
           )}
 
           {activeTab === 'granfondo' && (
@@ -1116,6 +1245,7 @@ export function App() {
                     }
                   : undefined
               }
+              used2026GoalDefault={used2026GoalDefault}
             />
           )}
         </Shell>

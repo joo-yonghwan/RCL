@@ -18,7 +18,7 @@ import {
 import { FeedbackBoard } from '../components/FeedbackDrawer';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import { PILOT_STRAVA_LIMIT } from '../data/mock2027Data';
-import { APP_DEVELOPER, APP_VERSION } from '../version';
+import { APP_DEVELOPER, APP_DEVELOPER_INSTAGRAM_URL, APP_VERSION } from '../version';
 import type {
   FeedbackCategory,
   FeedbackItem,
@@ -72,6 +72,7 @@ interface MyRideTabProps {
   onSignIn?: () => void;
   onSignOut?: () => void;
   onEnterPreview?: () => void;
+  used2026GoalDefault?: boolean;
 }
 
 export function MyRideTab({
@@ -103,6 +104,7 @@ export function MyRideTab({
   onSignIn,
   onSignOut,
   onEnterPreview,
+  used2026GoalDefault,
 }: MyRideTabProps) {
   const [goalKm, setGoalKm] = useState(currentUser.goals2027.distanceKm);
   const [goalElev, setGoalElev] = useState(currentUser.goals2027.elevationM);
@@ -373,6 +375,12 @@ export function MyRideTab({
               </div>
             </div>
           </div>
+
+          {used2026GoalDefault && (
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              ※ 아직 목표를 저장하지 않아 <strong className="text-[var(--text-secondary)]">2026년 기록</strong>을 기본 목표로 채워두었습니다. 원하는 목표로 수정 후 저장해 보세요!
+            </p>
+          )}
 
           <div className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)] flex items-center justify-between gap-2">
             <span>
@@ -873,9 +881,16 @@ export function MyRideTab({
             {APP_VERSION}
           </span>
         </div>
-        <div className="text-[11px]">
-          Developer: <strong className="text-[var(--text-primary)]">{APP_DEVELOPER}</strong>
-        </div>
+        <a
+          href={APP_DEVELOPER_INSTAGRAM_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[#FC4C02] transition-colors"
+        >
+          <span>Developer:</span>
+          <strong className="text-[var(--text-primary)] underline underline-offset-2">{APP_DEVELOPER}</strong>
+          <span className="text-[10px] text-[var(--text-muted)]">(Instagram ↗)</span>
+        </a>
       </footer>
     </div>
   );
