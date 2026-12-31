@@ -587,100 +587,157 @@ export function CompareRhythmTab({
             </section>
           </div>
 
-          {/* Riding Style Comparison Table */}
-          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[var(--border-color)] flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                라이딩 스타일 비교표
-              </h3>
-              <span className="text-[11px] text-[var(--text-muted)]">헤더 (i) 클릭으로 해설 확인</span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-[var(--bg-subtle)] text-[var(--text-muted)]">
-                  <tr>
-                    <th className="py-2.5 px-3 font-semibold">라이더</th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1">
-                        업힐밀도 <MetricInfoButton metricId="climbingIndex" onSelect={onSelectMetricInfo} />
-                      </span>
-                    </th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1">
-                        업힐보정 <MetricInfoButton metricId="adjustedDistance" onSelect={onSelectMetricInfo} />
-                      </span>
-                    </th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1">
-                        1회 평균 <MetricInfoButton metricId="avgVolumeAndCentury" onSelect={onSelectMetricInfo} />
-                      </span>
-                    </th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      100km↑ 비중
-                    </th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1">
-                        커피비율 <MetricInfoButton metricId="coffeeRatio" onSelect={onSelectMetricInfo} />
-                      </span>
-                    </th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1">
-                        고도보정평속 <MetricInfoButton metricId="gradeAdjustedSpeed" onSelect={onSelectMetricInfo} />
-                      </span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-color)]">
-                  {activeRiders.map((r) => (
-                    <tr
-                      key={r.uid}
-                      className={
-                        selectedUids.includes(r.uid)
-                          ? 'bg-[var(--brand-soft)]/30'
-                          : 'hover:bg-[var(--bg-subtle)]/40'
-                      }
-                    >
-                      <td className="py-2.5 px-3 font-bold text-[var(--text-primary)] whitespace-nowrap">
-                        <span
-                          className="inline-block w-2 h-2 rounded-full mr-1.5"
-                          style={{ backgroundColor: r.color }}
-                        />
-                        {r.name}
-                      </td>
-                      <td className="py-2.5 px-3 text-right num font-semibold">
-                        {r.totals.climbingIndexMPerKm} m/km
-                      </td>
-                      <td className="py-2.5 px-3 text-right num font-bold text-[var(--text-primary)]">
-                        {r.totals.adjustedDistanceKm.toLocaleString()} km
-                      </td>
-                      <td className="py-2.5 px-3 text-right num text-[var(--text-secondary)]">
-                        {r.totals.avgDistancePerRideKm}km / ↑{r.totals.avgElevationPerRideM}m
-                      </td>
-                      <td className="py-2.5 px-3 text-right num text-[var(--text-secondary)]">
-                        {r.totals.centuryRideCount}회 ({r.totals.centuryDistanceSharePct}%)
-                      </td>
-                      <td className="py-2.5 px-3 text-right num">
-                        <span
-                          className={`px-1.5 py-0.5 rounded font-semibold ${
-                            r.totals.coffeeRatioPct >= 23
-                              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                              : r.totals.coffeeRatioPct < 10
-                                ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-                                : 'text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          {r.totals.coffeeRatioPct}%
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right num font-bold text-[var(--text-primary)]">
-                        {r.totals.gradeAdjustedSpeedKmh} km/h
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          {/* Riding Style Comparison: 6 Metric Ranking Cards (No Horizontal Scroll) */}
+          {(() => {
+            const styleCards = [
+              {
+                key: 'climbingIndex',
+                title: '업힐밀도',
+                metricId: 'climbingIndex',
+                items: [...activeRiders]
+                  .sort((a, b) => b.totals.climbingIndexMPerKm - a.totals.climbingIndexMPerKm)
+                  .map((r) => ({
+                    rider: r,
+                    value: r.totals.climbingIndexMPerKm,
+                    label: `${r.totals.climbingIndexMPerKm} m/km`,
+                  })),
+              },
+              {
+                key: 'adjustedDistance',
+                title: '업힐보정 거리',
+                metricId: 'adjustedDistance',
+                items: [...activeRiders]
+                  .sort((a, b) => b.totals.adjustedDistanceKm - a.totals.adjustedDistanceKm)
+                  .map((r) => ({
+                    rider: r,
+                    value: r.totals.adjustedDistanceKm,
+                    label: `${r.totals.adjustedDistanceKm.toLocaleString()} km`,
+                  })),
+              },
+              {
+                key: 'avgVolume',
+                title: '1회 평균 (거리 · 고도)',
+                metricId: 'avgVolumeAndCentury',
+                items: [...activeRiders]
+                  .sort((a, b) => b.totals.avgDistancePerRideKm - a.totals.avgDistancePerRideKm)
+                  .map((r) => ({
+                    rider: r,
+                    value: r.totals.avgDistancePerRideKm,
+                    label: `${r.totals.avgDistancePerRideKm}km · ↑${r.totals.avgElevationPerRideM}m`,
+                  })),
+              },
+              {
+                key: 'centuryShare',
+                title: '100km↑ 장거리 비중',
+                metricId: 'avgVolumeAndCentury',
+                items: [...activeRiders]
+                  .sort((a, b) => b.totals.centuryDistanceSharePct - a.totals.centuryDistanceSharePct)
+                  .map((r) => ({
+                    rider: r,
+                    value: r.totals.centuryDistanceSharePct,
+                    label: `${r.totals.centuryRideCount}회 (${r.totals.centuryDistanceSharePct}%)`,
+                  })),
+              },
+              {
+                key: 'coffeeRatio',
+                title: '커피비율 (휴식 비중)',
+                metricId: 'coffeeRatio',
+                items: [...activeRiders]
+                  .sort((a, b) => b.totals.coffeeRatioPct - a.totals.coffeeRatioPct)
+                  .map((r) => ({
+                    rider: r,
+                    value: r.totals.coffeeRatioPct,
+                    label: `${r.totals.coffeeRatioPct}%`,
+                  })),
+              },
+              {
+                key: 'gradeAdjustedSpeed',
+                title: '고도보정 평속',
+                metricId: 'gradeAdjustedSpeed',
+                items: [...activeRiders]
+                  .sort((a, b) => b.totals.gradeAdjustedSpeedKmh - a.totals.gradeAdjustedSpeedKmh)
+                  .map((r) => ({
+                    rider: r,
+                    value: r.totals.gradeAdjustedSpeedKmh,
+                    label: `${r.totals.gradeAdjustedSpeedKmh} km/h`,
+                  })),
+              },
+            ];
+
+            return (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between px-0.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    라이딩 스타일 지표별 순위 (6개 지표)
+                  </h3>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    (i) 클릭으로 해설 확인
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {styleCards.map((card) => {
+                    const maxVal = Math.max(1, ...card.items.map((it) => it.value || 0));
+                    return (
+                      <div
+                        key={card.key}
+                        className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                            {card.title}
+                          </h4>
+                          <MetricInfoButton metricId={card.metricId} onSelect={onSelectMetricInfo} />
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {card.items.map((it, idx) => {
+                            const pct = Math.max(4, Math.min(100, Math.round(((it.value || 0) / maxVal) * 100)));
+                            const isSelected = selectedUids.includes(it.rider.uid);
+                            return (
+                              <div
+                                key={it.rider.uid}
+                                className={`space-y-1 rounded-lg px-2 py-1.5 transition-colors ${
+                                  isSelected ? 'bg-[var(--brand-soft)]/35' : ''
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="num text-[10px] font-bold text-[var(--text-muted)] w-4 shrink-0">
+                                      #{idx + 1}
+                                    </span>
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: it.rider.color }}
+                                    />
+                                    <span className="font-bold text-[var(--text-primary)] truncate">
+                                      {it.rider.name}
+                                    </span>
+                                  </div>
+                                  <span className="num whitespace-nowrap font-bold text-[var(--text-primary)] shrink-0">
+                                    {it.label}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-[var(--border-color)] overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full transition-all"
+                                    style={{
+                                      width: `${pct}%`,
+                                      backgroundColor: it.rider.color,
+                                      opacity: isSelected ? 1 : 0.65,
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
         </div>
       )}
 
