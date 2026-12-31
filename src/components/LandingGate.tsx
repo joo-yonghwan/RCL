@@ -20,9 +20,11 @@ export function LandingGate({ open, onSignIn, onPreview, errorMessage }: Landing
       <div className="w-full max-w-md rounded-3xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xl p-6 sm:p-7 space-y-5 text-center">
         {/* Brand Emblem */}
         <div className="flex flex-col items-center gap-2.5">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FC4C02] to-[#e03e00] text-white flex items-center justify-center shadow-lg shadow-[#FC4C02]/30 font-black text-xl tracking-tight">
-            RCL
-          </div>
+          <img
+            src="/rcl-logo.png"
+            alt="RCL"
+            className="w-16 h-16 rounded-2xl shadow-lg shadow-[#FC4C02]/30 object-contain"
+          />
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide bg-[var(--brand-soft)] text-[var(--brand)]">
             2027 SEASON · PRIVATE CREW
           </span>

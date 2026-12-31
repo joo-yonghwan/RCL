@@ -67,9 +67,11 @@ export function Shell({
               onClick={() => onChangeTab('overview')}
               className="flex items-center gap-1 sm:gap-2 cursor-pointer shrink-0"
             >
-              <span className="inline-flex items-center justify-center px-1.5 sm:px-2 h-6 sm:h-8 rounded-lg bg-[#FC4C02] text-white font-black text-[10px] sm:text-xs tracking-wider shadow-sm shrink-0">
-                RCL
-              </span>
+              <img
+                src="/rcl-logo.png"
+                alt="RCL"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-sm shrink-0 object-contain"
+              />
               <div className="text-left leading-tight shrink-0">
                 <div className="text-[11px] sm:text-sm font-extrabold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
                   RideCrew League

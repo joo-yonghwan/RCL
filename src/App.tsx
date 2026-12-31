@@ -929,9 +929,11 @@ export function App() {
   if (!IS_PREVIEW_HOST && !authReady) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-page)] text-[var(--text-primary)]">
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FC4C02] to-[#e03e00] text-white flex items-center justify-center shadow-lg shadow-[#FC4C02]/30 font-black text-lg tracking-tight animate-pulse">
-          RCL
-        </div>
+        <img
+          src="/rcl-logo.png"
+          alt="RCL"
+          className="w-14 h-14 rounded-2xl shadow-lg shadow-[#FC4C02]/30 animate-pulse object-contain"
+        />
         <div className="text-xs font-semibold text-[var(--text-muted)]">
           RideCrew League 불러오는 중...
         </div>

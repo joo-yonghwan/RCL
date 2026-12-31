@@ -873,9 +873,11 @@ export function MyRideTab({
       {/* 7. App Version & Developer Info */}
       <footer className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)]/60 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-[#FC4C02] text-white font-black text-[10px] tracking-wider">
-            RCL
-          </span>
+          <img
+            src="/rcl-logo.png"
+            alt="RCL"
+            className="w-6 h-6 rounded-md shrink-0 object-contain"
+          />
           <span className="font-semibold text-[var(--text-secondary)]">RideCrew League</span>
           <span className="num px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-primary)]">
             {APP_VERSION}
