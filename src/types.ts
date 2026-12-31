@@ -3,6 +3,16 @@ export type CompareSubTab = 'style' | 'rhythm' | 'synergy';
 export type SeasonYear = 2026 | 2027;
 export type ThemeMode = 'light' | 'dark';
 export type UserRole = 'admin' | 'member';
+export type ApprovalStatus = 'approved' | 'pending_approval' | 'rejected' | 'code_required';
+
+export interface PendingApprovalUser {
+  uid: string;
+  displayName: string;
+  initials: string;
+  color: string;
+  createdAt: string;
+  codeVerifiedAt: string;
+}
 
 export type MetricCategory =
   | 'basic'

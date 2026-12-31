@@ -27,33 +27,49 @@ export const api = {
   bootstrap: () =>
     apiRequest<{
       user: Record<string, unknown>;
+      approvalStatus: 'approved' | 'pending_approval' | 'rejected' | 'code_required';
       needsInvite: boolean;
       bootstrappedAsAdmin?: boolean;
       stravaConfigured: boolean;
+      mailConfigured?: boolean;
     }>('/api/auth/bootstrap', { method: 'POST' }),
 
+  requestSelfInvite: () =>
+    apiRequest<{ ok: boolean; email?: string; expiresMinutes?: number; alreadyApproved?: boolean }>(
+      '/api/invites/request-self',
+      { method: 'POST' }
+    ),
+
   redeemInvite: (code: string) =>
-    apiRequest<{ ok: boolean; user: Record<string, unknown> }>('/api/invites/redeem', {
+    apiRequest<{
+      ok: boolean;
+      approvalStatus: 'pending_approval' | 'approved';
+      user: Record<string, unknown>;
+    }>('/api/invites/redeem', {
       method: 'POST',
       body: JSON.stringify({ code }),
     }),
 
-  listInvites: () =>
-    apiRequest<{ invites: Array<Record<string, unknown>> }>('/api/invites', { method: 'GET' }),
-
-  createInvite: (email: string) =>
+  listPendingUsers: () =>
     apiRequest<{
-      invite: {
-        code: string;
-        email: string;
+      pending: Array<{
+        uid: string;
+        displayName: string;
+        initials: string;
+        color: string;
         createdAt: string;
-        expiresAt: string;
-        status: 'pending' | 'used';
-      };
-      mail: { delivered: boolean; reason?: string; previewText: string };
-    }>('/api/invites', {
+        codeVerifiedAt: string;
+      }>;
+    }>('/api/admin/pending-users', { method: 'GET' }),
+
+  approveUser: (uid: string) =>
+    apiRequest<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(uid)}/approve`, {
       method: 'POST',
-      body: JSON.stringify({ email }),
+    }),
+
+  rejectUser: (uid: string) =>
+    apiRequest<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(uid)}/reject`, {
+      method: 'POST',
     }),
 
   updateProfile: (payload: {

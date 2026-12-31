@@ -17,6 +17,7 @@ import { InviteRedeemModal } from './components/InviteRedeemModal';
 import { LandingGate } from './components/LandingGate';
 import { MetricInfoModal } from './components/MetricInfoModal';
 import { Shell } from './components/Shell';
+import { StravaPromptModal } from './components/StravaPromptModal';
 
 const LIVE_MVP_URL = 'https://rcl2027.cloud.run';
 const IS_PREVIEW_HOST =
@@ -40,13 +41,14 @@ import {
   signOutUser,
 } from './lib/firebase';
 import type {
-  CrewInvite,
+  ApprovalStatus,
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
   GranFondoEvent,
   GranFondoResult,
   GranFondoRsvp,
+  PendingApprovalUser,
   RiderProfile,
   SeasonYear,
   TabId,
@@ -56,7 +58,7 @@ import type {
 import { CompareRhythmTab } from './views/CompareRhythmTab';
 import { EngineTab } from './views/EngineTab';
 import { GranFondoTab } from './views/GranFondoTab';
-import { MyRideTab, type InviteCreateResult } from './views/MyRideTab';
+import { MyRideTab } from './views/MyRideTab';
 import { OverviewTab } from './views/OverviewTab';
 
 function getInitialTheme(): ThemeMode {
@@ -216,10 +218,12 @@ export function App() {
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
+  const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus>('code_required');
   const [needsInvite, setNeedsInvite] = useState(false);
   const [isCrewApproved, setIsCrewApproved] = useState(false);
   const [liveRole, setLiveRole] = useState<UserRole>('member');
   const [stravaConfigured, setStravaConfigured] = useState(false);
+  const [stravaPromptDismissed, setStravaPromptDismissed] = useState(false);
   const [authBanner, setAuthBanner] = useState<{
     message: string;
     externalUrl?: string;
@@ -237,7 +241,7 @@ export function App() {
   const [liveRsvps, setLiveRsvps] = useState<(GranFondoRsvp & { eventId: string })[]>([]);
   const [liveResults, setLiveResults] = useState<(GranFondoResult & { eventId: string })[]>([]);
   const [liveFeedback, setLiveFeedback] = useState<FeedbackItem[]>([]);
-  const [liveInvites, setLiveInvites] = useState<CrewInvite[]>([]);
+  const [pendingUsers, setPendingUsers] = useState<PendingApprovalUser[]>([]);
 
   // Demo Preview State (shown before signing in)
   const [demoRole, setDemoRole] = useState<UserRole>('admin');
@@ -272,13 +276,30 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const st = params.get('strava');
     if (st === 'connected') {
-      setAuthBanner({ message: 'Strava 계정 연동 및 2027 기록 동기화가 완료되었습니다!' });
+      setAuthBanner({ message: 'Strava 계정 연동 및 2026~2027 기록 동기화가 완료되었습니다!' });
     } else if (st === 'denied') {
       setAuthBanner({ message: 'Strava 권한 동의가 취소되었습니다.' });
     } else if (st === 'error' || st === 'invalid_state') {
       setAuthBanner({ message: 'Strava 연동 처리 중 오류가 발생했습니다. 다시 시도해 주세요.' });
     }
   }, []);
+
+  const runBootstrap = async () => {
+    const res = await api.bootstrap();
+    setStravaConfigured(Boolean(res.stravaConfigured));
+    const st: ApprovalStatus = res.approvalStatus || (res.needsInvite ? 'code_required' : 'approved');
+    setApprovalStatus(st);
+    setNeedsInvite(st !== 'approved');
+    setIsCrewApproved(st === 'approved');
+    const role = res.user?.role === 'admin' ? 'admin' : 'member';
+    setLiveRole(role);
+    if (res.bootstrappedAsAdmin) {
+      setAuthBanner({
+        message: '첫 크루원으로 로그인되어 자동으로 RCL 크루장(Admin) 권한이 부여되었습니다!',
+      });
+    }
+    return res;
+  };
 
   // Auth listener + Bootstrap
   useEffect(() => {
@@ -291,6 +312,7 @@ export function App() {
       if (!user) {
         setIsCrewApproved(false);
         setNeedsInvite(false);
+        setApprovalStatus('code_required');
         setLiveRole('member');
         setLiveUserDocs({});
         setLiveSummaryDocs({});
@@ -299,23 +321,20 @@ export function App() {
         setLiveRsvps([]);
         setLiveResults([]);
         setLiveFeedback([]);
-        setLiveInvites([]);
+        setPendingUsers([]);
+        setStravaPromptDismissed(false);
         setAuthReady(true);
         return;
       }
+      try {
+        const dismissed = localStorage.getItem(`rcl.stravaPromptDismissed.${user.uid}`) === '1';
+        setStravaPromptDismissed(dismissed);
+      } catch {
+        setStravaPromptDismissed(false);
+      }
       setAuthReady(false);
       try {
-        const res = await api.bootstrap();
-        setStravaConfigured(Boolean(res.stravaConfigured));
-        setNeedsInvite(Boolean(res.needsInvite));
-        setIsCrewApproved(!res.needsInvite);
-        const role = res.user?.role === 'admin' ? 'admin' : 'member';
-        setLiveRole(role);
-        if (res.bootstrappedAsAdmin) {
-          setAuthBanner({
-            message: '첫 크루원으로 로그인되어 자동으로 RCL 크루장(Admin) 권한이 부여되었습니다!',
-          });
-        }
+        await runBootstrap();
       } catch (err) {
         setAuthBanner({
           message: err instanceof Error ? err.message : '계정 초기화에 실패했습니다.',
@@ -450,8 +469,8 @@ export function App() {
 
     if (liveRole === 'admin') {
       api
-        .listInvites()
-        .then((res) => setLiveInvites(res.invites as unknown as CrewInvite[]))
+        .listPendingUsers()
+        .then((res) => setPendingUsers(res.pending))
         .catch(() => {});
     }
 
@@ -515,7 +534,6 @@ export function App() {
   }, [isLiveMode, liveGfDocs, liveResults, liveRsvps, seasonYear]);
 
   const effectiveFeedback = isLiveMode ? liveFeedback : INITIAL_FEEDBACK;
-  const effectiveInvites = isLiveMode ? liveInvites : INITIAL_INVITES;
 
   // Deferred Google Sign-In helper for any save action
   const ensureSignedInForWrite = async (): Promise<boolean> => {
@@ -528,7 +546,7 @@ export function App() {
     }
     if (auth.currentUser && isCrewApproved) return true;
     if (auth.currentUser && needsInvite) {
-      setAuthBanner({ message: '초대 코드 승인을 먼저 완료해 주세요.' });
+      setAuthBanner({ message: '초대 코드 인증 및 크루장 승인을 먼저 완료해 주세요.' });
       return false;
     }
     const res = await signInWithGoogle();
@@ -558,13 +576,25 @@ export function App() {
     }
   };
 
+  const handleRequestSelfInvite = async () => {
+    const res = await api.requestSelfInvite();
+    if (res.alreadyApproved) {
+      await runBootstrap();
+    }
+  };
+
   const handleRedeemInvite = async (code: string) => {
     const res = await api.redeemInvite(code);
     if (res.ok) {
-      setNeedsInvite(false);
-      setIsCrewApproved(true);
-      setLiveRole(res.user?.role === 'admin' ? 'admin' : 'member');
-      setAuthBanner({ message: '초대 코드 승인이 완료되었습니다! RCL 2027에 오신 것을 환영합니다.' });
+      if (res.approvalStatus === 'approved') {
+        setApprovalStatus('approved');
+        setNeedsInvite(false);
+        setIsCrewApproved(true);
+      } else {
+        setApprovalStatus('pending_approval');
+        setNeedsInvite(true);
+        setIsCrewApproved(false);
+      }
     }
   };
 
@@ -695,16 +725,42 @@ export function App() {
     await api.disconnectStrava();
   };
 
-  const handleCreateInvite = async (email: string): Promise<InviteCreateResult | null> => {
-    if (!(await ensureSignedInForWrite())) return null;
-    const res = await api.createInvite(email);
-    setLiveInvites((prev) => [res.invite, ...prev]);
-    return {
-      invite: res.invite,
-      mailDelivered: res.mail.delivered,
-      mailReason: res.mail.reason,
-    };
+  const handleRefreshPendingUsers = async () => {
+    if (!(await ensureSignedInForWrite())) return;
+    const res = await api.listPendingUsers();
+    setPendingUsers(res.pending);
   };
+
+  const handleApproveUser = async (uid: string) => {
+    if (!(await ensureSignedInForWrite())) return;
+    await api.approveUser(uid);
+    setPendingUsers((prev) => prev.filter((p) => p.uid !== uid));
+  };
+
+  const handleRejectUser = async (uid: string) => {
+    if (!(await ensureSignedInForWrite())) return;
+    await api.rejectUser(uid);
+    setPendingUsers((prev) => prev.filter((p) => p.uid !== uid));
+  };
+
+  const dismissStravaPrompt = () => {
+    setStravaPromptDismissed(true);
+    if (fbUser) {
+      try {
+        localStorage.setItem(`rcl.stravaPromptDismissed.${fbUser.uid}`, '1');
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const showStravaPrompt = Boolean(
+    isLiveMode &&
+      fbUser &&
+      !currentUser.stravaConnected &&
+      !stravaPromptDismissed &&
+      activeTab !== 'myride'
+  );
 
   const openFeedbackCount = useMemo(
     () => effectiveFeedback.filter((f) => f.status !== 'completed').length,
@@ -897,8 +953,10 @@ export function App() {
               onManualSync={handleManualSync}
               onConnectStrava={handleConnectStrava}
               onDisconnectStrava={handleDisconnectStrava}
-              invites={effectiveInvites}
-              onCreateInvite={handleCreateInvite}
+              pendingUsers={pendingUsers}
+              onApproveUser={handleApproveUser}
+              onRejectUser={handleRejectUser}
+              onRefreshPendingUsers={handleRefreshPendingUsers}
               crewMembers={effectiveRiders}
               onRemoveCrewMember={async (uid) => {
                 if (!(await ensureSignedInForWrite())) return;
@@ -944,16 +1002,31 @@ export function App() {
       <InviteOnboardingModal
         open={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
-        validCodes={effectiveInvites.filter((i) => i.status === 'pending').map((i) => i.code)}
+        validCodes={INITIAL_INVITES.filter((i) => i.status === 'pending').map((i) => i.code)}
       />
 
       <InviteRedeemModal
-        open={Boolean(!IS_PREVIEW_HOST && fbUser && needsInvite)}
+        open={showInviteGate}
         email={fbUser?.email || ''}
+        approvalStatus={approvalStatus}
+        onRequestCode={handleRequestSelfInvite}
         onSubmitCode={handleRedeemInvite}
+        onRefreshStatus={async () => {
+          await runBootstrap();
+        }}
         onSignOut={() => {
           signOutUser().catch(() => {});
         }}
+      />
+
+      <StravaPromptModal
+        open={showStravaPrompt}
+        userName={currentUser.name}
+        onGoToMyRide={() => {
+          dismissStravaPrompt();
+          setActiveTab('myride');
+        }}
+        onClose={dismissStravaPrompt}
       />
     </>
   );

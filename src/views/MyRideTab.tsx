@@ -1,35 +1,28 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
-  Copy,
-  KeyRound,
+  Clock,
   Lock,
-  Mail,
   RefreshCw,
   ShieldCheck,
   Target,
   Trash2,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { FeedbackBoard } from '../components/FeedbackDrawer';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import { PILOT_STRAVA_LIMIT } from '../data/mock2027Data';
 import type {
-  CrewInvite,
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
+  PendingApprovalUser,
   RiderProfile,
   SeasonYear,
   UserRole,
 } from '../types';
-
-export interface InviteCreateResult {
-  invite: CrewInvite;
-  mailDelivered: boolean;
-  mailReason?: string;
-}
 
 interface MyRideTabProps {
   currentUser: RiderProfile;
@@ -50,8 +43,10 @@ interface MyRideTabProps {
   onManualSync: () => Promise<void> | void;
   onConnectStrava: () => Promise<void> | void;
   onDisconnectStrava: () => Promise<void> | void;
-  invites: CrewInvite[];
-  onCreateInvite: (email: string) => Promise<InviteCreateResult | null>;
+  pendingUsers: PendingApprovalUser[];
+  onApproveUser: (uid: string) => Promise<void> | void;
+  onRejectUser: (uid: string) => Promise<void> | void;
+  onRefreshPendingUsers: () => Promise<void> | void;
   crewMembers: RiderProfile[];
   onRemoveCrewMember: (uid: string) => Promise<void> | void;
   onOpenOnboardingPreview: () => void;
@@ -83,8 +78,10 @@ export function MyRideTab({
   onManualSync,
   onConnectStrava,
   onDisconnectStrava,
-  invites,
-  onCreateInvite,
+  pendingUsers,
+  onApproveUser,
+  onRejectUser,
+  onRefreshPendingUsers,
   crewMembers,
   onRemoveCrewMember,
   onOpenOnboardingPreview,
@@ -111,12 +108,7 @@ export function MyRideTab({
   const [errorNotice, setErrorNotice] = useState('');
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [syncing, setSyncing] = useState(false);
-
-  // Admin email invite state
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [latestInviteRes, setLatestInviteRes] = useState<InviteCreateResult | null>(null);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const [issuingInvite, setIssuingInvite] = useState(false);
+  const [refreshingPending, setRefreshingPending] = useState(false);
 
   useEffect(() => {
     setGoalKm(currentUser.goals2027.distanceKm);
@@ -184,33 +176,6 @@ export function MyRideTab({
     } catch (err) {
       showError(err);
     }
-  };
-
-  const handleIssueInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIssuingInvite(true);
-    try {
-      const created = await onCreateInvite(inviteEmail.trim());
-      if (created) {
-        setLatestInviteRes(created);
-        setInviteEmail('');
-        showNotice(`초대 코드(${created.invite.code})가 생성되었습니다. 복사해서 카카오톡 등으로 전달해 주세요.`);
-      }
-    } catch (err) {
-      showError(err);
-    } finally {
-      setIssuingInvite(false);
-    }
-  };
-
-  const copyCode = async (code: string) => {
-    try {
-      await navigator.clipboard.writeText(code);
-    } catch {
-      // ignore clipboard errors
-    }
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 1800);
   };
 
   return (
@@ -549,7 +514,7 @@ export function MyRideTab({
         </div>
       </section>
 
-      {/* 4. Admin Only: Direct Invite Code Generator & Pilot Capacity */}
+      {/* 4. Admin Only: Pending Member Approvals & Pilot Capacity */}
       {currentRole === 'admin' && (
         <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -558,7 +523,7 @@ export function MyRideTab({
                 크루장 전용 관리
               </span>
               <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-1">
-                크루원 초대 코드 생성 & 파일럿 인원 현황
+                크루원 가입 승인 & 파일럿 인원 현황
               </h3>
             </div>
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs">
@@ -570,109 +535,92 @@ export function MyRideTab({
             </div>
           </div>
 
-          <form onSubmit={handleIssueInvite} className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <Mail className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="특정 이메일 제한 시 입력 (선택 · 비워두면 누구나 1회 사용)"
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={issuingInvite}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] disabled:opacity-60 text-white text-xs font-bold cursor-pointer shrink-0"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              {issuingInvite ? '생성 중...' : '초대 코드 생성'}
-            </button>
-          </form>
-
-          {latestInviteRes && (
-            <div className="rounded-xl bg-[var(--brand-soft)] border border-[var(--brand)]/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div>
-                <div className="font-bold text-[var(--text-primary)]">
-                  초대 코드 생성 완료 ({latestInviteRes.invite.email === '*' ? '누구나 1회 사용' : latestInviteRes.invite.email})
-                </div>
-                <div className="text-[var(--text-secondary)] mt-0.5">
-                  1회용 초대 코드:{' '}
-                  <code className="font-mono font-bold text-[var(--brand)]">
-                    {latestInviteRes.invite.code}
-                  </code>{' '}
-                  (만료일 {latestInviteRes.invite.expiresAt})
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  코드를 복사해 카카오톡 등으로 크루원에게 직접 전달해 주세요.
-                </div>
+          {/* Pending Approvals List */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-amber-500" />
+                <h4 className="text-xs font-bold text-[var(--text-primary)]">
+                  가입 승인 대기 ({pendingUsers.length}명)
+                </h4>
               </div>
               <button
                 type="button"
-                onClick={() => copyCode(latestInviteRes.invite.code)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-xs font-semibold cursor-pointer"
+                disabled={refreshingPending}
+                onClick={async () => {
+                  setRefreshingPending(true);
+                  try {
+                    await onRefreshPendingUsers();
+                  } catch (err) {
+                    showError(err);
+                  } finally {
+                    setRefreshingPending(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[11px] font-semibold text-[var(--text-secondary)] cursor-pointer disabled:opacity-60"
               >
-                {copiedCode === latestInviteRes.invite.code ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-500" /> 복사됨
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" /> 코드 복사
-                  </>
-                )}
+                <RefreshCw className={`w-3 h-3 ${refreshingPending ? 'animate-spin' : ''}`} />
+                새로고침
               </button>
             </div>
-          )}
 
-          <div className="space-y-1.5">
-            <div className="text-xs font-semibold text-[var(--text-muted)]">최근 발급 내역</div>
-            {invites.length === 0 ? (
-              <div className="text-xs text-[var(--text-muted)] py-2">
-                아직 발급된 초대 코드가 없습니다.
+            {pendingUsers.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--bg-page)]/50 px-3.5 py-3 text-xs text-[var(--text-muted)]">
+                현재 승인 대기 중인 신청자가 없습니다. 신규 크루원이 이메일 초대 코드를 인증하면 이곳에 표시됩니다.
               </div>
             ) : (
-              invites.map((inv) => (
-                <div
-                  key={inv.code}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-subtle)]/70 text-xs"
-                >
-                  <div className="min-w-0">
-                    <span className="font-mono font-bold text-[var(--text-primary)] mr-2">
-                      {inv.code}
-                    </span>
-                    <span className="text-[var(--text-secondary)] truncate">{inv.email}</span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        inv.status === 'used'
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                      }`}
-                    >
-                      {inv.status === 'used'
-                        ? `가입완료 (${inv.usedByName ?? ''})`
-                        : `대기 (~${inv.expiresAt})`}
-                    </span>
-                    {inv.status === 'pending' && (
+              <div className="space-y-2">
+                {pendingUsers.map((p) => (
+                  <div
+                    key={p.uid}
+                    className="rounded-xl border border-amber-500/35 bg-amber-500/5 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: p.color }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-bold text-[var(--text-primary)] truncate">
+                          {p.displayName}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          이메일 초대코드 인증 완료 ·{' '}
+                          {p.codeVerifiedAt ? p.codeVerifiedAt.slice(0, 16).replace('T', ' ') : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => copyCode(inv.code)}
-                        className="text-[var(--text-muted)] hover:text-[var(--brand)] cursor-pointer"
-                        aria-label="초대 코드 복사"
+                        onClick={() => {
+                          Promise.resolve(onApproveUser(p.uid))
+                            .then(() => showNotice(`${p.displayName}님의 가입을 승인했습니다!`))
+                            .catch(showError);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
                       >
-                        {copiedCode === inv.code ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-500" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
+                        <Check className="w-3.5 h-3.5" />
+                        승인
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`'${p.displayName}'님의 가입 신청을 거절할까요?`)) {
+                            Promise.resolve(onRejectUser(p.uid))
+                              .then(() => showNotice(`${p.displayName}님의 가입 신청을 거절했습니다.`))
+                              .catch(showError);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold text-[11px] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        거절
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
 

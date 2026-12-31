@@ -67,12 +67,13 @@ export function LandingGate({ open, onSignIn, onPreview, errorMessage }: Landing
           </button>
         </div>
 
-        {/* Invite code notice */}
+        {/* Invite code + Admin approval notice */}
         <div className="rounded-xl bg-[var(--bg-page)]/80 border border-[var(--border-color)] px-3.5 py-2.5 flex items-start gap-2 text-left text-xs text-[var(--text-muted)]">
           <KeyRound className="w-4 h-4 shrink-0 text-[var(--brand)] mt-0.5" />
           <span>
-            초대 전용 크루 대시보드입니다. Google 로그인 후 크루장에게 받은{' '}
-            <strong className="text-[var(--text-secondary)]">초대 코드</strong>를 입력하면 바로 합류할 수 있습니다.
+            비공개 크루 대시보드입니다. Google 로그인 후 본인 이메일로{' '}
+            <strong className="text-[var(--text-secondary)]">초대 코드</strong>를 받아 입력하고,{' '}
+            <strong className="text-[var(--text-secondary)]">크루장의 승인</strong>이 완료되면 입장하실 수 있습니다.
           </span>
         </div>
       </div>

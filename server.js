@@ -358,9 +358,16 @@ app.get('/api/health', (_req, res) => {
     service: 'RCL',
     season: 2027,
     stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
-    mailConfigured: Boolean(process.env.RESEND_API_KEY),
+    mailConfigured: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
   });
 });
+
+function resolveApprovalStatus(userDoc) {
+  if (userDoc?.crewMember === true) return 'approved';
+  if (userDoc?.approvalStatus === 'pending_approval') return 'pending_approval';
+  if (userDoc?.approvalStatus === 'rejected') return 'rejected';
+  return 'code_required';
+}
 
 // ---------- Auth Bootstrap & First Admin ----------
 app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
@@ -377,6 +384,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
         const patch = {
           role: 'admin',
           crewMember: true,
+          approvalStatus: 'approved',
           tagline: 'RCL 크루장 · 2027 시즌',
         };
         await userRef.set(patch, { merge: true });
@@ -386,15 +394,18 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
       if (existing.crewMember) {
         await ensureDefaultGranFondos(uid);
       }
+      const approvalStatus = resolveApprovalStatus(existing);
       return res.json({
         user: existing,
-        needsInvite: !existing.crewMember,
+        approvalStatus,
+        needsInvite: approvalStatus !== 'approved',
         bootstrappedAsAdmin: promoted,
         stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
+        mailConfigured: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
       });
     }
 
-    // Designated admin or very first user becomes Crew Admin; everyone else requires an invite code
+    // Designated admin or very first user becomes Crew Admin; everyone else goes through email code + admin approval
     const adminCheck = await db.collection('users').where('role', '==', 'admin').limit(1).get();
     const isFirstAdmin = isDesignatedAdmin || adminCheck.empty;
     const allUsersCount = (await db.collection('users').count().get()).data().count;
@@ -409,6 +420,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
       tagline: isFirstAdmin ? 'RCL 크루장 · 2027 시즌' : 'RCL 2027 크루원',
       role: isFirstAdmin ? 'admin' : 'member',
       crewMember: isFirstAdmin,
+      approvalStatus: isFirstAdmin ? 'approved' : 'code_required',
       stravaConnected: false,
       shareInCrew: true,
       shareWkg: false,
@@ -425,9 +437,11 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
 
     return res.json({
       user: newUser,
+      approvalStatus: newUser.approvalStatus,
       needsInvite: !newUser.crewMember,
       bootstrappedAsAdmin: isFirstAdmin,
       stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
+      mailConfigured: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
     });
   } catch (err) {
     console.error('bootstrap error:', err);
@@ -435,7 +449,75 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
   }
 });
 
-// ---------- Email Invite Code Flow ----------
+// ---------- Self-Service Email Invite Code & Admin Approval Flow ----------
+app.post('/api/invites/request-self', requireAuth, async (req, res) => {
+  try {
+    const { uid, email = '' } = req.authUser;
+    const userEmail = String(email || '').trim().toLowerCase();
+    if (!userEmail || !userEmail.includes('@')) {
+      return res.status(400).json({ error: 'Google 계정 이메일 정보를 확인할 수 없습니다.' });
+    }
+
+    const userRef = db.collection('users').doc(uid);
+    const userSnap = await userRef.get();
+    if (userSnap.exists && userSnap.data()?.crewMember === true) {
+      return res.json({ ok: true, alreadyApproved: true });
+    }
+
+    // 60-second resend cooldown per user
+    const lastSentMs = userSnap.exists && userSnap.data()?.lastInviteSentAt
+      ? new Date(userSnap.data().lastInviteSentAt).getTime()
+      : 0;
+    const waitSec = Math.ceil((lastSentMs + 60 * 1000 - Date.now()) / 1000);
+    if (waitSec > 0) {
+      return res.status(429).json({
+        error: `초대 코드는 ${waitSec}초 후에 다시 요청하실 수 있습니다.`,
+      });
+    }
+
+    const num = crypto.randomInt(100000, 999999);
+    const code = `RCL-${num}`;
+    const now = new Date();
+    const expires = new Date(now.getTime() + 30 * 60 * 1000); // 30 minutes
+
+    const mailResult = await sendCrewInviteEmail({
+      toEmail: userEmail,
+      code,
+      appUrl: getPublicOrigin(req),
+      expiresMinutes: 30,
+    });
+
+    if (!mailResult.delivered) {
+      return res.status(503).json({
+        error: mailResult.reason || '초대 코드 이메일 발송에 실패했습니다. 크루장에게 문의해 주세요.',
+      });
+    }
+
+    await Promise.all([
+      db.collection('crewInvites').doc(code).set({
+        code,
+        email: userEmail,
+        requestedByUid: uid,
+        createdAt: now.toISOString(),
+        expiresAt: expires.toISOString(),
+        status: 'pending',
+      }),
+      userRef.set(
+        {
+          lastInviteSentAt: now.toISOString(),
+          approvalStatus: 'code_required',
+        },
+        { merge: true }
+      ),
+    ]);
+
+    return res.json({ ok: true, email: userEmail, expiresMinutes: 30 });
+  } catch (err) {
+    console.error('request-self invite error:', err);
+    return res.status(500).json({ error: '초대 코드 발송 중 오류가 발생했습니다.' });
+  }
+});
+
 app.post('/api/invites/redeem', requireAuth, async (req, res) => {
   try {
     const rawCode = String(req.body?.code || '').trim().toUpperCase();
@@ -451,7 +533,7 @@ app.post('/api/invites/redeem', requireAuth, async (req, res) => {
       return res.status(400).json({ error: '이미 사용된 초대 코드입니다.' });
     }
     if (new Date(inv.expiresAt).getTime() < Date.now()) {
-      return res.status(400).json({ error: '만료된 초대 코드입니다. 크루장에게 재발급을 요청해 주세요.' });
+      return res.status(400).json({ error: '만료된 초대 코드입니다. 이메일로 새 코드를 받아 주세요.' });
     }
     const userEmail = String(req.authUser.email || '').toLowerCase();
     if (inv.email && inv.email !== '*' && inv.email.toLowerCase() !== userEmail) {
@@ -463,36 +545,107 @@ app.post('/api/invites/redeem', requireAuth, async (req, res) => {
     const { uid } = req.authUser;
     const userSnap = await db.collection('users').doc(uid).get();
     const displayName = userSnap.data()?.displayName || req.authUser.name || userEmail;
+    const nowIso = new Date().toISOString();
 
     const batch = db.batch();
     batch.update(invRef, {
       status: 'used',
       usedBy: uid,
       usedByName: displayName,
-      usedAt: new Date().toISOString(),
+      usedAt: nowIso,
     });
-    batch.set(db.collection('users').doc(uid), { crewMember: true }, { merge: true });
+    // Code verification moves user to pending_approval (Admin must approve before crewMember=true!)
+    batch.set(
+      db.collection('users').doc(uid),
+      {
+        crewMember: false,
+        approvalStatus: 'pending_approval',
+        codeVerifiedAt: nowIso,
+      },
+      { merge: true }
+    );
     await batch.commit();
 
     const updated = (await db.collection('users').doc(uid).get()).data();
-    return res.json({ ok: true, user: updated });
+    return res.json({ ok: true, approvalStatus: 'pending_approval', user: updated });
   } catch (err) {
     console.error('redeem invite error:', err);
     return res.status(500).json({ error: '초대 코드 확인 중 오류가 발생했습니다.' });
   }
 });
 
-app.get('/api/invites', requireAuth, requireCrew, requireAdmin, async (_req, res) => {
+// ---------- Admin Pending Approvals & Crew Member Management ----------
+app.get('/api/admin/pending-users', requireAuth, requireCrew, requireAdmin, async (_req, res) => {
   try {
-    const snap = await db.collection('crewInvites').orderBy('createdAt', 'desc').limit(30).get();
-    return res.json({ invites: snap.docs.map((d) => d.data()) });
+    const snap = await db
+      .collection('users')
+      .where('approvalStatus', '==', 'pending_approval')
+      .get();
+    const pending = snap.docs
+      .map((d) => {
+        const u = d.data();
+        return {
+          uid: u.uid || d.id,
+          displayName: u.displayName || '신규 신청자',
+          initials: u.initials || '신규',
+          color: u.color || '#FC4C02',
+          createdAt: u.createdAt || '',
+          codeVerifiedAt: u.codeVerifiedAt || u.createdAt || '',
+        };
+      })
+      .sort((a, b) => String(b.codeVerifiedAt).localeCompare(String(a.codeVerifiedAt)));
+    return res.json({ pending });
   } catch (err) {
-    console.error('list invites error:', err);
-    return res.status(500).json({ error: '초대 목록 조회 실패' });
+    console.error('list pending users error:', err);
+    return res.status(500).json({ error: '승인 대기 목록 조회 실패' });
   }
 });
 
-// ---------- Admin Crew Member Removal ----------
+app.post('/api/admin/users/:uid/approve', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const targetUid = String(req.params.uid || '').trim();
+    if (!targetUid) return res.status(400).json({ error: '대상 사용자가 올바르지 않습니다.' });
+    const ref = db.collection('users').doc(targetUid);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: '사용자를 찾을 수 없습니다.' });
+
+    await ref.set(
+      {
+        crewMember: true,
+        approvalStatus: 'approved',
+        approvedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    return res.json({ ok: true, approvedUid: targetUid });
+  } catch (err) {
+    console.error('approve user error:', err);
+    return res.status(500).json({ error: '가입 승인 처리 실패' });
+  }
+});
+
+app.post('/api/admin/users/:uid/reject', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const targetUid = String(req.params.uid || '').trim();
+    if (!targetUid) return res.status(400).json({ error: '대상 사용자가 올바르지 않습니다.' });
+    if (targetUid === req.authUser.uid) {
+      return res.status(400).json({ error: '본인 계정은 거절할 수 없습니다.' });
+    }
+    await db.collection('users').doc(targetUid).set(
+      {
+        crewMember: false,
+        approvalStatus: 'rejected',
+        rejectedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    return res.json({ ok: true, rejectedUid: targetUid });
+  } catch (err) {
+    console.error('reject user error:', err);
+    return res.status(500).json({ error: '가입 거절 처리 실패' });
+  }
+});
+
 app.delete('/api/admin/users/:uid', requireAuth, requireCrew, requireAdmin, async (req, res) => {
   try {
     const targetUid = String(req.params.uid || '').trim();
@@ -517,37 +670,6 @@ app.delete('/api/admin/users/:uid', requireAuth, requireCrew, requireAdmin, asyn
   } catch (err) {
     console.error('remove crew member error:', err);
     return res.status(500).json({ error: '크루원 삭제 중 오류가 발생했습니다.' });
-  }
-});
-
-app.post('/api/invites', requireAuth, requireCrew, requireAdmin, async (req, res) => {
-  try {
-    const rawEmail = String(req.body?.email || '').trim().toLowerCase();
-    if (rawEmail && !rawEmail.includes('@')) {
-      return res.status(400).json({ error: '이메일을 입력할 경우 올바른 이메일 형식이어야 합니다. (비워두면 누구나 1회 사용 가능)' });
-    }
-    const email = rawEmail || '*';
-    const num = crypto.randomInt(100000, 999999);
-    const code = `RCL-${num}`;
-    const now = new Date();
-    const expires = new Date(now.getTime() + 7 * 86400000);
-    const inviteDoc = {
-      code,
-      email,
-      createdBy: req.authUser.uid,
-      createdAt: now.toISOString(),
-      expiresAt: expires.toISOString().slice(0, 10),
-      status: 'pending',
-    };
-    await db.collection('crewInvites').doc(code).set(inviteDoc);
-
-    return res.status(201).json({
-      invite: inviteDoc,
-      mail: { delivered: false, reason: '', previewText: '' },
-    });
-  } catch (err) {
-    console.error('create invite error:', err);
-    return res.status(500).json({ error: '초대 코드 생성 실패' });
   }
 });
 
