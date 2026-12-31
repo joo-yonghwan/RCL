@@ -49,7 +49,9 @@ export function CompareRhythmTab({
   const [barMetric, setBarMetric] = useState<'distance' | 'elevation' | 'rides'>('distance');
   const [barRange, setBarRange] = useState<'monthly' | 'weekly12'>('monthly');
   const [calendarScope, setCalendarScope] = useState<'crew' | string>('crew');
-  const [classRadarMode, setClassRadarMode] = useState<'tendency' | 'ability' | 'both'>('both');
+  const [classRadarMode, setClassRadarMode] = useState<'tendency' | 'ability' | 'both'>(() =>
+    selectedUids.length <= 1 ? 'both' : 'tendency'
+  );
 
   // Re-sync when activeRiders or currentUserUid changes (always include currentUser)
   useEffect(() => {
@@ -921,7 +923,7 @@ export function CompareRhythmTab({
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
                   {effectiveClassRadarMode === 'both'
-                    ? '굵은 선=성향(상대적 특화) · 얇은 보색 선=역량(절대 기량)을 한 그래프에서 동시에 비교합니다. (나 단독 보기 전용)'
+                    ? '굵은 선=성향(상대적 특화) · 얇은 보색 선=역량(절대 기량)을 내 기록 단독으로 한 그래프에서 비교합니다.'
                     : effectiveClassRadarMode === 'tendency'
                       ? '성향 모드: 6개 클래스 중 어떤 스타일이 상대적으로 가장 강한지 특화 프로필을 보여줍니다.'
                       : '역량 모드: 6개 클래스(클라이머·펀처·올라운더·TT·로드/트랙스프린터)별 절대 기량 점수를 비교합니다.'}
@@ -930,32 +932,37 @@ export function CompareRhythmTab({
               <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)] self-start">
                 {(
                   [
-                    { id: 'both', label: '동시 보기' },
                     { id: 'tendency', label: '성향' },
                     { id: 'ability', label: '역량' },
+                    { id: 'both', label: '나만 동시보기' },
                   ] as const
                 ).map((mode) => {
-                  const isDisabled = mode.id === 'both' && !isSoloCompare;
                   const isActive = effectiveClassRadarMode === mode.id;
                   return (
                     <button
                       key={mode.id}
                       type="button"
-                      disabled={isDisabled}
-                      title={
-                        isDisabled
-                          ? '동시 보기는 나만 단독 선택했을 때 사용할 수 있습니다'
-                          : undefined
-                      }
                       onClick={() => {
-                        if (!isDisabled) setClassRadarMode(mode.id);
+                        if (mode.id === 'both') {
+                          const soloUid = currentUserUid || activeRiders[0]?.uid;
+                          if (soloUid) {
+                            const next = [soloUid];
+                            setSelectedUids(next);
+                            try {
+                              localStorage.setItem(storageKey, JSON.stringify(next));
+                            } catch {
+                              // ignore
+                            }
+                          }
+                          setClassRadarMode('both');
+                        } else {
+                          setClassRadarMode(mode.id);
+                        }
                       }}
-                      className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                        isDisabled
-                          ? 'opacity-35 cursor-not-allowed text-[var(--text-muted)]'
-                          : isActive
-                            ? 'bg-[var(--brand)] text-white cursor-pointer'
-                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer'
+                      className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[var(--brand)] text-white'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {mode.label}
