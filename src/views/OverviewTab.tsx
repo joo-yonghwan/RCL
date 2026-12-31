@@ -80,9 +80,29 @@ export function OverviewTab({
       seoulBusan: (dist / 400).toFixed(1),
       crossCountry: (dist / 633).toFixed(1),
       namsan: Math.round(elev / 262),
+      sammaksa: Math.round(elev / 300),
       everest: (elev / 8848).toFixed(1),
     };
   }, [activeRiders]);
+
+  const myTotals = useMemo(() => {
+    const dist = Math.round(currentUser.totals.distanceKm);
+    const elev = Math.round(currentUser.totals.elevationM);
+    const hours = Math.round(currentUser.totals.movingTimeH);
+    const rides = currentUser.totals.rides;
+    const pct = (mine: number, total: number) =>
+      total > 0 ? Math.round((mine / total) * 100) : 0;
+    return {
+      dist,
+      elev,
+      hours,
+      rides,
+      distShare: pct(dist, teamTotals.dist),
+      elevShare: pct(elev, teamTotals.elev),
+      hoursShare: pct(hours, teamTotals.hours),
+      ridesShare: pct(rides, teamTotals.rides),
+    };
+  }, [currentUser, teamTotals]);
 
   const overtakeAlerts = useMemo(() => computePaceOvertakeAlerts(activeRiders), [activeRiders]);
 
@@ -379,7 +399,7 @@ export function OverviewTab({
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
-                <Route className="w-3.5 h-3.5 text-[#FC4C02]" />
+                <Route className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
                 크루 누적 거리
               </span>
               <MetricInfoButton metricId="distance" onSelect={onSelectMetricInfo} />
@@ -388,7 +408,14 @@ export function OverviewTab({
               {teamTotals.dist.toLocaleString()}{' '}
               <span className="text-xs font-semibold text-[var(--text-muted)]">km</span>
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-1">
+            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FC4C02]/10 border border-[#FC4C02]/20 text-[11px] font-bold text-[#FC4C02]">
+              <MeBadge />
+              <span className="num">{myTotals.dist.toLocaleString()} km</span>
+              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+                ({myTotals.distShare}%)
+              </span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
               서울↔부산 <strong className="num text-[var(--text-secondary)]">{teamTotals.seoulBusan}회</strong> · 국토종주{' '}
               <strong className="num text-[var(--text-secondary)]">{teamTotals.crossCountry}회</strong>
             </div>
@@ -397,7 +424,7 @@ export function OverviewTab({
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
-                <Mountain className="w-3.5 h-3.5 text-blue-500" />
+                <Mountain className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                 크루 획득고도
               </span>
               <MetricInfoButton metricId="elevation" onSelect={onSelectMetricInfo} />
@@ -406,8 +433,16 @@ export function OverviewTab({
               {teamTotals.elev.toLocaleString()}{' '}
               <span className="text-xs font-semibold text-[var(--text-muted)]">m</span>
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-1">
-              남산 <strong className="num text-[var(--text-secondary)]">{teamTotals.namsan}회</strong> · 에베레스트{' '}
+            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FC4C02]/10 border border-[#FC4C02]/20 text-[11px] font-bold text-[#FC4C02]">
+              <MeBadge />
+              <span className="num">{myTotals.elev.toLocaleString()} m</span>
+              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+                ({myTotals.elevShare}%)
+              </span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
+              남산 <strong className="num text-[var(--text-secondary)]">{teamTotals.namsan}회</strong> · 삼막사{' '}
+              <strong className="num text-[var(--text-secondary)]">{teamTotals.sammaksa}회</strong> · 에베레스트{' '}
               <strong className="num text-[var(--text-secondary)]">{teamTotals.everest}회</strong>
             </div>
           </div>
@@ -415,8 +450,8 @@ export function OverviewTab({
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-emerald-500" />
-                총 이동시간
+                <Clock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>총 이동시간(안장위 앉은시간)</span>
               </span>
               <MetricInfoButton metricId="coffeeRatio" onSelect={onSelectMetricInfo} />
             </div>
@@ -424,7 +459,14 @@ export function OverviewTab({
               {teamTotals.hours.toLocaleString()}{' '}
               <span className="text-xs font-semibold text-[var(--text-muted)]">시간</span>
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-1">
+            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FC4C02]/10 border border-[#FC4C02]/20 text-[11px] font-bold text-[#FC4C02]">
+              <MeBadge />
+              <span className="num">{myTotals.hours.toLocaleString()} 시간</span>
+              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+                ({myTotals.hoursShare}%)
+              </span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
               안장 위 순수 페달링 합산 ({activeRiders.length}명)
             </div>
           </div>
@@ -432,7 +474,7 @@ export function OverviewTab({
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-amber-500" />
+                <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 총 라이딩 횟수
               </span>
               <MetricInfoButton metricId="consistency" onSelect={onSelectMetricInfo} />
@@ -441,7 +483,14 @@ export function OverviewTab({
               {teamTotals.rides.toLocaleString()}{' '}
               <span className="text-xs font-semibold text-[var(--text-muted)]">회</span>
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-1">
+            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FC4C02]/10 border border-[#FC4C02]/20 text-[11px] font-bold text-[#FC4C02]">
+              <MeBadge />
+              <span className="num">{myTotals.rides.toLocaleString()} 회</span>
+              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+                ({myTotals.ridesShare}%)
+              </span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
               로드 + 실내 통합 · {seasonYear} 시즌 기준
             </div>
           </div>
