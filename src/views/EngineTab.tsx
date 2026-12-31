@@ -256,7 +256,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
       </section>
 
       {/* Sticky Named Metric Group Tabs */}
-      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md">
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]">
         <div
           role="tablist"
           aria-label="엔진 지표 그룹"

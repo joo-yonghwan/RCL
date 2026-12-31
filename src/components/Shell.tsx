@@ -58,7 +58,7 @@ export function Shell({
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-page)] text-[var(--text-primary)]">
       {/* Sticky GNB */}
-      <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] border-b border-[var(--border-color)] bg-[var(--bg-card)]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] border-b border-[var(--border-color)] bg-[var(--bg-card)]">
         <div className="max-w-7xl mx-auto h-14 px-3 sm:px-5 flex items-center justify-between gap-2">
           {/* Left: Boxed RCL + Full Name (RideCrew League) + Clickable Season Year Badge */}
           <div className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0">

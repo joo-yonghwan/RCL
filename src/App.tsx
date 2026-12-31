@@ -145,6 +145,9 @@ function buildEmptyRiderFromUserDoc(
     stravaLocation: typeof u.stravaLocation === 'string' ? u.stravaLocation : undefined,
     stravaBike: typeof u.stravaBike === 'string' ? u.stravaBike : undefined,
     stravaFirstRideAt: typeof u.stravaFirstRideAt === 'string' ? u.stravaFirstRideAt : undefined,
+    stravaAllTimeRides: typeof u.stravaAllTimeRides === 'number' ? u.stravaAllTimeRides : undefined,
+    stravaAllTimeDistanceKm:
+      typeof u.stravaAllTimeDistanceKm === 'number' ? u.stravaAllTimeDistanceKm : undefined,
     selectedCrewUids: Array.isArray(u.selectedCrewUids)
       ? u.selectedCrewUids.filter((v): v is string => typeof v === 'string')
       : undefined,
@@ -302,7 +305,7 @@ export function App() {
     else root.classList.remove('dark');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#0B1120' : '#F8FAFC');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#111827' : '#FFFFFF');
     }
   }, [theme]);
 

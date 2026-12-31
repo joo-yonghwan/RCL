@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bike,
+  Calendar,
   Check,
   Info,
   MapPin,
@@ -43,6 +44,19 @@ function formatTenureYears(firstRideIso?: string): string {
   const diffYears = (Date.now() - ts) / (365.25 * 24 * 3600 * 1000);
   if (diffYears < 0) return '0.1년';
   return `${Math.max(0.1, diffYears).toFixed(1)}년`;
+}
+
+function formatCareerLine(rider: RiderProfile): string {
+  const tenure = formatTenureYears(rider.stravaFirstRideAt);
+  if (tenure === '—') return '구력 정보 없음 (동기화 후 반영)';
+  const parts: string[] = [];
+  if (typeof rider.stravaAllTimeRides === 'number') {
+    parts.push(`총 ${rider.stravaAllTimeRides.toLocaleString()}회`);
+  }
+  if (typeof rider.stravaAllTimeDistanceKm === 'number') {
+    parts.push(`${rider.stravaAllTimeDistanceKm.toLocaleString()} km`);
+  }
+  return parts.length > 0 ? `구력 ${tenure} (${parts.join(' · ')})` : `구력 ${tenure}`;
 }
 
 /**
@@ -317,6 +331,18 @@ export function MyCrewTab({
                 <MapPin className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{currentUser.stravaLocation || '지역 정보 없음'}</span>
               </div>
+
+              <div
+                className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+                title={
+                  currentUser.stravaFirstRideAt
+                    ? `Strava 최초 기록일: ${currentUser.stravaFirstRideAt}`
+                    : undefined
+                }
+              >
+                <Calendar className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
+                <span className="num truncate font-semibold">{formatCareerLine(currentUser)}</span>
+              </div>
             </div>
           </div>
 
@@ -375,17 +401,10 @@ export function MyCrewTab({
                   : '—'}
               </div>
             </div>
-            <div
-              className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5"
-              title={
-                currentUser.stravaFirstRideAt
-                  ? `Strava 최초 기록일: ${currentUser.stravaFirstRideAt}`
-                  : '동기화 후 Strava 최초 기록일 기준으로 자동 계산됩니다'
-              }
-            >
-              <div className="text-[10px] text-[var(--text-muted)]">구력 (Strava)</div>
+            <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 출석일수</div>
               <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
-                {formatTenureYears(currentUser.stravaFirstRideAt)}
+                {currentUser.rhythm.activeDays.toLocaleString()}일
               </div>
             </div>
           </div>
@@ -476,10 +495,22 @@ export function MyCrewTab({
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{peer.stravaLocation || '지역 정보 없음'}</span>
                     </div>
+
+                    <div
+                      className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+                      title={
+                        peer.stravaFirstRideAt
+                          ? `Strava 최초 기록일: ${peer.stravaFirstRideAt}`
+                          : undefined
+                      }
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
+                      <span className="num truncate font-semibold">{formatCareerLine(peer)}</span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Season Stats Row: 시즌 5종 + 구력(Strava) */}
+                {/* Season Stats Row: 시즌 9종 지표 */}
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border-color)] text-center">
                   <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
                     <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 누적 거리</div>
@@ -535,17 +566,10 @@ export function MyCrewTab({
                         : '—'}
                     </div>
                   </div>
-                  <div
-                    className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5"
-                    title={
-                      peer.stravaFirstRideAt
-                        ? `Strava 최초 기록일: ${peer.stravaFirstRideAt}`
-                        : '동기화 후 Strava 최초 기록일 기준으로 자동 계산됩니다'
-                    }
-                  >
-                    <div className="text-[10px] text-[var(--text-muted)]">구력 (Strava)</div>
+                  <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
+                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 출석일수</div>
                     <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--brand)]">
-                      {formatTenureYears(peer.stravaFirstRideAt)}
+                      {peer.rhythm.activeDays.toLocaleString()}일
                     </div>
                   </div>
                 </div>

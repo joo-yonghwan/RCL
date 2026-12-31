@@ -748,7 +748,7 @@ export function CompareRhythmTab({
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Sticky Named Metric Group Tabs (+ Crew Member Chips on Style tab) */}
-      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/92 backdrop-blur-md space-y-2">
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)] space-y-2">
         <div
           role="tablist"
           aria-label="비교 지표 그룹"

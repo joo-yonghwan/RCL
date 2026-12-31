@@ -277,18 +277,22 @@ async function syncStravaForUid(uid) {
   ]);
   const summary = nowDate.getUTCFullYear() >= 2027 ? summary2027 : summary2026;
 
-  // Fetch Strava athlete profile (name, avatar, location, primary bike gear, first ride date)
+  // Fetch Strava athlete profile (name, avatar, location, primary bike gear, first ride date, all-time totals)
   let stravaDisplayName = '';
   let stravaAvatarUrl = '';
   let stravaLocation = '';
   let stravaBike = '';
   let stravaFirstRideAt = '';
+  let stravaAthleteId = null;
+  let stravaAllTimeRides = null;
+  let stravaAllTimeDistanceKm = null;
   try {
     const athResp = await fetch('https://www.strava.com/api/v3/athlete', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (athResp.ok) {
       const athData = await athResp.json();
+      if (athData?.id) stravaAthleteId = athData.id;
       stravaDisplayName = formatStravaName(athData);
       const rawAvatar = String(athData.profile || athData.profile_medium || '').trim();
       if (rawAvatar.startsWith('http://') || rawAvatar.startsWith('https://')) {
@@ -310,6 +314,28 @@ async function syncStravaForUid(uid) {
     }
   } catch {
     // non-fatal; keep existing profile fields
+  }
+
+  // Fetch all-time Strava ride stats (1 lightweight API call)
+  if (stravaAthleteId) {
+    try {
+      const statsResp = await fetch(
+        `https://www.strava.com/api/v3/athletes/${stravaAthleteId}/stats`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      if (statsResp.ok) {
+        const statsData = await statsResp.json();
+        const allRide = statsData?.all_ride_totals;
+        if (allRide && typeof allRide.count === 'number') {
+          stravaAllTimeRides = Math.round(allRide.count);
+        }
+        if (allRide && typeof allRide.distance === 'number') {
+          stravaAllTimeDistanceKm = Math.round(allRide.distance / 1000);
+        }
+      }
+    } catch {
+      // non-fatal
+    }
   }
 
   // Fetch very first recorded Strava activity (1 lightweight API call) for accurate cycling tenure
@@ -343,6 +369,10 @@ async function syncStravaForUid(uid) {
   if (stravaLocation) userUpdates.stravaLocation = stravaLocation;
   if (stravaBike) userUpdates.stravaBike = stravaBike;
   if (stravaFirstRideAt) userUpdates.stravaFirstRideAt = stravaFirstRideAt;
+  if (typeof stravaAllTimeRides === 'number') userUpdates.stravaAllTimeRides = stravaAllTimeRides;
+  if (typeof stravaAllTimeDistanceKm === 'number') {
+    userUpdates.stravaAllTimeDistanceKm = stravaAllTimeDistanceKm;
+  }
   await db.collection('users').doc(uid).set(userUpdates, { merge: true });
 
   // Match race-day Gran Fondo summaries
