@@ -1,0 +1,577 @@
+import { useMemo, useState } from 'react';
+import type * as echarts from 'echarts';
+import { Activity, Flame, Heart, ShieldAlert, TrendingUp, Zap } from 'lucide-react';
+import { EChartBox, getChartTheme } from '../components/EChartBox';
+import { MetricInfoButton } from '../components/MetricInfoModal';
+import type { RiderProfile, ThemeMode } from '../types';
+
+interface EngineTabProps {
+  riders: RiderProfile[];
+  currentUser: RiderProfile;
+  theme: ThemeMode;
+  onSelectMetricInfo: (metricId: string) => void;
+}
+
+export function EngineTab({ riders, currentUser, theme, onSelectMetricInfo }: EngineTabProps) {
+  const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  const powerRiders = useMemo(
+    () => activeRiders.filter((r) => r.sensor.hasPower),
+    [activeRiders]
+  );
+  const hrRiders = useMemo(() => activeRiders.filter((r) => r.sensor.hasHr), [activeRiders]);
+
+  const [efMode, setEfMode] = useState<'power' | 'speedHr'>('power');
+  const [loadMode, setLoadMode] = useState<'pmc' | 're'>('pmc');
+  const [focusUid, setFocusUid] = useState<string>(
+    currentUser.sensor.hasPower ? currentUser.uid : powerRiders[0]?.uid ?? activeRiders[0]?.uid
+  );
+
+  const focusRider = useMemo(
+    () => activeRiders.find((r) => r.uid === focusUid) ?? activeRiders[0],
+    [activeRiders, focusUid]
+  );
+
+  const mipLeader = useMemo(() => {
+    return [...activeRiders]
+      .filter((r) => r.sensor.efGrowthPct !== null)
+      .sort((a, b) => (b.sensor.efGrowthPct ?? -99) - (a.sensor.efGrowthPct ?? -99))[0];
+  }, [activeRiders]);
+
+  // Chart 10: Aerobic Efficiency (EF) Growth Line Chart
+  const efChartOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const list = efMode === 'power' ? powerRiders : hrRiders;
+    const xLabels = activeRiders[0]?.weekly.map((w) => w.dateLabel) ?? [];
+    const unit = efMode === 'power' ? 'W/bpm' : 'km/h/bpm';
+
+    return {
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+        valueFormatter: (v) => (v === null || v === undefined ? '—' : `${v} ${unit}`),
+      },
+      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
+      grid: { left: 48, right: 16, top: 18, bottom: 38 },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLine: { lineStyle: { color: ct.grid } },
+        axisLabel: { color: ct.axis, fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        scale: true,
+        axisLabel: { color: ct.axis, fontSize: 11 },
+        splitLine: { lineStyle: { color: ct.grid, type: 'dashed' } },
+      },
+      series: list.map((r) => ({
+        name: r.name,
+        type: 'line',
+        smooth: 0.3,
+        connectNulls: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        showSymbol: false,
+        lineStyle: { width: r.uid === currentUser.uid ? 3 : 2, color: r.color },
+        itemStyle: { color: r.color },
+        data: r.weekly.map((w) => (efMode === 'power' ? w.efPower : w.efSpeedHr)),
+      })),
+    };
+  }, [activeRiders, currentUser.uid, efMode, hrRiders, powerRiders, theme]);
+
+  // Chart 11: CTL / ATL / TSB (PMC) OR Relative Effort (HR)
+  const loadChartOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const xLabels = focusRider?.weekly.map((w) => w.dateLabel) ?? [];
+
+    if (loadMode === 'pmc' && focusRider?.sensor.hasPower) {
+      return {
+        tooltip: {
+          trigger: 'axis',
+          confine: true,
+          backgroundColor: ct.tooltipBg,
+          borderColor: ct.tooltipBorder,
+          textStyle: { color: ct.tooltipText, fontSize: 12 },
+        },
+        legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
+        grid: { left: 42, right: 44, top: 34, bottom: 42 },
+        xAxis: {
+          type: 'category',
+          data: xLabels,
+          axisLine: { lineStyle: { color: ct.grid } },
+          axisLabel: { color: ct.axis, fontSize: 11 },
+        },
+        yAxis: [
+          {
+            type: 'value',
+            name: 'CTL / ATL',
+            nameTextStyle: { color: ct.axis, fontSize: 10 },
+            axisLabel: { color: ct.axis, fontSize: 11 },
+            splitLine: { lineStyle: { color: ct.grid, type: 'dashed' } },
+          },
+          {
+            type: 'value',
+            name: '폼(TSB)',
+            nameTextStyle: { color: ct.axis, fontSize: 10 },
+            axisLabel: { color: ct.axis, fontSize: 11 },
+            splitLine: { show: false },
+          },
+        ],
+        series: [
+          {
+            name: '체력 (CTL)',
+            type: 'line',
+            smooth: 0.3,
+            symbol: 'none',
+            lineStyle: { color: '#2563EB', width: 2.5 },
+            itemStyle: { color: '#2563EB' },
+            areaStyle: { color: 'rgba(37,99,235,0.12)' },
+            data: focusRider.weekly.map((w) => w.ctl),
+          },
+          {
+            name: '피로 (ATL)',
+            type: 'line',
+            smooth: 0.3,
+            symbol: 'none',
+            lineStyle: { color: '#FC4C02', width: 2, type: 'dashed' },
+            itemStyle: { color: '#FC4C02' },
+            data: focusRider.weekly.map((w) => w.atl),
+          },
+          {
+            name: '컨디션/폼 (TSB)',
+            type: 'bar',
+            yAxisIndex: 1,
+            barMaxWidth: 14,
+            data: focusRider.weekly.map((w) => ({
+              value: w.tsb,
+              itemStyle: {
+                color: (w.tsb ?? 0) >= 0 ? 'rgba(16,185,129,0.55)' : 'rgba(244,63,94,0.45)',
+                borderRadius: [3, 3, 3, 3],
+              },
+            })),
+          },
+        ],
+      };
+    }
+
+    // Heart Rate Relative Effort Weekly Bar
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+        valueFormatter: (v) => (v === null ? '—' : `${v} 점`),
+      },
+      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
+      grid: { left: 42, right: 16, top: 18, bottom: 38 },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLine: { lineStyle: { color: ct.grid } },
+        axisLabel: { color: ct.axis, fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: ct.axis, fontSize: 11 },
+        splitLine: { lineStyle: { color: ct.grid, type: 'dashed' } },
+      },
+      series: [
+        {
+          name: `${focusRider?.name ?? ''} 주간 상대적 노력도`,
+          type: 'bar',
+          barMaxWidth: 20,
+          itemStyle: { color: '#e11d48', borderRadius: [5, 5, 0, 0] },
+          data: focusRider?.weekly.map((w) => w.relativeEffort) ?? [],
+        },
+      ],
+    };
+  }, [focusRider, loadMode, theme]);
+
+  const viDesc = (vi: number | null) => {
+    if (vi === null) return '파워미터 미연결';
+    if (vi <= 1.05) return '일정한 항속 · TT형';
+    if (vi <= 1.14) return '밸런스 로드 주행형';
+    return '어택·인터벌 공격형';
+  };
+
+  const tsbDesc = (tsb: number | null) => {
+    if (tsb === null) return '파워미터 필요';
+    if (tsb >= 5) return '테이퍼링 · 최상 컨디션';
+    if (tsb >= -10) return '균형 유지 · 실전 가능';
+    return '강도 높은 훈련 자극 중';
+  };
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* Sensor Coverage Banner */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <Activity className="w-5 h-5 text-[#FC4C02] shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+              파워미터 · 심박계 실측 데이터 자동 집계
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              실측 파워미터(<code className="font-mono">device_watts: true</code>) {powerRiders.length}명 · 심박계 {hrRiders.length}명 자동 반영 (센서 미보유 멤버는 — 표시)
+            </p>
+          </div>
+        </div>
+        {mipLeader && (
+          <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs shrink-0">
+            <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <div>
+              <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                2027 엔진 성장 MIP 1위
+              </div>
+              <div className="font-extrabold text-[var(--text-primary)] num">
+                {mipLeader.name} (+{mipLeader.sensor.efGrowthPct?.toFixed(1)}%)
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Chart 10: Aerobic Efficiency (EF) Growth Curve */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                유산소 효율(EF) & 엔진 성장 시계열
+              </h3>
+              <MetricInfoButton metricId="efPower" onSelect={onSelectMetricInfo} />
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              곡선이 우상향할수록 같은 심박수에서 더 높은 파워/속도를 낼 수 있는 체력 성장을 뜻합니다
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)] self-start">
+            <button
+              type="button"
+              onClick={() => setEfMode('power')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                efMode === 'power'
+                  ? 'bg-[var(--bg-card)] text-[var(--brand)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              파워 EF (W/bpm)
+            </button>
+            <button
+              type="button"
+              onClick={() => setEfMode('speedHr')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                efMode === 'speedHr'
+                  ? 'bg-[var(--bg-card)] text-[var(--brand)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              스피드-심박 EF
+            </button>
+          </div>
+        </div>
+
+        <EChartBox option={efChartOption} height={265} />
+      </section>
+
+      {/* Chart 11: CTL/ATL/TSB vs Relative Effort */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                {loadMode === 'pmc'
+                  ? '체력(CTL) · 피로(ATL) · 컨디션(TSB) 추이'
+                  : '주간 상대적 노력도 (Relative Effort)'}
+              </h3>
+              <MetricInfoButton
+                metricId={loadMode === 'pmc' ? 'ctlAtlTsb' : 'relativeEffort'}
+                onSelect={onSelectMetricInfo}
+              />
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              {loadMode === 'pmc'
+                ? 'IF·추정 TSS 기반 주간 체력·피로·폼 변화 — 대회 직전 TSB가 양수(+)로 올라오면 최상 컨디션'
+                : '심박 존 기반 Strava 상대적 노력도(suffer_score) 주간 누적'}
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)] self-start">
+            <button
+              type="button"
+              onClick={() => setLoadMode('pmc')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                loadMode === 'pmc'
+                  ? 'bg-[var(--bg-card)] text-[var(--brand)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              파워 CTL/ATL/TSB
+            </button>
+            <button
+              type="button"
+              onClick={() => setLoadMode('re')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                loadMode === 're'
+                  ? 'bg-[var(--bg-card)] text-[var(--brand)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              심박 노력도
+            </button>
+          </div>
+        </div>
+
+        {/* Member switcher for PMC/RE */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {activeRiders.map((r) => {
+            const disabled =
+              (loadMode === 'pmc' && !r.sensor.hasPower) ||
+              (loadMode === 're' && !r.sensor.hasHr);
+            const selected = focusRider?.uid === r.uid;
+            return (
+              <button
+                key={r.uid}
+                type="button"
+                disabled={disabled}
+                onClick={() => setFocusUid(r.uid)}
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                  disabled
+                    ? 'border-[var(--border-color)] text-[var(--text-muted)] opacity-40 cursor-not-allowed'
+                    : selected
+                      ? 'border-transparent text-white cursor-pointer'
+                      : 'border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] cursor-pointer'
+                }`}
+                style={!disabled && selected ? { backgroundColor: r.color } : undefined}
+              >
+                {r.name}
+                {disabled ? ' (미연결)' : ''}
+              </button>
+            );
+          })}
+        </div>
+
+        {focusRider && loadMode === 'pmc' && focusRider.sensor.hasPower && (
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-[var(--bg-subtle)] p-2.5 text-center">
+              <div className="text-[11px] text-[var(--text-muted)]">현재 체력 (CTL)</div>
+              <div className="num text-base font-extrabold text-blue-600 dark:text-blue-400">
+                {focusRider.sensor.currentCtl}
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)]">42일 장기 체력</div>
+            </div>
+            <div className="rounded-xl bg-[var(--bg-subtle)] p-2.5 text-center">
+              <div className="text-[11px] text-[var(--text-muted)]">현재 피로 (ATL)</div>
+              <div className="num text-base font-extrabold text-[#FC4C02]">
+                {focusRider.sensor.currentAtl}
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)]">7일 단기 피로</div>
+            </div>
+            <div className="rounded-xl bg-[var(--bg-subtle)] p-2.5 text-center">
+              <div className="text-[11px] text-[var(--text-muted)]">컨디션/폼 (TSB)</div>
+              <div
+                className={`num text-base font-extrabold ${
+                  (focusRider.sensor.currentTsb ?? 0) >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-500'
+                }`}
+              >
+                {(focusRider.sensor.currentTsb ?? 0) > 0 ? '+' : ''}
+                {focusRider.sensor.currentTsb}
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)]">
+                {tsbDesc(focusRider.sensor.currentTsb)}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {loadMode === 'pmc' && !focusRider?.sensor.hasPower ? (
+          <div className="rounded-xl bg-[var(--bg-subtle)] p-6 text-center text-xs text-[var(--text-muted)] flex flex-col items-center gap-1.5">
+            <ShieldAlert className="w-5 h-5 text-amber-500" />
+            <span>
+              {focusRider?.name}님은 실측 파워미터 기록이 없어 CTL/ATL/TSB를 계산할 수 없습니다. 상단에서 <strong>심박 노력도</strong> 탭으로 전환해 보세요!
+            </span>
+          </div>
+        ) : (
+          <EChartBox option={loadChartOption} height={260} />
+        )}
+      </section>
+
+      {/* Power Profile Cards + HR Zone Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Power Profile Card */}
+        <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <Zap className="w-4 h-4 text-[#FC4C02]" />
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                파워 프로필 (W/kg · VI · 펀치력 · 총 kJ)
+              </h3>
+            </div>
+            <div className="flex items-center gap-1">
+              <MetricInfoButton metricId="wPerKg" onSelect={onSelectMetricInfo} />
+              <MetricInfoButton metricId="vi" onSelect={onSelectMetricInfo} />
+              <MetricInfoButton metricId="totalKj" onSelect={onSelectMetricInfo} />
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {activeRiders.map((r) => {
+              const gukbap = r.sensor.totalKj ? Math.round(r.sensor.totalKj / 650) : null;
+              const chicken = r.sensor.totalKj ? Math.round(r.sensor.totalKj / 1800) : null;
+              return (
+                <div
+                  key={r.uid}
+                  className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: r.color }}
+                      />
+                      <span className="text-xs font-bold text-[var(--text-primary)]">{r.name}</span>
+                      {!r.sensor.hasPower && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)]">
+                          파워미터 없음
+                        </span>
+                      )}
+                    </div>
+                    <span className="num text-xs font-extrabold text-[var(--brand)]">
+                      {!r.sensor.hasPower
+                        ? '—'
+                        : r.shareWkg && r.sensor.ftpWPerKg
+                          ? `FTP ${r.sensor.ftpWPerKg.toFixed(2)} W/kg`
+                          : 'W/kg 비공개'}
+                    </span>
+                  </div>
+
+                  {r.sensor.hasPower ? (
+                    <>
+                      <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                        <div className="rounded-lg bg-[var(--bg-card)] p-1.5">
+                          <div className="text-[10px] text-[var(--text-muted)]">가변성 VI</div>
+                          <div className="num font-bold text-[var(--text-primary)]">
+                            {r.sensor.vi?.toFixed(2)}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-[var(--bg-card)] p-1.5">
+                          <div className="text-[10px] text-[var(--text-muted)]">펀치력</div>
+                          <div className="num font-bold text-[var(--text-primary)]">
+                            {r.sensor.peakRatio?.toFixed(1)}x
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-[var(--bg-card)] p-1.5">
+                          <div className="text-[10px] text-[var(--text-muted)]">총 일량</div>
+                          <div className="num font-bold text-[var(--text-primary)]">
+                            {r.sensor.totalKj?.toLocaleString()} kJ
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[var(--text-muted)]">
+                        <span>{viDesc(r.sensor.vi)}</span>
+                        <span className="num">
+                          🍲 국밥 {gukbap}그릇 · 🍗 치킨 {chicken}마리
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      실측 파워미터 연결 시 W/kg · VI · 펀치력 · 총 kJ가 자동 집계됩니다.
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Heart Rate Zone & Peak Sessions Card */}
+        <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <Heart className="w-4 h-4 text-rose-500" />
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                심박 강도 분포 (Zone) & 한계 세션
+              </h3>
+            </div>
+            <MetricInfoButton metricId="hrZones" onSelect={onSelectMetricInfo} />
+          </div>
+
+          <div className="space-y-2.5">
+            {activeRiders.map((r) => (
+              <div
+                key={r.uid}
+                className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: r.color }}
+                    />
+                    <span className="text-xs font-bold text-[var(--text-primary)]">{r.name}</span>
+                  </div>
+                  {r.sensor.hasHr ? (
+                    <span className="num inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                      <Flame className="w-3 h-3" />
+                      90%↑ 한계 {r.sensor.peakHrSessions}회
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-muted)]">심박계 미연결 (—)</span>
+                  )}
+                </div>
+
+                {r.sensor.hrZonePct ? (
+                  <>
+                    <div className="h-2.5 rounded-full overflow-hidden flex bg-[var(--border-color)]">
+                      <div
+                        className="bg-emerald-500"
+                        style={{ width: `${r.sensor.hrZonePct.z2}%` }}
+                        title={`Zone 2 ${r.sensor.hrZonePct.z2}%`}
+                      />
+                      <div
+                        className="bg-amber-500"
+                        style={{ width: `${r.sensor.hrZonePct.z3}%` }}
+                        title={`Zone 3 ${r.sensor.hrZonePct.z3}%`}
+                      />
+                      <div
+                        className="bg-rose-500"
+                        style={{ width: `${r.sensor.hrZonePct.z4Plus}%` }}
+                        title={`Zone 4+ ${r.sensor.hrZonePct.z4Plus}%`}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] num">
+                      <span>Z2 유산소 {r.sensor.hrZonePct.z2}%</span>
+                      <span>Z3 템포 {r.sensor.hrZonePct.z3}%</span>
+                      <span>Z4+ 역치 {r.sensor.hrZonePct.z4Plus}%</span>
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      {r.sensor.hrZonePct.z2 >= 55
+                        ? '유산소 베이스 충실형 · 장거리 지구력에 유리'
+                        : r.sensor.hrZonePct.z4Plus >= 22
+                          ? '고강도 빡라 성향 · 회복 관리 병행 권장'
+                          : '유산소와 템포가 고르게 섞인 밸런스형'}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    심박계 기록이 연동되면 Zone 성향 및 상대적 노력도가 표시됩니다.
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,832 @@
+import { useMemo, useState } from 'react';
+import type * as echarts from 'echarts';
+import { EChartBox, getChartTheme } from '../components/EChartBox';
+import { MetricInfoButton } from '../components/MetricInfoModal';
+import type { CompareSubTab, RiderProfile, ThemeMode } from '../types';
+
+interface CompareRhythmTabProps {
+  riders: RiderProfile[];
+  theme: ThemeMode;
+  onSelectMetricInfo: (metricId: string) => void;
+}
+
+const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
+const TIME_SLOTS = ['새벽 (05~09)', '주간 (09~17)', '야라 (17~05)'];
+
+export function CompareRhythmTab({ riders, theme, onSelectMetricInfo }: CompareRhythmTabProps) {
+  const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  const [subTab, setSubTab] = useState<CompareSubTab>('members');
+  const [selectedUids, setSelectedUids] = useState<string[]>(() =>
+    activeRiders.slice(0, 3).map((r) => r.uid)
+  );
+  const [barMetric, setBarMetric] = useState<'distance' | 'elevation' | 'rides'>('distance');
+  const [barRange, setBarRange] = useState<'monthly' | 'weekly12'>('monthly');
+  const [calendarScope, setCalendarScope] = useState<'crew' | string>('crew');
+
+  const selectedRiders = useMemo(
+    () => activeRiders.filter((r) => selectedUids.includes(r.uid)),
+    [activeRiders, selectedUids]
+  );
+
+  const toggleMember = (uid: string) => {
+    setSelectedUids((prev) => {
+      if (prev.includes(uid)) {
+        if (prev.length <= 2) return prev; // Keep at least 2 members
+        return prev.filter((id) => id !== uid);
+      }
+      if (prev.length >= 4) {
+        return [...prev.slice(1), uid]; // Max 4 members
+      }
+      return [...prev, uid];
+    });
+  };
+
+  // Chart 5: Monthly / Weekly12 Grouped Bar
+  const volumeBarOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const unit = barMetric === 'distance' ? 'km' : barMetric === 'elevation' ? 'm' : '회';
+
+    let labels: string[] = [];
+    const series: echarts.SeriesOption[] = [];
+
+    if (barRange === 'monthly') {
+      labels = ['1월', '2월', '3월', '4월'];
+      for (const r of selectedRiders) {
+        series.push({
+          name: r.name,
+          type: 'bar',
+          barMaxWidth: 22,
+          itemStyle: { color: r.color, borderRadius: [5, 5, 0, 0] },
+          data: [0, 1, 2, 3].map((m) =>
+            barMetric === 'distance'
+              ? r.monthly[m].distanceKm
+              : barMetric === 'elevation'
+                ? r.monthly[m].elevationM
+                : r.monthly[m].rides
+          ),
+        });
+      }
+    } else {
+      const sample = activeRiders[0]?.weekly.slice(-12) ?? [];
+      labels = sample.map((w) => w.dateLabel);
+      for (const r of selectedRiders) {
+        series.push({
+          name: r.name,
+          type: 'bar',
+          barMaxWidth: 12,
+          itemStyle: { color: r.color, borderRadius: [3, 3, 0, 0] },
+          data: r.weekly.slice(-12).map((w) =>
+            barMetric === 'distance'
+              ? w.distanceKm
+              : barMetric === 'elevation'
+                ? w.elevationM
+                : w.rides
+          ),
+        });
+      }
+    }
+
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+        valueFormatter: (v) => `${Number(v).toLocaleString()} ${unit}`,
+      },
+      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
+      grid: { left: 46, right: 14, top: 16, bottom: 38 },
+      xAxis: {
+        type: 'category',
+        data: labels,
+        axisLine: { lineStyle: { color: ct.grid } },
+        axisLabel: { color: ct.axis, fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: ct.axis, fontSize: 11 },
+        splitLine: { lineStyle: { color: ct.grid, type: 'dashed' } },
+      },
+      series,
+    };
+  }, [activeRiders, barMetric, barRange, selectedRiders, theme]);
+
+  // Chart 6: Distance vs Elevation 4-Quadrant Bubble Scatter
+  const quadrantOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const avgDist =
+      activeRiders.reduce((s, r) => s + r.totals.distanceKm, 0) / Math.max(1, activeRiders.length);
+    const avgElev =
+      activeRiders.reduce((s, r) => s + r.totals.elevationM, 0) / Math.max(1, activeRiders.length);
+
+    return {
+      tooltip: {
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+        formatter: (params: unknown) => {
+          const p = params as { data?: { rider: RiderProfile } };
+          const r = p.data?.rider;
+          if (!r) return '';
+          return `<strong>${r.name}</strong><br/>거리: ${r.totals.distanceKm.toLocaleString()} km<br/>고도: ${r.totals.elevationM.toLocaleString()} m<br/>업힐밀도: ${r.totals.climbingIndexMPerKm} m/km<br/>횟수: ${r.totals.rides}회`;
+        },
+      },
+      grid: { left: 54, right: 20, top: 34, bottom: 38 },
+      xAxis: {
+        type: 'value',
+        name: '누적 거리(km)',
+        nameLocation: 'middle',
+        nameGap: 24,
+        nameTextStyle: { color: ct.axis, fontSize: 11 },
+        axisLabel: { color: ct.axis, fontSize: 11 },
+        splitLine: { lineStyle: { color: ct.grid, type: 'dashed' } },
+      },
+      yAxis: {
+        type: 'value',
+        name: '획득고도(m)',
+        nameTextStyle: { color: ct.axis, fontSize: 11 },
+        axisLabel: {
+          color: ct.axis,
+          fontSize: 11,
+          formatter: (v: number) => `${(v / 1000).toFixed(0)}k`,
+        },
+        splitLine: { lineStyle: { color: ct.grid, type: 'dashed' } },
+      },
+      series: [
+        {
+          type: 'scatter',
+          symbolSize: (val: number[]) => Math.max(18, Math.min(42, (val[2] ?? 30) * 0.55)),
+          label: {
+            show: true,
+            position: 'top',
+            formatter: (p: unknown) => ((p as { data?: { name: string } }).data?.name ?? ''),
+            color: ct.text,
+            fontSize: 11,
+            fontWeight: 700,
+          },
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: ct.axis, type: 'dotted', opacity: 0.7 },
+            label: { show: false },
+            data: [{ xAxis: Math.round(avgDist) }, { yAxis: Math.round(avgElev) }],
+          },
+          data: activeRiders.map((r) => ({
+            name: r.name,
+            value: [r.totals.distanceKm, r.totals.elevationM, r.totals.rides],
+            rider: r,
+            itemStyle: {
+              color: r.color,
+              opacity: selectedUids.includes(r.uid) ? 0.95 : 0.45,
+              borderColor: ct.surface,
+              borderWidth: 2,
+            },
+          })),
+        },
+      ],
+    };
+  }, [activeRiders, selectedUids, theme]);
+
+  // Chart 7: 6-Axis Rider DNA Radar
+  const dnaRadarOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const maxDist = Math.max(...activeRiders.map((r) => r.totals.distanceKm), 1);
+    const maxElev = Math.max(...activeRiders.map((r) => r.totals.elevationM), 1);
+    const maxSpd = Math.max(...activeRiders.map((r) => r.totals.avgSpeedKmh), 1);
+    const maxDays = Math.max(...activeRiders.map((r) => r.rhythm.activeDays), 1);
+    const maxLong = Math.max(...activeRiders.map((r) => r.totals.longestRideKm), 1);
+    const maxClimbIdx = Math.max(...activeRiders.map((r) => r.totals.climbingIndexMPerKm), 1);
+
+    return {
+      tooltip: {
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+      },
+      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
+      radar: {
+        radius: '62%',
+        center: ['50%', '45%'],
+        indicator: [
+          { name: '누적 거리', max: 100 },
+          { name: '획득고도', max: 100 },
+          { name: '평균 평속', max: 100 },
+          { name: '꾸준함', max: 100 },
+          { name: '최장 거리', max: 100 },
+          { name: '업힐 밀도', max: 100 },
+        ],
+        axisName: { color: ct.axis, fontSize: 11 },
+        splitLine: { lineStyle: { color: ct.grid } },
+        splitArea: { areaStyle: { color: [ct.splitAreaA, ct.splitAreaB] } },
+      },
+      series: [
+        {
+          type: 'radar',
+          data: selectedRiders.map((r) => ({
+            name: r.name,
+            value: [
+              Math.round((r.totals.distanceKm / maxDist) * 100),
+              Math.round((r.totals.elevationM / maxElev) * 100),
+              Math.round((r.totals.avgSpeedKmh / maxSpd) * 100),
+              Math.round((r.rhythm.activeDays / maxDays) * 100),
+              Math.round((r.totals.longestRideKm / maxLong) * 100),
+              Math.round((r.totals.climbingIndexMPerKm / maxClimbIdx) * 100),
+            ],
+            lineStyle: { color: r.color, width: 2 },
+            itemStyle: { color: r.color },
+            areaStyle: { color: r.color, opacity: 0.14 },
+          })),
+        },
+      ],
+    };
+  }, [activeRiders, selectedRiders, theme]);
+
+  // Chart 8: 2027 Season Calendar Heatmap (Crew Meetup / Individual)
+  const calendarOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const map = new Map<string, { km: number; riders: number }>();
+
+    const targetRiders =
+      calendarScope === 'crew'
+        ? activeRiders
+        : activeRiders.filter((r) => r.uid === calendarScope);
+
+    for (const r of targetRiders) {
+      for (const d of r.daily) {
+        const cur = map.get(d.date) ?? { km: 0, riders: 0 };
+        cur.km += d.km;
+        cur.riders += 1;
+        map.set(d.date, cur);
+      }
+    }
+
+    const data: [string, number, number][] = [];
+    map.forEach((v, date) => {
+      data.push([date, Math.round(v.km), v.riders]);
+    });
+
+    const maxVal =
+      calendarScope === 'crew'
+        ? Math.max(250, ...data.map((d) => d[1]))
+        : Math.max(120, ...data.map((d) => d[1]));
+
+    return {
+      tooltip: {
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+        formatter: (p: unknown) => {
+          const val = (p as { value?: [string, number, number] }).value;
+          if (!val) return '';
+          return calendarScope === 'crew'
+            ? `<strong>${val[0]}</strong><br/>크루 합산: ${val[1]} km<br/>참여 라이더: ${val[2]}명${val[2] >= 4 ? ' 🔥 정모/단체' : ''}`
+            : `<strong>${val[0]}</strong><br/>주행 거리: ${val[1]} km`;
+        },
+      },
+      visualMap: {
+        dimension: 1,
+        min: 1,
+        max: maxVal,
+        show: false,
+        inRange: {
+          color:
+            theme === 'dark'
+              ? ['#431407', '#9a3412', '#ea580c', '#fc4c02', '#fdba74']
+              : ['#ffedd5', '#fed7aa', '#fb923c', '#fc4c02', '#c2410c'],
+        },
+      },
+      calendar: {
+        range: ['2027-01-01', '2027-06-30'],
+        cellSize: [18, 18],
+        top: 28,
+        left: 34,
+        right: 12,
+        splitLine: { lineStyle: { color: ct.grid, width: 1.5 } },
+        itemStyle: {
+          color: theme === 'dark' ? '#162032' : '#f1f5f9',
+          borderColor: ct.surface,
+          borderWidth: 2,
+          borderRadius: 3,
+        },
+        yearLabel: { show: false },
+        monthLabel: { color: ct.axis, fontSize: 11, nameMap: 'en' },
+        dayLabel: { color: ct.axis, fontSize: 10, firstDay: 1, nameMap: ['일', '월', '화', '수', '목', '금', '토'] },
+      },
+      series: [{ type: 'heatmap', coordinateSystem: 'calendar', data }],
+    };
+  }, [activeRiders, calendarScope, theme]);
+
+  // Chart 9: Weekday x GoldenTime Heatmap Matrix
+  const goldenTimeOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const agg = Array.from({ length: 7 }, () => [0, 0, 0]);
+    for (const r of activeRiders) {
+      for (const [wd, sl, cnt] of r.rhythm.weekdayHourMatrix) {
+        agg[wd][sl] += cnt;
+      }
+    }
+    const data: [number, number, number][] = [];
+    let maxCnt = 1;
+    for (let wd = 0; wd < 7; wd++) {
+      for (let sl = 0; sl < 3; sl++) {
+        data.push([wd, sl, agg[wd][sl]]);
+        if (agg[wd][sl] > maxCnt) maxCnt = agg[wd][sl];
+      }
+    }
+
+    return {
+      tooltip: {
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+        formatter: (p: unknown) => {
+          const v = (p as { value?: [number, number, number] }).value;
+          if (!v) return '';
+          return `<strong>${WEEKDAYS[v[0]]}요일 · ${TIME_SLOTS[v[1]]}</strong><br/>크루 누적 ${v[2]}회`;
+        },
+      },
+      grid: { left: 82, right: 14, top: 12, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: WEEKDAYS,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: ct.text, fontSize: 12, fontWeight: 600 },
+      },
+      yAxis: {
+        type: 'category',
+        data: TIME_SLOTS,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: ct.axis, fontSize: 11 },
+      },
+      visualMap: {
+        min: 0,
+        max: maxCnt,
+        show: false,
+        inRange: {
+          color:
+            theme === 'dark'
+              ? ['#162032', '#1e3a8a', '#2563eb', '#38bdf8']
+              : ['#eff6ff', '#bfdbfe', '#60a5fa', '#2563eb'],
+        },
+      },
+      series: [
+        {
+          type: 'heatmap',
+          data,
+          label: {
+            show: true,
+            color: theme === 'dark' ? '#f8fafc' : '#0f172a',
+            fontSize: 11,
+            fontWeight: 700,
+          },
+          itemStyle: { borderRadius: 6, borderColor: ct.surface, borderWidth: 3 },
+        },
+      ],
+    };
+  }, [activeRiders, theme]);
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* Top Sub-Segment Control */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="inline-flex rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-color)] shadow-xs">
+          <button
+            type="button"
+            onClick={() => setSubTab('members')}
+            className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              subTab === 'members'
+                ? 'bg-[var(--brand)] text-white'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            멤버 비교
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('rhythm')}
+            className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              subTab === 'rhythm'
+                ? 'bg-[var(--brand)] text-white'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            리듬·패턴
+          </button>
+        </div>
+        <span className="text-xs text-[var(--text-muted)] hidden sm:inline">
+          {subTab === 'members'
+            ? '최소 2명 ~ 최대 4명 선택 비교'
+            : '시즌 출석 밀도 · 정모 타이밍 · 에딩턴 미션'}
+        </span>
+      </div>
+
+      {/* SUB-TAB A: MEMBERS COMPARE */}
+      {subTab === 'members' && (
+        <div className="space-y-4">
+          {/* Member Chips */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeRiders.map((r) => {
+              const selected = selectedUids.includes(r.uid);
+              return (
+                <button
+                  key={r.uid}
+                  type="button"
+                  onClick={() => toggleMember(r.uid)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                    selected
+                      ? 'border-transparent text-white shadow-xs'
+                      : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                  }`}
+                  style={selected ? { backgroundColor: r.color } : undefined}
+                >
+                  <span>{r.name}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Chart 5: Monthly / Weekly12 Volume Bar */}
+          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                  월별·주별 볼륨 비교
+                </h3>
+                <MetricInfoButton
+                  metricId={barMetric === 'elevation' ? 'elevation' : 'distance'}
+                  onSelect={onSelectMetricInfo}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)]">
+                  {(
+                    [
+                      { id: 'distance', label: '거리' },
+                      { id: 'elevation', label: '획득고도' },
+                      { id: 'rides', label: '횟수' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setBarMetric(m.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                        barMetric === m.id
+                          ? 'bg-[var(--bg-card)] text-[var(--brand)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)]">
+                  {(
+                    [
+                      { id: 'monthly', label: '월별' },
+                      { id: 'weekly12', label: '최근 12주' },
+                    ] as const
+                  ).map((rg) => (
+                    <button
+                      key={rg.id}
+                      type="button"
+                      onClick={() => setBarRange(rg.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                        barRange === rg.id
+                          ? 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {rg.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <EChartBox option={volumeBarOption} height={260} />
+          </section>
+
+          {/* Chart 6 & Chart 7: Quadrant + 6-Axis Radar */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  거리 × 획득고도 4분면 맵
+                </h3>
+                <MetricInfoButton metricId="climbingIndex" onSelect={onSelectMetricInfo} />
+              </div>
+              <p className="text-xs text-[var(--text-muted)]">
+                점선 평균 기준 우상단: 올라운더 · 좌상단: 업힐형 · 우하단: 평지 장거리형 (원 크기=횟수)
+              </p>
+              <EChartBox option={quadrantOption} height={270} />
+            </section>
+
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  라이더 DNA 6축 레이더
+                </h3>
+                <MetricInfoButton metricId="gradeAdjustedSpeed" onSelect={onSelectMetricInfo} />
+              </div>
+              <p className="text-xs text-[var(--text-muted)]">
+                크루 최고치=100 기준 정규화 비교 (선택된 {selectedRiders.length}명)
+              </p>
+              <EChartBox option={dnaRadarOption} height={270} />
+            </section>
+          </div>
+
+          {/* Group A Style & Solo/Pack Comparison Table */}
+          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border-color)] flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                그룹 A 주행 스타일 & 동반 성향 비교표
+              </h3>
+              <span className="text-[11px] text-[var(--text-muted)]">헤더 (i) 클릭으로 해설 확인</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[var(--bg-subtle)] text-[var(--text-muted)]">
+                  <tr>
+                    <th className="py-2.5 px-3 font-semibold">라이더</th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        업힐밀도 <MetricInfoButton metricId="climbingIndex" onSelect={onSelectMetricInfo} />
+                      </span>
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        업힐보정 <MetricInfoButton metricId="adjustedDistance" onSelect={onSelectMetricInfo} />
+                      </span>
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        1회 평균 <MetricInfoButton metricId="avgVolumeAndCentury" onSelect={onSelectMetricInfo} />
+                      </span>
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
+                      100km↑ 비중
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        커피비율 <MetricInfoButton metricId="coffeeRatio" onSelect={onSelectMetricInfo} />
+                      </span>
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        고도보정평속 <MetricInfoButton metricId="gradeAdjustedSpeed" onSelect={onSelectMetricInfo} />
+                      </span>
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        팩 비중 <MetricInfoButton metricId="packRatio" onSelect={onSelectMetricInfo} />
+                      </span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-color)]">
+                  {activeRiders.map((r) => (
+                    <tr
+                      key={r.uid}
+                      className={
+                        selectedUids.includes(r.uid)
+                          ? 'bg-[var(--brand-soft)]/30'
+                          : 'hover:bg-[var(--bg-subtle)]/40'
+                      }
+                    >
+                      <td className="py-2.5 px-3 font-bold text-[var(--text-primary)] whitespace-nowrap">
+                        <span
+                          className="inline-block w-2 h-2 rounded-full mr-1.5"
+                          style={{ backgroundColor: r.color }}
+                        />
+                        {r.name}
+                      </td>
+                      <td className="py-2.5 px-3 text-right num font-semibold">
+                        {r.totals.climbingIndexMPerKm} m/km
+                      </td>
+                      <td className="py-2.5 px-3 text-right num font-bold text-[var(--text-primary)]">
+                        {r.totals.adjustedDistanceKm.toLocaleString()} km
+                      </td>
+                      <td className="py-2.5 px-3 text-right num text-[var(--text-secondary)]">
+                        {r.totals.avgDistancePerRideKm}km / ↑{r.totals.avgElevationPerRideM}m
+                      </td>
+                      <td className="py-2.5 px-3 text-right num text-[var(--text-secondary)]">
+                        {r.totals.centuryRideCount}회 ({r.totals.centuryDistanceSharePct}%)
+                      </td>
+                      <td className="py-2.5 px-3 text-right num">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-semibold ${
+                            r.totals.coffeeRatioPct >= 23
+                              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                              : r.totals.coffeeRatioPct < 10
+                                ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                                : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {r.totals.coffeeRatioPct}%
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right num font-bold text-[var(--text-primary)]">
+                        {r.totals.gradeAdjustedSpeedKmh} km/h
+                      </td>
+                      <td className="py-2.5 px-3 text-right num text-[var(--text-secondary)]">
+                        {r.totals.packRideRatioPct}%
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* SUB-TAB B: RHYTHM & PATTERNS */}
+      {subTab === 'rhythm' && (
+        <div className="space-y-4">
+          {/* Chart 8: 2027 Season Calendar Heatmap */}
+          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                    2027 시즌 라이딩 잔디 캘린더
+                  </h3>
+                  <MetricInfoButton metricId="consistency" onSelect={onSelectMetricInfo} />
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  크루 합산 보기에서 색이 진한 날은 크루원 다수가 함께 달린 정모·대회일입니다
+                </p>
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCalendarScope('crew')}
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
+                    calendarScope === 'crew'
+                      ? 'bg-[var(--brand)] text-white'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  크루 합산 (정모)
+                </button>
+                {activeRiders.map((r) => (
+                  <button
+                    key={r.uid}
+                    type="button"
+                    onClick={() => setCalendarScope(r.uid)}
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                      calendarScope === r.uid
+                        ? 'text-white'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                    style={calendarScope === r.uid ? { backgroundColor: r.color } : undefined}
+                  >
+                    {r.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <div className="min-w-[540px]">
+                <EChartBox option={calendarOption} height={175} />
+              </div>
+            </div>
+          </section>
+
+          {/* Chart 9: Golden Time Matrix + Eddington Mission Board */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  요일 × 시간대 골든타임 매트릭스
+                </h3>
+                <MetricInfoButton metricId="goldenTime" onSelect={onSelectMetricInfo} />
+              </div>
+              <p className="text-xs text-[var(--text-muted)]">
+                크루 전체가 가장 자주 안장에 오르는 시간대 — 정모·번개 일정 참고용
+              </p>
+              <EChartBox option={goldenTimeOption} height={210} />
+            </section>
+
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  에딩턴 수(E) & 다음 E+1 미션 보드
+                </h3>
+                <MetricInfoButton metricId="eddington" onSelect={onSelectMetricInfo} />
+              </div>
+              <div className="space-y-2">
+                {[...activeRiders]
+                  .sort((a, b) => b.rhythm.eddingtonE - a.rhythm.eddingtonE)
+                  .map((r) => (
+                    <div
+                      key={r.uid}
+                      className="rounded-xl bg-[var(--bg-subtle)]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: r.color }}
+                        />
+                        <span className="font-bold text-[var(--text-primary)]">{r.name}</span>
+                        <span className="num px-2 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-color)] font-extrabold text-[var(--brand)]">
+                          E = {r.rhythm.eddingtonE}
+                        </span>
+                      </div>
+                      <span className="num text-[11px] text-[var(--text-secondary)]">
+                        {r.rhythm.eddingtonE + 1}km↑{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          {r.rhythm.eddingtonNextDaysNeeded}일
+                        </strong>{' '}
+                        남음
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </section>
+          </div>
+
+          {/* Consistency, Streak, Max Rest Gap, Weekend Index Cards */}
+          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                꾸준함 · 공백일 · 주말 편중도 & 시간대 성향
+              </h3>
+              <MetricInfoButton metricId="weekendIndex" onSelect={onSelectMetricInfo} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {activeRiders.map((r) => (
+                <div
+                  key={r.uid}
+                  className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: r.color }}
+                      />
+                      <span className="text-sm font-bold text-[var(--text-primary)]">{r.name}</span>
+                    </div>
+                    <span className="num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)]">
+                      주말 {r.rhythm.weekendRatioPct}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-[var(--bg-card)] p-2">
+                      <div className="text-[10px] text-[var(--text-muted)]">출석일</div>
+                      <div className="num text-sm font-extrabold text-[var(--text-primary)]">
+                        {r.rhythm.activeDays}일
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[var(--bg-card)] p-2">
+                      <div className="text-[10px] text-[var(--text-muted)]">최장 스트릭</div>
+                      <div className="num text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                        {r.rhythm.longestWeeklyStreak}주
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[var(--bg-card)] p-2">
+                      <div className="text-[10px] text-[var(--text-muted)]">최장 공백</div>
+                      <div className="num text-sm font-extrabold text-amber-600 dark:text-amber-400">
+                        {r.rhythm.maxRestGapDays}일
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[10px] text-[var(--text-muted)] num">
+                      <span>새벽 {r.rhythm.goldenTimePct.dawn}%</span>
+                      <span>주간 {r.rhythm.goldenTimePct.day}%</span>
+                      <span>야라 {r.rhythm.goldenTimePct.night}%</span>
+                    </div>
+                    <div className="h-2 rounded-full overflow-hidden flex bg-[var(--border-color)]">
+                      <div
+                        className="bg-amber-400"
+                        style={{ width: `${r.rhythm.goldenTimePct.dawn}%` }}
+                      />
+                      <div
+                        className="bg-sky-500"
+                        style={{ width: `${r.rhythm.goldenTimePct.day}%` }}
+                      />
+                      <div
+                        className="bg-indigo-500"
+                        style={{ width: `${r.rhythm.goldenTimePct.night}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
