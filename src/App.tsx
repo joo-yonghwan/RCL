@@ -58,6 +58,7 @@ import type {
 import { CompareRhythmTab } from './views/CompareRhythmTab';
 import { EngineTab } from './views/EngineTab';
 import { GranFondoTab } from './views/GranFondoTab';
+import { computeDefaultTop5Crew, MyCrewTab } from './views/MyCrewTab';
 import { MyRideTab } from './views/MyRideTab';
 import { OverviewTab } from './views/OverviewTab';
 
@@ -129,6 +130,16 @@ function buildEmptyRiderFromUserDoc(
     color: String(u.color || '#FC4C02'),
     tagline: String(u.tagline || 'RCL 2027 크루원'),
     stravaConnected: Boolean(u.stravaConnected),
+    stravaAvatarUrl: typeof u.stravaAvatarUrl === 'string' ? u.stravaAvatarUrl : undefined,
+    stravaLocation: typeof u.stravaLocation === 'string' ? u.stravaLocation : undefined,
+    stravaBike: typeof u.stravaBike === 'string' ? u.stravaBike : undefined,
+    selectedCrewUids: Array.isArray(u.selectedCrewUids)
+      ? u.selectedCrewUids.filter((v): v is string => typeof v === 'string')
+      : undefined,
+    stravaFriendUids: Array.isArray(u.stravaFriendUids)
+      ? u.stravaFriendUids.filter((v): v is string => typeof v === 'string')
+      : undefined,
+    hasSavedCrewSelection: Boolean(u.hasSavedCrewSelection),
     shareInCrew: u.shareInCrew !== false,
     shareWkg: Boolean(u.shareWkg),
     lastSyncedAt: String(u.lastSyncedAt || '미연동'),
@@ -520,6 +531,89 @@ export function App() {
     return sampleRidersForSeason.find((r) => r.uid === CURRENT_USER_UID) ?? sampleRidersForSeason[0];
   }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole, sampleRidersForSeason]);
 
+  // Preview-mode local crew selection & friend list (live mode stores on Firestore users/{uid})
+  const [previewCrewState, setPreviewCrewState] = useState<{
+    selectedUids: string[];
+    hasSaved: boolean;
+    friendUids: string[];
+  }>(() => {
+    try {
+      const raw = localStorage.getItem('rcl.preview.crewSelection');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.selectedUids) && Array.isArray(parsed.friendUids)) {
+          return {
+            selectedUids: parsed.selectedUids.slice(0, 5),
+            hasSaved: Boolean(parsed.hasSaved),
+            friendUids: parsed.friendUids,
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      selectedUids: [],
+      hasSaved: false,
+      friendUids: ['rider-seoyeon', 'rider-junho', 'rider-doyun', 'rider-haeun'],
+    };
+  });
+
+  const effectiveStravaFriendUids = useMemo<string[]>(() => {
+    if (isLiveMode) return currentUser.stravaFriendUids ?? [];
+    return previewCrewState.friendUids;
+  }, [currentUser.stravaFriendUids, isLiveMode, previewCrewState.friendUids]);
+
+  const effectiveHasSavedCrewSelection = isLiveMode
+    ? Boolean(currentUser.hasSavedCrewSelection)
+    : previewCrewState.hasSaved;
+
+  const effectiveSelectedCrewUids = useMemo<string[]>(() => {
+    if (effectiveHasSavedCrewSelection) {
+      const raw = isLiveMode ? currentUser.selectedCrewUids ?? [] : previewCrewState.selectedUids;
+      return raw.filter((id) => id !== currentUser.uid && effectiveRiders.some((r) => r.uid === id)).slice(0, 5);
+    }
+    return computeDefaultTop5Crew(effectiveRiders, currentUser.uid, effectiveStravaFriendUids).selectedUids;
+  }, [
+    currentUser.selectedCrewUids,
+    currentUser.uid,
+    effectiveHasSavedCrewSelection,
+    effectiveRiders,
+    effectiveStravaFriendUids,
+    isLiveMode,
+    previewCrewState.selectedUids,
+  ]);
+
+  // Global filtered crew list: always includes currentUser + up to 5 selected crew members
+  const visibleCrewRiders = useMemo<RiderProfile[]>(() => {
+    const allowed = new Set<string>([currentUser.uid, ...effectiveSelectedCrewUids]);
+    const filtered = effectiveRiders.filter((r) => allowed.has(r.uid));
+    if (!filtered.some((r) => r.uid === currentUser.uid)) {
+      return [currentUser, ...filtered];
+    }
+    return filtered;
+  }, [currentUser, effectiveRiders, effectiveSelectedCrewUids]);
+
+  const handleSaveCrewSelection = async (selectedUids: string[], friendUids: string[]) => {
+    const cleanSelected = selectedUids.filter((id) => id !== currentUser.uid).slice(0, 5);
+    const cleanFriends = friendUids.filter((id) => id !== currentUser.uid);
+    if (isLiveMode) {
+      if (!(await ensureSignedInForWrite())) return;
+      await api.updateProfile({
+        selectedCrewUids: cleanSelected,
+        stravaFriendUids: cleanFriends,
+      });
+    } else {
+      const next = { selectedUids: cleanSelected, hasSaved: true, friendUids: cleanFriends };
+      setPreviewCrewState(next);
+      try {
+        localStorage.setItem('rcl.preview.crewSelection', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   const effectiveGranFondos = useMemo<GranFondoEvent[]>(() => {
     const prefix = `${seasonYear}-`;
     if (!isLiveMode) {
@@ -898,7 +992,7 @@ export function App() {
 
           {activeTab === 'overview' && (
             <OverviewTab
-              riders={effectiveRiders}
+              riders={visibleCrewRiders}
               currentUser={currentUser}
               granFondos={effectiveGranFondos}
               seasonYear={seasonYear}
@@ -917,7 +1011,7 @@ export function App() {
               events={effectiveGranFondos}
               selectedEventId={selectedEventId}
               onSelectEventId={setSelectedEventId}
-              riders={effectiveRiders}
+              riders={visibleCrewRiders}
               currentUser={currentUser}
               currentRole={effectiveRole}
               seasonYear={seasonYear}
@@ -936,7 +1030,7 @@ export function App() {
 
           {activeTab === 'compare' && (
             <CompareRhythmTab
-              riders={effectiveRiders}
+              riders={visibleCrewRiders}
               currentUserUid={currentUser.uid}
               seasonYear={seasonYear}
               theme={theme}
@@ -946,11 +1040,23 @@ export function App() {
 
           {activeTab === 'engine' && (
             <EngineTab
-              riders={effectiveRiders}
+              riders={visibleCrewRiders}
               currentUser={currentUser}
               seasonYear={seasonYear}
               theme={theme}
               onSelectMetricInfo={setActiveMetricInfoId}
+            />
+          )}
+
+          {activeTab === 'crew' && (
+            <MyCrewTab
+              allRiders={effectiveRiders}
+              currentUser={currentUser}
+              seasonYear={seasonYear}
+              savedSelectedUids={effectiveSelectedCrewUids}
+              hasSavedSelection={effectiveHasSavedCrewSelection}
+              stravaFriendUids={effectiveStravaFriendUids}
+              onSaveCrewSelection={handleSaveCrewSelection}
             />
           )}
 
@@ -986,6 +1092,18 @@ export function App() {
               onToggleFeedbackUpvote={handleToggleFeedbackUpvote}
               onUpdateFeedbackStatus={handleUpdateFeedbackStatus}
               onSelectMetricInfo={setActiveMetricInfoId}
+              signedInUser={
+                !IS_PREVIEW_HOST && fbUser
+                  ? {
+                      displayName: currentUser.name,
+                      email: fbUser.email || '',
+                    }
+                  : null
+              }
+              onSignIn={handleSignInClick}
+              onSignOut={() => {
+                signOutUser().catch(() => {});
+              }}
             />
           )}
         </Shell>

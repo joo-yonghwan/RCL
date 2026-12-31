@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { formatLocalSyncTime } from '../utils/formatTime';
 import {
+  Bike,
   Check,
   Clock,
   Lock,
+  LogOut,
+  MapPin,
   RefreshCw,
   ShieldCheck,
   Target,
@@ -15,6 +18,7 @@ import {
 import { FeedbackBoard } from '../components/FeedbackDrawer';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import { PILOT_STRAVA_LIMIT } from '../data/mock2027Data';
+import { APP_DEVELOPER, APP_VERSION } from '../version';
 import type {
   FeedbackCategory,
   FeedbackItem,
@@ -64,6 +68,9 @@ interface MyRideTabProps {
     adminNote?: string
   ) => Promise<void> | void;
   onSelectMetricInfo: (metricId: string) => void;
+  signedInUser?: { displayName: string; email: string } | null;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
 }
 
 export function MyRideTab({
@@ -91,6 +98,9 @@ export function MyRideTab({
   onToggleFeedbackUpvote,
   onUpdateFeedbackStatus,
   onSelectMetricInfo,
+  signedInUser,
+  onSignIn,
+  onSignOut,
 }: MyRideTabProps) {
   const [goalKm, setGoalKm] = useState(currentUser.goals2027.distanceKm);
   const [goalElev, setGoalElev] = useState(currentUser.goals2027.elevationM);
@@ -185,6 +195,93 @@ export function MyRideTab({
           ! {errorNotice}
         </div>
       )}
+
+      {/* 0. My Profile & Account (프로필사진 · 이름 · 자전거 · 지역 · 시즌 요약 · 로그아웃) */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            {currentUser.stravaAvatarUrl ? (
+              <img
+                src={currentUser.stravaAvatarUrl}
+                alt={currentUser.name}
+                className="w-12 h-12 rounded-full object-cover border-2 shrink-0"
+                style={{ borderColor: currentUser.color }}
+              />
+            ) : (
+              <div
+                className="w-12 h-12 rounded-full flex items-center justify-center text-white font-extrabold text-sm shrink-0"
+                style={{ backgroundColor: currentUser.color }}
+              >
+                {currentUser.initials}
+              </div>
+            )}
+
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="text-base font-extrabold text-[var(--text-primary)] truncate">
+                  {currentUser.name}
+                </h2>
+                {currentRole === 'admin' && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] whitespace-nowrap">
+                    크루장
+                  </span>
+                )}
+              </div>
+              {signedInUser?.email && (
+                <div className="text-[11px] text-[var(--text-muted)] truncate">
+                  {signedInUser.email}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <Bike className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
+                  <span className="truncate">{currentUser.stravaBike || '자전거 미등록'}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 min-w-0 text-[var(--text-muted)]">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{currentUser.stravaLocation || '지역 정보 없음'}</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--border-color)]">
+            <div className="flex items-center gap-3 text-xs num">
+              <div>
+                <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 누적 거리</div>
+                <div className="font-extrabold text-[var(--text-primary)] whitespace-nowrap">
+                  {Math.round(currentUser.totals.distanceKm).toLocaleString()} km
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 획득고도</div>
+                <div className="font-extrabold text-[var(--text-primary)] whitespace-nowrap">
+                  ↑{Math.round(currentUser.totals.elevationM).toLocaleString()} m
+                </div>
+              </div>
+            </div>
+
+            {signedInUser && onSignOut ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-rose-500/50 hover:text-rose-500 text-xs font-bold text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>로그아웃</span>
+              </button>
+            ) : !signedInUser && onSignIn ? (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Google 로그인</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </section>
 
       {/* 1. My 2027 Annual Goals + Pace Projection */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -692,7 +789,7 @@ export function MyRideTab({
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div>
           <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-            크루 앱 개선 요청 게시판
+            RCL 개선 요청 & 칭찬하기
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
             상단 GNB의 말풍선(💬) 버튼으로도 언제든 바로 열 수 있습니다
@@ -738,6 +835,22 @@ export function MyRideTab({
           </div>
         </section>
       )}
+
+      {/* 7. App Version & Developer Info */}
+      <footer className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)]/60 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-[#FC4C02] text-white font-black text-[10px] tracking-wider">
+            RCL
+          </span>
+          <span className="font-semibold text-[var(--text-secondary)]">RideCrew League</span>
+          <span className="num px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-primary)]">
+            {APP_VERSION}
+          </span>
+        </div>
+        <div className="text-[11px]">
+          Developer: <strong className="text-[var(--text-primary)]">{APP_DEVELOPER}</strong>
+        </div>
+      </footer>
     </div>
   );
 }

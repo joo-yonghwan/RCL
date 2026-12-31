@@ -7,11 +7,11 @@ import {
   Flag,
   LayoutDashboard,
   LogIn,
-  LogOut,
   MessageSquarePlus,
   Moon,
+  Settings,
   Sun,
-  UserCircle2,
+  Users,
 } from 'lucide-react';
 import type { TabId, ThemeMode } from '../types';
 
@@ -37,7 +37,7 @@ const TABS: { id: TabId; label: string; shortLabel: string; icon: typeof LayoutD
   { id: 'granfondo', label: '그란폰도', shortLabel: '그란폰도', icon: Flag },
   { id: 'compare', label: '비교·리듬', shortLabel: '비교·리듬', icon: BarChart3 },
   { id: 'engine', label: '엔진', shortLabel: '엔진', icon: Activity },
-  { id: 'myride', label: '내 기록', shortLabel: '내 기록', icon: UserCircle2 },
+  { id: 'crew', label: '내 크루', shortLabel: '내 크루', icon: Users },
 ];
 
 export function Shell({
@@ -53,7 +53,6 @@ export function Shell({
   lastSyncedLabel,
   signedInUser,
   onSignIn,
-  onSignOut,
   children,
 }: ShellProps) {
   return (
@@ -134,12 +133,12 @@ export function Shell({
             <button
               type="button"
               onClick={onOpenFeedback}
-              aria-label="크루 앱 개선 요청"
-              title="크루 앱 개선 요청"
+              aria-label="RCL 개선 요청 & 칭찬하기"
+              title="RCL 개선 요청 & 칭찬하기"
               className="relative inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <MessageSquarePlus className="w-4 h-4 text-[var(--brand)]" />
-              <span className="hidden xl:inline">개선요청</span>
+              <span className="hidden xl:inline">개선·칭찬</span>
               {openFeedbackCount > 0 && (
                 <span className="num absolute -top-1 -right-1 sm:static inline-flex items-center justify-center min-w-[15px] h-[15px] sm:min-w-[16px] sm:h-[16px] px-1 rounded-full bg-[var(--brand)] text-white text-[9px] sm:text-[10px] font-bold">
                   {openFeedbackCount}
@@ -158,23 +157,26 @@ export function Shell({
               <span className="hidden xl:inline">지표사전</span>
             </button>
 
-            {signedInUser ? (
-              <button
-                type="button"
-                onClick={onSignOut}
-                title={`${signedInUser.displayName} (${signedInUser.email}) — 로그아웃`}
-                className="inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-rose-500/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
-              >
-                <span className="max-w-[54px] sm:max-w-[76px] truncate hidden sm:inline">
-                  {signedInUser.displayName}
-                </span>
-                <LogOut className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-              </button>
-            ) : (
+            <button
+              type="button"
+              onClick={() => onChangeTab('myride')}
+              aria-label="설정 및 내 기록"
+              title="설정 · 내 기록"
+              className={`inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'myride'
+                  ? 'border-[#FC4C02] bg-[#FC4C02] text-white'
+                  : 'border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)]'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
+              <span className="hidden xl:inline">설정</span>
+            </button>
+
+            {!signedInUser && (
               <button
                 type="button"
                 onClick={onSignIn}
-                className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-3 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-[11px] sm:text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden sm:inline-flex items-center gap-1 h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-[11px] sm:text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>로그인</span>

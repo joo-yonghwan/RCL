@@ -277,8 +277,11 @@ async function syncStravaForUid(uid) {
   ]);
   const summary = nowDate.getUTCFullYear() >= 2027 ? summary2027 : summary2026;
 
-  // Fetch Strava athlete profile name (so Strava display name overrides Google account name)
+  // Fetch Strava athlete profile (name, avatar, location, primary bike gear)
   let stravaDisplayName = '';
+  let stravaAvatarUrl = '';
+  let stravaLocation = '';
+  let stravaBike = '';
   try {
     const athResp = await fetch('https://www.strava.com/api/v3/athlete', {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -286,9 +289,23 @@ async function syncStravaForUid(uid) {
     if (athResp.ok) {
       const athData = await athResp.json();
       stravaDisplayName = formatStravaName(athData);
+      const rawAvatar = String(athData.profile || athData.profile_medium || '').trim();
+      if (rawAvatar.startsWith('http://') || rawAvatar.startsWith('https://')) {
+        stravaAvatarUrl = rawAvatar;
+      }
+      stravaLocation = [athData.city, athData.state, athData.country]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
+        .join(', ');
+      if (Array.isArray(athData.bikes) && athData.bikes.length > 0) {
+        const primaryBike = athData.bikes.find((b) => b && b.primary) || athData.bikes[0];
+        if (primaryBike?.name) {
+          stravaBike = String(primaryBike.name).trim();
+        }
+      }
     }
   } catch {
-    // non-fatal; keep existing displayName
+    // non-fatal; keep existing profile fields
   }
 
   const userUpdates = {
@@ -300,6 +317,9 @@ async function syncStravaForUid(uid) {
     userUpdates.displayName = stravaDisplayName;
     userUpdates.initials = makeInitials(stravaDisplayName);
   }
+  if (stravaAvatarUrl) userUpdates.stravaAvatarUrl = stravaAvatarUrl;
+  if (stravaLocation) userUpdates.stravaLocation = stravaLocation;
+  if (stravaBike) userUpdates.stravaBike = stravaBike;
   await db.collection('users').doc(uid).set(userUpdates, { merge: true });
 
   // Match race-day Gran Fondo summaries
@@ -688,6 +708,27 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
     if (typeof req.body.shareInCrew === 'boolean') updates.shareInCrew = req.body.shareInCrew;
     if (typeof req.body.shareWkg === 'boolean') updates.shareWkg = req.body.shareWkg;
     if (typeof req.body.tagline === 'string') updates.tagline = req.body.tagline.trim().slice(0, 100);
+    if (Array.isArray(req.body.selectedCrewUids)) {
+      const cleaned = Array.from(
+        new Set(
+          req.body.selectedCrewUids
+            .filter((v) => typeof v === 'string' && v.trim() && v !== uid)
+            .map((v) => v.trim())
+        )
+      ).slice(0, 5);
+      updates.selectedCrewUids = cleaned;
+      updates.hasSavedCrewSelection = true;
+    }
+    if (Array.isArray(req.body.stravaFriendUids)) {
+      const cleanedFriends = Array.from(
+        new Set(
+          req.body.stravaFriendUids
+            .filter((v) => typeof v === 'string' && v.trim() && v !== uid)
+            .map((v) => v.trim())
+        )
+      ).slice(0, 100);
+      updates.stravaFriendUids = cleanedFriends;
+    }
 
     await db.collection('users').doc(uid).set(updates, { merge: true });
     const updated = (await db.collection('users').doc(uid).get()).data();
@@ -776,7 +817,7 @@ app.delete('/api/granfondos/:id', requireAuth, requireCrew, requireAdmin, async 
 // ---------- Crew Feedback Board ----------
 app.post('/api/feedback', requireAuth, requireCrew, async (req, res) => {
   try {
-    const category = ['metric', 'granfondo', 'ui', 'other'].includes(req.body?.category)
+    const category = ['praise', 'metric', 'granfondo', 'ui', 'other'].includes(req.body?.category)
       ? req.body.category
       : 'other';
     const title = String(req.body?.title || '').trim().slice(0, 120);
@@ -868,7 +909,7 @@ app.get('/api/strava/connect-url', requireAuth, requireCrew, (req, res) => {
     response_type: 'code',
     redirect_uri: redirectUri,
     approval_prompt: 'auto',
-    scope: 'read,activity:read',
+    scope: 'read,profile:read_all,activity:read',
     state,
   });
   return res.json({ url: `https://www.strava.com/oauth/authorize?${params.toString()}` });

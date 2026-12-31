@@ -1,6 +1,6 @@
 {
   "name": "rcl-ridecrew-league",
-  "version": "0.1.0",
+  "version": "0.8.21",
   "private": true,
   "type": "module",
   "scripts": {

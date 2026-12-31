@@ -577,6 +577,16 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
 
   const lastW = weekly[weekly.length - 1];
 
+  const mockGearMap: Record<string, { bike: string; location: string }> = {
+    'rider-minsu': { bike: 'Specialized S-Works Tarmac SL8', location: '서울, 대한민국' },
+    'rider-seoyeon': { bike: 'Pinarello Dogma F', location: '성남, 경기도' },
+    'rider-junho': { bike: 'Canyon Aeroad CFR', location: '용인, 경기도' },
+    'rider-doyun': { bike: 'Cervélo S5', location: '서울 송파구, 대한민국' },
+    'rider-haeun': { bike: 'Trek Émonda SLR 7', location: '하남, 경기도' },
+    'rider-jiwoo': { bike: 'Giant TCR Advanced Pro', location: '수원, 경기도' },
+  };
+  const mockGear = mockGearMap[cfg.uid] ?? { bike: 'Road Bike', location: '서울, 대한민국' };
+
   return {
     uid: cfg.uid,
     name: cfg.name,
@@ -585,9 +595,15 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
     color: cfg.color,
     tagline: cfg.tagline,
     stravaConnected: true,
+    stravaBike: mockGear.bike,
+    stravaLocation: mockGear.location,
+    stravaFriendUids:
+      cfg.uid === 'rider-minsu'
+        ? ['rider-seoyeon', 'rider-junho', 'rider-doyun', 'rider-haeun']
+        : undefined,
     shareInCrew: true,
     shareWkg: cfg.shareWkg,
-    lastSyncedAt: '2027-04-25 08:15',
+    lastSyncedAt: '2027-04-25T08:15:00+09:00',
     cacheExpiresAt: '2027-05-02',
     goals2027: {
       distanceKm: cfg.goalKm,

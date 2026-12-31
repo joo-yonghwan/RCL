@@ -77,6 +77,8 @@ export const api = {
     shareInCrew?: boolean;
     shareWkg?: boolean;
     tagline?: string;
+    selectedCrewUids?: string[];
+    stravaFriendUids?: string[];
   }) =>
     apiRequest<{ user: Record<string, unknown> }>('/api/me/profile', {
       method: 'PUT',

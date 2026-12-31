@@ -1,4 +1,4 @@
-export type TabId = 'overview' | 'granfondo' | 'compare' | 'engine' | 'myride';
+export type TabId = 'overview' | 'granfondo' | 'compare' | 'engine' | 'crew' | 'myride';
 export type CompareSubTab = 'style' | 'rhythm' | 'synergy';
 export type SeasonYear = 2026 | 2027;
 export type ThemeMode = 'light' | 'dark';
@@ -80,6 +80,12 @@ export interface RiderProfile {
   color: string;
   tagline: string;
   stravaConnected: boolean;
+  stravaAvatarUrl?: string;
+  stravaLocation?: string;
+  stravaBike?: string;
+  selectedCrewUids?: string[];
+  stravaFriendUids?: string[];
+  hasSavedCrewSelection?: boolean;
   shareInCrew: boolean;
   shareWkg: boolean;
   lastSyncedAt: string;
@@ -215,7 +221,7 @@ export interface GranFondoEvent {
   results: GranFondoResult[];
 }
 
-export type FeedbackCategory = 'metric' | 'granfondo' | 'ui' | 'other';
+export type FeedbackCategory = 'praise' | 'metric' | 'granfondo' | 'ui' | 'other';
 export type FeedbackStatus = 'received' | 'reviewing' | 'in_progress' | 'completed';
 
 export interface FeedbackItem {
