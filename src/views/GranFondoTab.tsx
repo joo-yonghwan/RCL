@@ -20,7 +20,7 @@ import {
   formatMinutes,
   SIMULATED_TODAY,
 } from '../data/mock2027Data';
-import type { GranFondoEvent, RiderProfile, ThemeMode, UserRole } from '../types';
+import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode, UserRole } from '../types';
 
 interface GranFondoTabProps {
   events: GranFondoEvent[];
@@ -29,6 +29,7 @@ interface GranFondoTabProps {
   riders: RiderProfile[];
   currentUser: RiderProfile;
   currentRole: UserRole;
+  seasonYear: SeasonYear;
   theme: ThemeMode;
   onToggleRsvp: (eventId: string, courseId: string) => void;
   onUpdateRsvpCourse: (eventId: string, courseId: string, targetTimeMin: number) => void;
@@ -53,6 +54,7 @@ export function GranFondoTab({
   riders,
   currentUser,
   currentRole,
+  seasonYear,
   theme,
   onToggleRsvp,
   onUpdateRsvpCourse,
@@ -66,7 +68,7 @@ export function GranFondoTab({
   );
 
   const dDay = event ? daysBetween(SIMULATED_TODAY, event.eventDate) : 0;
-  const isCompleted = dDay < 0 && event.results.length > 0;
+  const isCompleted = Boolean(event && dDay < 0 && event.results.length > 0);
   const [viewMode, setViewMode] = useState<'readiness' | 'results'>(
     isCompleted ? 'results' : 'readiness'
   );
@@ -87,11 +89,12 @@ export function GranFondoTab({
   const [newCutoff, setNewCutoff] = useState(7.5);
   const [newFeatured, setNewFeatured] = useState(false);
 
-  const myRsvp = event.rsvps.find((r) => r.uid === currentUser.uid);
-  const attendingRsvps = event.rsvps.filter((r) => r.attending);
+  const myRsvp = event?.rsvps.find((r) => r.uid === currentUser.uid);
+  const attendingRsvps = event ? event.rsvps.filter((r) => r.attending) : [];
 
   // Compute readiness for each attending rider
   const readinessRows = useMemo(() => {
+    if (!event) return [];
     return attendingRsvps
       .map((rsvp) => {
         const rider = riders.find((r) => r.uid === rsvp.uid);
@@ -107,7 +110,7 @@ export function GranFondoTab({
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => b.breakdown.totalScore - a.breakdown.totalScore);
-  }, [attendingRsvps, event.courses, riders]);
+  }, [attendingRsvps, event, riders]);
 
   const myReadiness = readinessRows.find((r) => r.rider.uid === currentUser.uid);
 
@@ -212,16 +215,17 @@ export function GranFondoTab({
 
   // Post-Race Results
   const sortedResults = useMemo(() => {
+    if (!event) return [];
     return [...event.results]
       .sort((a, b) => a.movingTimeMin - b.movingTimeMin)
       .map((res) => ({
         res,
         rider: riders.find((r) => r.uid === res.uid),
       }))
-      .filter((x): x is { res: typeof event.results[number]; rider: RiderProfile } =>
+      .filter((x): x is { res: GranFondoEvent['results'][number]; rider: RiderProfile } =>
         Boolean(x.rider)
       );
-  }, [event.results, riders]);
+  }, [event, riders]);
 
   // Chart 4: Post-Race Stacked Time (Moving + Rest/Aid) & Avg Speed
   const resultChartOption = useMemo<echarts.EChartsOption>(() => {
@@ -372,7 +376,7 @@ export function GranFondoTab({
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 flex-1">
           {events.map((ev) => {
             const diff = daysBetween(SIMULATED_TODAY, ev.eventDate);
-            const active = ev.id === event.id;
+            const active = ev.id === event?.id;
             return (
               <button
                 key={ev.id}
@@ -427,6 +431,20 @@ export function GranFondoTab({
         )}
       </div>
 
+      {!event ? (
+        <section className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-card)] p-8 sm:p-10 text-center space-y-2">
+          <div className="w-11 h-11 mx-auto rounded-2xl bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center">
+            <Flag className="w-5 h-5" />
+          </div>
+          <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+            {seasonYear}년 그란폰도 없음
+          </h3>
+          <p className="text-xs text-[var(--text-muted)]">
+            {seasonYear}년에 등록된 그란폰도 대회가 없습니다. 상단 연도 뱃지를 2027로 전환하거나 새 대회를 추가해 보세요.
+          </p>
+        </section>
+      ) : (
+        <>
       {/* 2. Selected Event Header + RSVP Controls */}
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
@@ -752,6 +770,9 @@ export function GranFondoTab({
             </>
           )}
         </div>
+      )}
+
+        </>
       )}
 
       {/* Admin Only: Add New Gran Fondo Modal */}

@@ -303,6 +303,7 @@ export function App() {
         setAuthReady(true);
         return;
       }
+      setAuthReady(false);
       try {
         const res = await api.bootstrap();
         setStravaConfigured(Boolean(res.stravaConfigured));
@@ -494,16 +495,24 @@ export function App() {
   }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole, sampleRidersForSeason]);
 
   const effectiveGranFondos = useMemo<GranFondoEvent[]>(() => {
-    if (!isLiveMode) return INITIAL_GRAN_FONDOS;
-    if (liveGfDocs.length === 0) {
-      return INITIAL_GRAN_FONDOS.map((ev) => ({ ...ev, rsvps: [], results: [] }));
+    const prefix = `${seasonYear}-`;
+    if (!isLiveMode) {
+      return INITIAL_GRAN_FONDOS.filter((ev) => ev.eventDate.startsWith(prefix));
     }
-    return liveGfDocs.map((ev) => ({
+    const seasonLive = liveGfDocs.filter((ev) => ev.eventDate.startsWith(prefix));
+    if (seasonLive.length === 0) {
+      return INITIAL_GRAN_FONDOS.filter((ev) => ev.eventDate.startsWith(prefix)).map((ev) => ({
+        ...ev,
+        rsvps: [],
+        results: [],
+      }));
+    }
+    return seasonLive.map((ev) => ({
       ...ev,
       rsvps: liveRsvps.filter((r) => r.eventId === ev.id),
       results: liveResults.filter((r) => r.eventId === ev.id),
     }));
-  }, [isLiveMode, liveGfDocs, liveResults, liveRsvps]);
+  }, [isLiveMode, liveGfDocs, liveResults, liveRsvps, seasonYear]);
 
   const effectiveFeedback = isLiveMode ? liveFeedback : INITIAL_FEEDBACK;
   const effectiveInvites = isLiveMode ? liveInvites : INITIAL_INVITES;
@@ -710,6 +719,19 @@ export function App() {
     [isLiveMode, liveUserDocs]
   );
 
+  if (!IS_PREVIEW_HOST && !authReady) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-page)] text-[var(--text-primary)]">
+        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FC4C02] to-[#e03e00] text-white flex items-center justify-center shadow-lg shadow-[#FC4C02]/30 font-black text-lg tracking-tight animate-pulse">
+          RCL
+        </div>
+        <div className="text-xs font-semibold text-[var(--text-muted)]">
+          RideCrew League 불러오는 중...
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <div
@@ -825,6 +847,7 @@ export function App() {
               riders={effectiveRiders}
               currentUser={currentUser}
               currentRole={effectiveRole}
+              seasonYear={seasonYear}
               theme={theme}
               onToggleRsvp={handleToggleRsvp}
               onUpdateRsvpCourse={handleUpdateRsvpCourse}
