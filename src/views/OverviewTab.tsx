@@ -414,17 +414,31 @@ export function OverviewTab({
                   {featuredAttendees.slice(0, 5).map((rsvp) => {
                     const rider = attendancePool.find((r) => r.uid === rsvp.uid);
                     if (!rider) return null;
-                    return (
+                    return rider.stravaAvatarUrl ? (
+                      <img
+                        key={rider.uid}
+                        src={rider.stravaAvatarUrl}
+                        alt={rider.name}
+                        title={`${rider.name} 참석`}
+                        style={{ borderColor: rider.color }}
+                        className="w-7 h-7 rounded-full object-cover border-2 shadow-xs shrink-0 bg-[var(--bg-subtle)]"
+                      />
+                    ) : (
                       <span
                         key={rider.uid}
                         title={`${rider.name} 참석`}
                         style={{ backgroundColor: rider.color }}
-                        className="w-7 h-7 rounded-full text-[10px] font-bold text-white flex items-center justify-center shadow-xs"
+                        className="w-7 h-7 rounded-full text-[10px] font-bold text-white flex items-center justify-center shadow-xs shrink-0"
                       >
                         {rider.initials}
                       </span>
                     );
                   })}
+                  {featuredAttendees.length > 5 && (
+                    <span className="num w-7 h-7 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[10px] font-extrabold text-[var(--text-secondary)] flex items-center justify-center shrink-0">
+                      +{featuredAttendees.length - 5}
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs">
                   <div className="font-bold text-[var(--text-primary)] num">
