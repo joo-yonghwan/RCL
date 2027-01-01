@@ -244,7 +244,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
               파워미터 · 심박계 실측 데이터 자동 집계
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              실측 파워미터(<code className="font-mono">device_watts: true</code>) {powerRiders.length}명 · 심박계 {hrRiders.length}명 자동 반영 (센서 미보유 멤버는 — 표시)
+              실측 파워미터(<code className="font-mono">device_watts: true</code>) {powerRiders.length}명 · 심박계 {hrRiders.length}명 자동 반영 (센서 미보유 크루원은 — 표시)
             </p>
           </div>
         </div>
@@ -649,6 +649,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                       className="w-2.5 h-2.5 rounded-full"
                       style={{ backgroundColor: r.color }}
                     />
+                    {r.uid === currentUser.uid && <MeBadge />}
                     <span className="text-xs font-bold text-[var(--text-primary)]">{r.name}</span>
                   </div>
                   {r.sensor.hasHr ? (

@@ -1012,6 +1012,7 @@ app.delete('/api/admin/users/:uid', requireAuth, requireCrew, requireAdmin, asyn
     }
     await purgeUserStravaData(targetUid).catch(() => {});
     await Promise.all([
+      db.collection('seasonSummaries').doc(`2025_${targetUid}`).delete().catch(() => {}),
       db.collection('seasonSummaries').doc(`2026_${targetUid}`).delete().catch(() => {}),
       db.collection('seasonSummaries').doc(`2027_${targetUid}`).delete().catch(() => {}),
       db.collection('userPrivateSettings').doc(targetUid).delete().catch(() => {}),

@@ -1,13 +1,20 @@
-import { Eye, KeyRound, LogIn } from 'lucide-react';
+import { ExternalLink, Eye, KeyRound, LogIn } from 'lucide-react';
 
 interface LandingGateProps {
   open: boolean;
   onSignIn: () => void;
   onPreview: () => void;
   errorMessage?: string | null;
+  externalUrl?: string;
 }
 
-export function LandingGate({ open, onSignIn, onPreview, errorMessage }: LandingGateProps) {
+export function LandingGate({
+  open,
+  onSignIn,
+  onPreview,
+  errorMessage,
+  externalUrl,
+}: LandingGateProps) {
   if (!open) return null;
 
   return (
@@ -42,9 +49,25 @@ export function LandingGate({ open, onSignIn, onPreview, errorMessage }: Landing
         {errorMessage && (
           <div
             role="alert"
-            className="rounded-xl border border-[#FC4C02]/40 bg-[var(--brand-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] text-left"
+            className="rounded-xl border border-[#FC4C02]/40 bg-[var(--brand-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] text-left space-y-2"
           >
-            {errorMessage}
+            <div>{errorMessage}</div>
+            {externalUrl && (
+              <div className="space-y-1.5 pt-1 border-t border-[#FC4C02]/25">
+                <p className="text-[11px] font-medium text-[var(--text-secondary)] leading-snug">
+                  카카오톡·밴드·인스타그램 등 인앱 브라우저에서는 Google 로그인이 제한될 수 있습니다. 아래 버튼으로 외부 브라우저(Chrome·Safari)에서 열어 주세요.
+                </p>
+                <a
+                  href={externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white text-xs font-bold transition-colors"
+                >
+                  <span>외부 브라우저(새 창)에서 열기</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
           </div>
         )}
 

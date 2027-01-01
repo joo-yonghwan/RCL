@@ -108,7 +108,10 @@ export function GranFondoTab({
 
   // Add Gran Fondo modal form state (Admin only)
   const [newTitle, setNewTitle] = useState('');
-  const [newDate, setNewDate] = useState('2027-09-18');
+  const [newDate, setNewDate] = useState(`${seasonYear}-09-18`);
+  useEffect(() => {
+    setNewDate(`${seasonYear}-09-18`);
+  }, [seasonYear]);
   const [newLocation, setNewLocation] = useState('');
   const [newCourseName, setNewCourseName] = useState('그란폰도 (135km)');
   const [newDist, setNewDist] = useState('135');
@@ -719,7 +722,7 @@ export function GranFondoTab({
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                내 비교 크루 ({crewAttendingRsvps.length})
+                내 크루 ({crewAttendingRsvps.length})
               </button>
             </div>
           </div>
@@ -727,7 +730,7 @@ export function GranFondoTab({
           {attendingRsvps.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">
               {attendanceScope === 'crew' && allAttendingRsvps.length > 0
-                ? `내 비교 크루 중 참석자는 없지만, 전체 RCL에서는 ${allAttendingRsvps.length}명이 참석 예정입니다.`
+                ? `내 크루 중 참석자는 없지만, 전체 RCL에서는 ${allAttendingRsvps.length}명이 참석 예정입니다.`
                 : '아직 참석 신청한 크루원이 없습니다. 위 [참석 신청] 버튼으로 첫 참가자가 되어보세요!'}
             </p>
           ) : (
@@ -961,11 +964,14 @@ export function GranFondoTab({
                             {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}`}
                           </td>
                           <td className="py-2.5 px-3 font-bold text-[var(--text-primary)] whitespace-nowrap">
-                            <span
-                              className="inline-block w-2 h-2 rounded-full mr-1.5"
-                              style={{ backgroundColor: rider.color }}
-                            />
-                            {rider.name}
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className="inline-block w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: rider.color }}
+                              />
+                              {rider.uid === currentUser.uid && <MeBadge />}
+                              <span>{rider.name}</span>
+                            </span>
                           </td>
                           <td className="py-2.5 px-3 text-right num font-bold text-[var(--text-primary)]">
                             {formatMinutes(res.movingTimeMin)}

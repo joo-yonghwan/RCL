@@ -32,7 +32,7 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
   },
   movingTime: {
     id: 'movingTime',
-    name: '총 안장위 앉은시간',
+    name: '총 안장위 앉은시간 (이동시간)',
     shortLabel: '총 안장위 앉은시간',
     category: 'basic',
     categoryLabel: '기본 지표',
@@ -46,7 +46,7 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
   },
   goalProbability: {
     id: 'goalProbability',
-    name: '연간 목표 & 연말 달성 가능성',
+    name: '연간 목표 & 성공 가능성',
     shortLabel: '목표 달성 가능성',
     category: 'basic',
     categoryLabel: '기본 지표',
@@ -54,10 +54,11 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
     meaning: '1월 1일부터 오늘까지의 누적 실적(A)과 설정한 연간 목표(G)를 바탕으로, 12월 31일 시점에 목표를 달성할 확률을 계산합니다. 연초 며칠의 기록만으로 0%나 100%로 극단화되지 않도록 14일 베이지안 평활 페이스와 남은 기간 불확실성을 함께 반영합니다.',
     formula: '보정 일페이스 v = (A + G×14/D) ÷ (d+14) · 예상치 P = A + v×(D-d) · 불확실성 σ = 0.15 + 0.35×(1-d/D) · z = (P/G - 1) ÷ σ · 확률 = 100 ÷ (1 + e^(-1.7z))',
     interpretation: [
-      'd = 1월 1일부터 경과 일수, D = 해당 연도 총 일수(365/366일), A ≥ G 도달 시 즉시 100%, 진행 시즌 실적 0이면 0%',
+      'd = 1월 1일부터 경과 일수, D = 해당 연도 총 일수(365/366일), A ≥ G 도달 시 즉시 100%, 진행 시즌 실적 0이면 「알수없음」으로 표시',
       '목표 페이스(R = P/G = 1.0)를 정확히 따라가면 50%, 여유 있게 앞서면 70~95%, 뒤처지면 10~40%로 부드럽게 표시',
       '남은 기간이 긴 연초에는 불확실성(σ 최대 0.50)이 커서 변동 여지를 두고, 연말로 갈수록(σ 최소 0.15) 실제 달성에 수렴',
       '이미 종료된 과거 시즌(2025·2026)은 예측 확률(%)이 아닌 최종 결과 「달성 / 미달성」으로 표시',
+      '오버뷰는 14일 베이지안 평활 페이스(보정 연말 예상), 크루 시너지·설정은 단순 일평균 선형 페이스(연말 예상)를 사용합니다.',
     ],
   },
   cyclingTenure: {
@@ -162,6 +163,21 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
       '로라 장인 (실내 50% 이상): 즈위프트·스마트로라 기반으로 꾸준한 실내 훈련을 쌓는 유형',
     ],
   },
+  riderDna: {
+    id: 'riderDna',
+    name: '라이더 DNA 6축 레이더',
+    shortLabel: '라이더 DNA',
+    category: 'style',
+    categoryLabel: '라이딩 스타일',
+    unit: '점 / 100',
+    meaning: '현재 선택된 크루 내에서 각 분야 최고 기록을 100점으로 정규화해 6개 기본 축(누적 거리 · 획득고도 · 평균 평속 · 꾸준함 · 최장 거리 · 업힐 밀도)을 비교하는 밸런스 레이더입니다.',
+    formula: '각 축 점수 = (내 기록 ÷ 크루 최고 기록) × 100',
+    interpretation: [
+      '육각형 면적이 넓을수록 크루 내 전반적인 라이딩 볼륨·기량이 고르게 높음',
+      '특정 꼭짓점이 100에 가까우면 해당 축의 크루 내 최상위 특화 강점을 의미',
+      '라이더 클래스 6축 레이더는 주행 성향·파워/심박 기반 스타일(클라이머·펀처 등)을 분석하고, DNA 레이더는 기본 시즌 기록 상대 위치를 비교합니다.',
+    ],
+  },
   riderClass: {
     id: 'riderClass',
     name: '라이더 클래스 6축 (성향 · 역량)',
@@ -202,7 +218,7 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
     category: 'rhythm',
     categoryLabel: '리듬·꾸준함',
     unit: '일 / 주',
-    meaning: '해당 시즌 실제 안장에 오른 출석일수, 빠지지 않고 이어간 연속 주수(Streak), 가장 오래 쉰 공백일(Max Rest Gap)입니다.',
+    meaning: '해당 시즌 로드·실내를 통합한 총 라이딩 횟수, 실제 안장에 오른 출석일수, 빠지지 않고 이어간 연속 주수(Streak), 가장 오래 쉰 공백일(Max Rest Gap)입니다.',
     formula: '출석일수 · 최장 연속 활동 주수 · 활동 간 최대 간격(일)',
     interpretation: [
       '최장 공백일 7일 이하: 기복 없는 철벽 루틴 유지',
@@ -279,7 +295,8 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
     formula: '연말 예상 = 시즌 일평균 페이스 × 365일 · 추월 예상 = 거리차 ÷ 최근 4주 주간 페이스차',
     interpretation: [
       '종료된 과거 시즌(2025·2026)은 예측 대신 최종 확정 누적 기록으로 결산 표시',
-      '상위 멤버보다 최근 4주 주간 페이스가 빠를 때 추월 예상일이 표시됨',
+      '상위 크루원보다 최근 4주 주간 페이스가 빠를 때 추월 예상일이 표시됨 (크루 시너지 탭은 최대 52주 이내, 오버뷰는 16주 이내 추월 예정만 표시)',
+      '크루 시너지·설정의 단순 선형 「연말 예상」과 오버뷰의 14일 베이지안 「보정 연말 예상」은 연초 변동성 보정 여부에 따라 다를 수 있음',
     ],
   },
   packRatio: {

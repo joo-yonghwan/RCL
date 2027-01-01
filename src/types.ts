@@ -2,6 +2,7 @@ export type TabId = 'overview' | 'granfondo' | 'compare' | 'engine' | 'crew' | '
 export type CompareSubTab = 'style' | 'rhythm' | 'synergy';
 export type SeasonYear = 2025 | 2026 | 2027;
 export type ThemeMode = 'light' | 'dark';
+export type MobileFontSize = 'small' | 'large';
 export type UserRole = 'admin' | 'member';
 export type ApprovalStatus = 'approved' | 'pending_approval' | 'rejected' | 'code_required';
 

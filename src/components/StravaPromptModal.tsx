@@ -62,7 +62,7 @@ export function StravaPromptModal({
                   : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
               }`}
             >
-              {isReauthMode ? 'Strava 권한 재연동 필요' : stravaConnected ? 'RCL 크루 멤버' : '가입 승인 완료!'}
+              {isReauthMode ? 'Strava 권한 재연동 필요' : stravaConnected ? 'RCL 크루원' : '가입 승인 완료!'}
             </span>
             <h3
               id="strava-prompt-title"

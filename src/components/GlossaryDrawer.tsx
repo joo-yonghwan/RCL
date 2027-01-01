@@ -10,13 +10,13 @@ interface GlossaryDrawerProps {
 
 const CATEGORIES: { id: 'all' | MetricCategory; label: string }[] = [
   { id: 'all', label: '전체' },
-  { id: 'basic', label: '기본' },
-  { id: 'style', label: '스타일·실력' },
-  { id: 'rhythm', label: '리듬·컨디션' },
+  { id: 'basic', label: '기본 지표' },
+  { id: 'style', label: '라이딩 스타일' },
+  { id: 'rhythm', label: '리듬·꾸준함' },
   { id: 'synergy', label: '크루 시너지' },
-  { id: 'power', label: '파워미터' },
-  { id: 'hr', label: '심박계' },
-  { id: 'combined', label: '파워+심박' },
+  { id: 'power', label: '파워 엔진' },
+  { id: 'hr', label: '심박 강도' },
+  { id: 'combined', label: '엔진 성장' },
   { id: 'granfondo', label: '그란폰도' },
 ];
 

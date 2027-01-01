@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Target,
   Trash2,
+  Type,
   UserCheck,
   Users,
   X,
@@ -36,6 +37,7 @@ import type {
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
+  MobileFontSize,
   PendingApprovalUser,
   RiderProfile,
   SeasonYear,
@@ -100,6 +102,8 @@ interface MyRideTabProps {
   onSignOut?: () => void;
   onEnterPreview?: () => void;
   used2026GoalDefault?: boolean;
+  mobileFontSize: MobileFontSize;
+  onChangeMobileFontSize: (size: MobileFontSize) => void;
 }
 
 export function MyRideTab({
@@ -133,6 +137,8 @@ export function MyRideTab({
   onSignOut,
   onEnterPreview,
   used2026GoalDefault,
+  mobileFontSize,
+  onChangeMobileFontSize,
 }: MyRideTabProps) {
   const todayKst = useMemo(() => {
     const kst = new Date(Date.now() + 9 * 3600 * 1000);
@@ -1281,7 +1287,7 @@ export function MyRideTab({
             RCL 개선 요청 & 칭찬하기
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
-            상단 GNB의 말풍선(💬) 버튼으로도 언제든 바로 열 수 있습니다
+            <NoticeText text="화면 상단 오른쪽에서 3번째 아이콘 {FEEDBACK_ICON} 으로도 언제든 바로 열 수 있습니다" />
           </p>
         </div>
         <FeedbackBoard
@@ -1416,6 +1422,60 @@ export function MyRideTab({
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* 7.5. Mobile-only Font Size Setting (below Notice Archive) */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] shrink-0 mt-0.5">
+              <Type className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                모바일 화면 글꼴 크기
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                모바일 화면 전용 설정입니다 (PC·태블릿 화면에는 적용되지 않습니다).
+              </p>
+            </div>
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-label="모바일 화면 글꼴 크기"
+            className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-color)] self-stretch sm:self-auto shrink-0"
+          >
+            {(
+              [
+                { id: 'small', label: '작게 (기본)' },
+                { id: 'large', label: '크게' },
+              ] as const
+            ).map((opt) => {
+              const active = mobileFontSize === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onChangeMobileFontSize(opt.id)}
+                  className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#FC4C02] text-white shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-[var(--bg-page)]/70 border border-[var(--border-color)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+          <span className="font-bold text-[var(--text-primary)]">미리보기:</span> 오늘도 안전한 라이딩 되세요! {seasonYear} 시즌 누적 거리 · 획득고도
         </div>
       </section>
 

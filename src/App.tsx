@@ -67,6 +67,7 @@ import type {
   PendingApprovalUser,
   RiderProfile,
   RideSessionFingerprint,
+  MobileFontSize,
   SeasonYear,
   TabId,
   ThemeMode,
@@ -97,6 +98,18 @@ function getInitialTheme(): ThemeMode {
     return 'dark';
   }
   return 'light';
+}
+
+const MOBILE_FONT_SIZE_KEY = 'rcl.mobileFontSize';
+
+function getInitialMobileFontSize(): MobileFontSize {
+  try {
+    const saved = localStorage.getItem(MOBILE_FONT_SIZE_KEY);
+    if (saved === 'large') return 'large';
+  } catch {
+    // ignore
+  }
+  return 'small';
 }
 
 function buildEmptyRiderFromUserDoc(
@@ -330,6 +343,7 @@ function getDefaultSeasonYear(): SeasonYear {
 
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [mobileFontSize, setMobileFontSize] = useState<MobileFontSize>(getInitialMobileFontSize);
   const [seasonYear, setSeasonYear] = useState<SeasonYear>(getDefaultSeasonYear);
   const initialStravaCallbackRef = useRef<boolean>(
     typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('strava'))
@@ -421,6 +435,15 @@ export function App() {
       metaTheme.setAttribute('content', headerBg);
     }
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('rcl-font-large', mobileFontSize === 'large');
+    try {
+      localStorage.setItem(MOBILE_FONT_SIZE_KEY, mobileFontSize);
+    } catch {
+      // ignore
+    }
+  }, [mobileFontSize]);
 
   // Surface Strava callback redirect status if present and clean URL query params so mobile shortcuts always open Overview
   useEffect(() => {
@@ -903,12 +926,6 @@ export function App() {
         ? INITIAL_GRAN_FONDOS_2026
         : INITIAL_GRAN_FONDOS;
 
-  // Keep selectedEventId in sync when switching seasonYear
-  useEffect(() => {
-    const list = sampleGranFondosForSeason;
-    setSelectedEventId((cur) => (list.some((e) => e.id === cur) ? cur : list[0]?.id || cur));
-  }, [seasonYear, sampleGranFondosForSeason]);
-
   // Compose live riders (strictly real crew members only — no virtual/sample users in live mode)
   const liveRiders = useMemo<RiderProfile[]>(() => {
     return Object.values(liveUserDocs).map((u) => {
@@ -1096,6 +1113,13 @@ export function App() {
       results: liveResults.filter((r) => r.eventId === ev.id),
     }));
   }, [isLiveMode, liveGfDocs, liveResults, liveRsvps, sampleGranFondosForSeason, seasonYear]);
+
+  // Keep selectedEventId in sync with active season events in both live and preview modes
+  useEffect(() => {
+    setSelectedEventId((cur) =>
+      effectiveGranFondos.some((e) => e.id === cur) ? cur : effectiveGranFondos[0]?.id || cur
+    );
+  }, [seasonYear, effectiveGranFondos]);
 
   const effectiveFeedback = isLiveMode ? liveFeedback : INITIAL_FEEDBACK;
 
@@ -1541,7 +1565,7 @@ export function App() {
           )}
 
           {IS_PREVIEW_HOST ? (
-            <div className="sticky top-[57px] z-30 mb-3 rounded-xl border border-[#FC4C02]/35 bg-[var(--bg-card)]/95 backdrop-blur-md px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+            <div className="mb-3 rounded-xl border border-[#FC4C02]/35 bg-[var(--bg-card)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
               <span className="text-[var(--text-secondary)]">
                 <strong className="text-[var(--brand)]">미리보기 사이트</strong> · Google 로그인 후 초대 코드를 받아 실제 RCL 크루에 참여할 수 있습니다.
               </span>
@@ -1554,7 +1578,7 @@ export function App() {
               </a>
             </div>
           ) : previewMode && fbUser && isCrewApproved ? (
-            <div className="sticky top-[57px] z-30 mb-3 rounded-xl border border-[#FC4C02]/45 bg-[var(--bg-card)]/95 backdrop-blur-md px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+            <div className="mb-3 rounded-xl border border-[#FC4C02]/45 bg-[var(--bg-card)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
               <span className="text-[var(--text-secondary)]">
                 <strong className="text-[var(--brand)]">미리보기 모드</strong> · {seasonYear} 시즌 샘플 데이터로 둘러보는 중입니다.
               </span>
@@ -1567,7 +1591,7 @@ export function App() {
               </button>
             </div>
           ) : !fbUser && previewMode ? (
-            <div className="sticky top-[57px] z-30 mb-3 rounded-xl border border-[#FC4C02]/35 bg-[var(--bg-card)]/95 backdrop-blur-md px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+            <div className="mb-3 rounded-xl border border-[#FC4C02]/35 bg-[var(--bg-card)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
               <span className="text-[var(--text-secondary)]">
                 <strong className="text-[var(--brand)]">미리보기 중</strong> · Google 로그인 후 이메일로 <strong className="text-[var(--text-primary)]">초대 코드</strong>를 받아 RCL에 참여할 수 있습니다.
               </span>
@@ -1587,13 +1611,17 @@ export function App() {
               {isLiveMode &&
                 liveUsersLoaded &&
                 !overviewSyncNoticeDismissed &&
-                (needsStravaReauth || needsStravaSync) && (
+                (!currentUser.stravaConnected || needsStravaReauth || needsStravaSync) && (
                   <div className="mb-3 rounded-2xl border border-[#FC4C02]/40 bg-[var(--brand-soft)]/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
                     <div className="text-[var(--text-primary)] leading-relaxed">
                       <span className="inline-block font-extrabold text-[var(--brand)] mr-1.5">
-                        [공지]
+                        {!currentUser.stravaConnected ? '[안내]' : '[공지]'}
                       </span>
-                      {needsStravaReauth ? (
+                      {!currentUser.stravaConnected ? (
+                        <span>
+                          <strong>Strava 계정</strong>을 연동하면 내 기록과 크루 순위가 자동으로 집계됩니다.
+                        </span>
+                      ) : needsStravaReauth ? (
                         <span>
                           비공개(나만 보기) 라이딩 기록과 자전거(gear)·프로필 정보를 빠짐없이 불러오려면{' '}
                           <strong>Strava 권한 재연동</strong>이 필요합니다.
@@ -1606,7 +1634,24 @@ export function App() {
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {needsStravaReauth ? (
+                      {!currentUser.stravaConnected ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await handleConnectStrava();
+                            } catch (err) {
+                              setAuthBanner({
+                                message:
+                                  err instanceof Error ? err.message : 'Strava 연동에 실패했습니다.',
+                              });
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          Strava 연동하기
+                        </button>
+                      ) : needsStravaReauth ? (
                         <button
                           type="button"
                           onClick={async () => {
@@ -1805,6 +1850,8 @@ export function App() {
                   : undefined
               }
               used2026GoalDefault={used2026GoalDefault}
+              mobileFontSize={mobileFontSize}
+              onChangeMobileFontSize={setMobileFontSize}
             />
           )}
         </Shell>
@@ -1815,6 +1862,7 @@ export function App() {
         onSignIn={handleSignInClick}
         onPreview={() => setPreviewMode(true)}
         errorMessage={authBanner?.message}
+        externalUrl={authBanner?.externalUrl}
       />
 
       <MetricInfoModal

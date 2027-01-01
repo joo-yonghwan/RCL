@@ -1178,7 +1178,7 @@ export function CompareRhythmTab({
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">
                   라이더 DNA 6축 레이더
                 </h3>
-                <MetricInfoButton metricId="gradeAdjustedSpeed" onSelect={onSelectMetricInfo} />
+                <MetricInfoButton metricId="riderDna" onSelect={onSelectMetricInfo} />
               </div>
               <p className="text-xs text-[var(--text-muted)]">
                 크루 최고치=100 기준 정규화 비교 (선택된 {selectedRiders.length}명)
@@ -1715,7 +1715,7 @@ export function CompareRhythmTab({
         <div className="space-y-4">
           {/* Wrapper so calendarScope chips stay sticky through Calendar + GoldenTime matrices */}
           <div className="space-y-4">
-            <div className="sticky top-[calc(7.35rem+env(safe-area-inset-top))] sm:top-[calc(8.15rem+env(safe-area-inset-top))] z-20 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/95 backdrop-blur-sm border-b border-[var(--border-color)]/60">
+            <div className="sticky top-[calc(var(--rcl-rhythm-sticky-top)+env(safe-area-inset-top))] z-20 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/95 backdrop-blur-sm border-b border-[var(--border-color)]/60">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
                 {activeRiders
                   .filter((r) => r.uid === currentUserUid)
@@ -1840,7 +1840,7 @@ export function CompareRhythmTab({
             </div>
 
             {/* Sticky Scope Selector Chips (Self first, other riders, Crew total rightmost) */}
-            <div className="sticky top-[calc(7.35rem+env(safe-area-inset-top))] sm:top-[calc(8.15rem+env(safe-area-inset-top))] z-20 -mx-4 px-4 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-card)]/95 backdrop-blur-sm border-y border-[var(--border-color)]/60">
+            <div className="sticky top-[calc(var(--rcl-rhythm-sticky-top)+env(safe-area-inset-top))] z-20 -mx-4 px-4 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-card)]/95 backdrop-blur-sm border-y border-[var(--border-color)]/60">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
                 {activeRiders
                   .filter((r) => r.uid === currentUserUid)
@@ -1915,52 +1915,81 @@ export function CompareRhythmTab({
           </section>
 
           {/* Eddington Mission Board */}
-          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center gap-1.5">
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                에딩턴 수(E) & 다음 E+1 미션 보드
-              </h3>
-              <MetricInfoButton metricId="eddington" onSelect={onSelectMetricInfo} />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {[...activeRiders]
-                .sort((a, b) => b.rhythm.eddingtonE - a.rhythm.eddingtonE)
-                .map((r) => (
-                  <div
-                    key={r.uid}
-                    className="rounded-xl bg-[var(--bg-subtle)]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: r.color }}
-                      />
-                      {r.uid === currentUserUid && <MeBadge />}
-                      <span className="font-bold text-[var(--text-primary)] truncate">{r.name}</span>
-                      <span className="num px-2 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-color)] font-extrabold text-[var(--brand)] shrink-0">
-                        E = {r.rhythm.eddingtonE}
-                      </span>
-                    </div>
-                    <span className="num whitespace-nowrap text-[11px] text-[var(--text-secondary)] shrink-0">
-                      {r.rhythm.eddingtonE + 1}km↑{' '}
-                      <strong className="text-[var(--text-primary)]">
-                        {r.rhythm.eddingtonNextDaysNeeded}일
-                      </strong>{' '}
-                      남음
-                    </span>
-                  </div>
-                ))}
-            </div>
-          </section>
+          {(() => {
+            const isPastRhythmSeason = seasonYear < new Date().getFullYear();
+            return (
+              <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    {isPastRhythmSeason
+                      ? `${seasonYear} 에딩턴 수(E) 최종 결산`
+                      : '에딩턴 수(E) & 다음 E+1 미션 보드'}
+                  </h3>
+                  <MetricInfoButton metricId="eddington" onSelect={onSelectMetricInfo} />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {[...activeRiders]
+                    .sort((a, b) => b.rhythm.eddingtonE - a.rhythm.eddingtonE)
+                    .map((r) => (
+                      <div
+                        key={r.uid}
+                        className="rounded-xl bg-[var(--bg-subtle)]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: r.color }}
+                          />
+                          {r.uid === currentUserUid && <MeBadge />}
+                          <span className="font-bold text-[var(--text-primary)] truncate">{r.name}</span>
+                          <span className="num px-2 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-color)] font-extrabold text-[var(--brand)] shrink-0">
+                            E = {r.rhythm.eddingtonE}
+                          </span>
+                        </div>
+                        <span className="num whitespace-nowrap text-[11px] text-[var(--text-secondary)] shrink-0">
+                          {isPastRhythmSeason ? (
+                            <>하루 {r.rhythm.eddingtonE}km↑ × {r.rhythm.eddingtonE}일 확정</>
+                          ) : (
+                            <>
+                              {r.rhythm.eddingtonE + 1}km↑{' '}
+                              <strong className="text-[var(--text-primary)]">
+                                {r.rhythm.eddingtonNextDaysNeeded}일
+                              </strong>{' '}
+                              남음
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Consistency, Streak, Max Rest Gap, Weekend Index Cards */}
           <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                  꾸준함 · 모멘텀 · 공백일 · 주말 편중도 & 시간대 성향
-                </h3>
-                <MetricInfoButton metricId="consistency" onSelect={onSelectMetricInfo} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                꾸준함 · 모멘텀 · 공백일 · 주말 편중도 & 시간대 성향
+              </h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'consistency', label: '꾸준함' },
+                    { id: 'momentum4W', label: '4주 모멘텀' },
+                    { id: 'weekendIndex', label: '주말 편중도' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectMetricInfo(item.id)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[#FC4C02] hover:text-[#FC4C02] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>{item.label}</span>
+                    <span className="text-[10px] opacity-80">ⓘ</span>
+                  </button>
+                ))}
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1976,8 +2005,8 @@ export function CompareRhythmTab({
                   mom >= 1.2
                     ? { icon: '🔥', label: `급상승 ${mom.toFixed(2)}x`, cls: 'bg-[var(--brand-soft)] text-[var(--brand)]' }
                     : mom >= 0.8
-                      ? { icon: '✅', label: `안정 ${mom.toFixed(2)}x`, cls: 'bg-[var(--bg-card)] text-[var(--text-secondary)]' }
-                      : { icon: '😴', label: `휴식 ${mom.toFixed(2)}x`, cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' };
+                      ? { icon: '✅', label: `안정 ${mom.toFixed(2)}x`, cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' }
+                      : { icon: '😴', label: `휴식 ${mom.toFixed(2)}x`, cls: 'bg-slate-500/10 text-[var(--text-muted)]' };
                 return (
                 <div
                   key={r.uid}
@@ -2301,7 +2330,8 @@ export function CompareRhythmTab({
                       const leaderPace = avgWeekly4W(leader);
                       const chaserPace = avgWeekly4W(chaser);
                       const paceDiff = chaserPace - leaderPace;
-                      const weeksToOvertake = paceDiff > 0.5 && gap > 0 ? gap / paceDiff : null;
+                      const rawWeeks = paceDiff > 0.5 && gap > 0 ? gap / paceDiff : null;
+                      const weeksToOvertake = rawWeeks !== null && rawWeeks <= 52 ? rawWeeks : null;
                       return (
                         <div
                           key={`${leader.uid}-${chaser.uid}`}

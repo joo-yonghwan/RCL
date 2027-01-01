@@ -837,27 +837,36 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
     monthly,
     weekly,
     daily,
-    rideSessions: daily.map((d, idx) => {
-      const dayUtcSec = Math.floor(Date.parse(`${d.date}T00:00:00Z`) / 1000);
-      const dtObj = new Date(`${d.date}T00:00:00Z`);
-      const isWeekend = dtObj.getUTCDay() === 0 || dtObj.getUTCDay() === 6;
-      // Weekend group rides share Banpo Han River meetup (~07:00 KST = 22:00 prev UTC) with slight jitter;
-      // weekday solo rides have per-rider distinct times & start coordinates so same-day solo rides don't false-match!
-      const isGroupRide = isWeekend && (idx + cfg.seed) % 3 !== 0;
-      const kstStartHour = isGroupRide ? 7 : 6 + ((cfg.seed + idx * 3) % 14);
-      const startEpoch = dayUtcSec + (kstStartHour - 9) * 3600 + ((cfg.seed % 7) * 60);
-      const durSec = Math.max(1800, Math.round((d.km / Math.max(18, avgSpeedKmh)) * 3600));
-      return {
-        startEpoch,
-        endEpoch: startEpoch + durSec,
-        lat: isGroupRide ? 37.51 : Math.round((37.4 + ((cfg.seed % 19) * 0.02)) * 100) / 100,
-        lng: isGroupRide ? 127.01 : Math.round((126.85 + ((cfg.seed % 17) * 0.02)) * 100) / 100,
-        km: d.km,
-        isIndoor: false,
-        athleteCount: isGroupRide ? 4 : 1,
-      };
-    }),
+    rideSessions: buildMockRideSessions(daily, avgSpeedKmh, cfg.seed),
   };
+}
+
+function buildMockRideSessions(
+  daily: RiderProfile['daily'],
+  avgSpeedKmh: number,
+  seed: number,
+  forceSolo = false
+): NonNullable<RiderProfile['rideSessions']> {
+  return daily.map((d, idx) => {
+    const dayUtcSec = Math.floor(Date.parse(`${d.date}T00:00:00Z`) / 1000);
+    const dtObj = new Date(`${d.date}T00:00:00Z`);
+    const isWeekend = dtObj.getUTCDay() === 0 || dtObj.getUTCDay() === 6;
+    // Weekend group rides share Banpo Han River meetup (~07:00 KST = 22:00 prev UTC) with slight jitter;
+    // weekday solo rides (or forceSolo peers) have distinct times & coordinates so solo rides don't false-match!
+    const isGroupRide = !forceSolo && isWeekend && (idx + seed) % 3 !== 0;
+    const kstStartHour = isGroupRide ? 7 : 6 + ((seed + idx * 3) % 14);
+    const startEpoch = dayUtcSec + (kstStartHour - 9) * 3600 + ((seed % 7) * 60);
+    const durSec = Math.max(1800, Math.round((d.km / Math.max(18, avgSpeedKmh)) * 3600));
+    return {
+      startEpoch,
+      endEpoch: startEpoch + durSec,
+      lat: isGroupRide ? 37.51 : Math.round((37.4 + (((seed + (forceSolo ? 5 : 0)) % 19) * 0.02)) * 100) / 100,
+      lng: isGroupRide ? 127.01 : Math.round((126.85 + (((seed + (forceSolo ? 7 : 0)) % 17) * 0.02)) * 100) / 100,
+      km: d.km,
+      isIndoor: false,
+      athleteCount: isGroupRide ? 4 : 1,
+    };
+  });
 }
 
 // Monthly Korean indoor tendency multiplier (winter Jan/Feb/Dec & monsoon Jul peak indoors)
@@ -1142,8 +1151,12 @@ export function computePaceOvertakeAlerts(
   for (let i = 1; i < active.length; i++) {
     const chaser = active[i];
     const target = active[i - 1];
-    const chaserPace = chaser.weekly.slice(-4).reduce((s, w) => s + w.distanceKm, 0) / 4;
-    const targetPace = target.weekly.slice(-4).reduce((s, w) => s + w.distanceKm, 0) / 4;
+    const chaserLast4 = chaser.weekly.slice(-4);
+    const targetLast4 = target.weekly.slice(-4);
+    const chaserPace =
+      chaserLast4.reduce((s, w) => s + w.distanceKm, 0) / Math.max(1, chaserLast4.length);
+    const targetPace =
+      targetLast4.reduce((s, w) => s + w.distanceKm, 0) / Math.max(1, targetLast4.length);
     const diff = chaserPace - targetPace;
     const gap = target.totals.distanceKm - chaser.totals.distanceKm;
     if (diff > 5 && gap > 0) {
@@ -1155,7 +1168,7 @@ export function computePaceOvertakeAlerts(
         alerts.push({
           chaser,
           target,
-          gapKm: gap,
+          gapKm: Math.round(gap),
           weeksToOvertake: weeks,
           estDateLabel: `${estMonth}월 ${estWeekOfMonth}주차`,
         });
@@ -1262,6 +1275,12 @@ export const INITIAL_RIDERS_2026: RiderProfile[] = INITIAL_RIDERS.map((r, idx) =
     monthly,
     weekly,
     daily,
+    rideSessions: buildMockRideSessions(
+      daily,
+      r.totals.avgSpeedKmh,
+      idx * 3 + 2,
+      idx === 6
+    ),
   };
 });
 
@@ -1396,6 +1415,12 @@ export const INITIAL_RIDERS_2025: RiderProfile[] = INITIAL_RIDERS_2026.map((r, i
     monthly,
     weekly,
     daily,
+    rideSessions: buildMockRideSessions(
+      daily,
+      r.totals.avgSpeedKmh,
+      idx * 5 + 4,
+      idx === 5
+    ),
   };
 });
 

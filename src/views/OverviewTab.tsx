@@ -411,7 +411,7 @@ export function OverviewTab({
             <Target className="w-4 h-4 text-[#FC4C02] shrink-0" />
             <MeBadge />
             <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
-              {seasonYear} 연간 목표 & 연말 달성 가능성
+              {seasonYear} 연간 목표 & {isCompletedSeason ? '최종 달성 여부' : '성공 가능성'}
             </h3>
             <MetricInfoButton metricId="goalProbability" onSelect={onSelectMetricInfo} />
           </div>
@@ -452,7 +452,7 @@ export function OverviewTab({
               ? achieved
                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                 : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
-              : prob === null
+              : prob === null || prob === 0
                 ? 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
                 : prob >= 75
                   ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
@@ -540,7 +540,7 @@ export function OverviewTab({
                   {featuredDDay > 0 ? `D-${featuredDDay}` : featuredDDay === 0 ? 'D-DAY' : '종료'}
                 </span>
                 <span className="text-xs font-semibold text-[var(--brand)]">
-                  다가오는 대표 그란폰도
+                  {featuredDDay < 0 ? '시즌 대표 그란폰도' : '다가오는 대표 그란폰도'}
                 </span>
                 <span className="text-xs text-[var(--text-muted)]">
                   {featuredEvent.eventDate} · {featuredEvent.location}
@@ -605,29 +605,38 @@ export function OverviewTab({
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onToggleRsvp(
-                      featuredEvent.id,
-                      featuredMyRsvp?.courseId ?? featuredEvent.courses[0].id
-                    )
-                  }
-                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                    featuredMyRsvp?.attending
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
-                      : 'bg-[var(--text-primary)] hover:opacity-90 text-[var(--bg-card)] shadow-sm'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  {featuredMyRsvp?.attending ? '참석 확정됨 (취소)' : '나 참석할래요!'}
-                </button>
+                {featuredDDay < 0 ? (
+                  featuredMyRsvp?.attending && (
+                    <span className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold whitespace-nowrap">
+                      <CheckCircle2 className="w-4 h-4" />
+                      참석 완료
+                    </span>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onToggleRsvp(
+                        featuredEvent.id,
+                        featuredMyRsvp?.courseId ?? featuredEvent.courses[0].id
+                      )
+                    }
+                    className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                      featuredMyRsvp?.attending
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                        : 'bg-[var(--text-primary)] hover:opacity-90 text-[var(--bg-card)] shadow-sm'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {featuredMyRsvp?.attending ? '참석 확정됨 (취소)' : '나 참석할래요!'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onGoToGranFondo(featuredEvent.id)}
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-extrabold shadow-md shadow-[#FC4C02]/30 transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <span>준비도 보기</span>
+                  <span>{featuredDDay < 0 ? '결과 보기' : '준비도 보기'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -791,7 +800,7 @@ export function OverviewTab({
               />
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              1월 1일부터 현재까지 크루원들의 누적 추이를 비교합니다 (멤버 칩을 눌러 표시 전환)
+              1월 1일부터 현재까지 크루원들의 누적 추이를 비교합니다 (크루원 칩을 눌러 표시 전환)
             </p>
           </div>
 
