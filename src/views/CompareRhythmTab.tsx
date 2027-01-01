@@ -20,6 +20,69 @@ const MONTHS = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', 
 const TIME_SLOTS = ['새벽', '주간', '야라'];
 const MAX_STYLE_COMPARE = 3;
 
+function getRiderIndoorOutdoor(r: RiderProfile) {
+  if (r.indoorOutdoor) {
+    return { hasData: true, io: r.indoorOutdoor };
+  }
+  return {
+    hasData: false,
+    io: {
+      indoor: {
+        distanceKm: 0,
+        elevationM: 0,
+        adjustedDistanceKm: 0,
+        movingTimeH: 0,
+        rides: 0,
+        avgSpeedKmh: 0,
+      },
+      outdoor: {
+        distanceKm: r.totals.distanceKm,
+        elevationM: r.totals.elevationM,
+        adjustedDistanceKm: r.totals.adjustedDistanceKm,
+        movingTimeH: r.totals.movingTimeH,
+        rides: r.totals.rides,
+        avgSpeedKmh: r.totals.avgSpeedKmh,
+      },
+      indoorDistanceSharePct: 0,
+      indoorRideSharePct: 0,
+      monthly: r.monthly.map((m) => ({
+        month: m.month,
+        label: m.label,
+        outdoorKm: m.distanceKm,
+        indoorKm: 0,
+        outdoorElevM: m.elevationM,
+        indoorElevM: 0,
+        outdoorRides: m.rides,
+        indoorRides: 0,
+      })),
+      weekly: r.weekly.map((w) => ({
+        week: w.week,
+        label: w.label,
+        dateLabel: w.dateLabel,
+        outdoorKm: w.distanceKm,
+        indoorKm: 0,
+        outdoorElevM: w.elevationM,
+        indoorElevM: 0,
+        outdoorRides: w.rides,
+        indoorRides: 0,
+      })),
+    },
+  };
+}
+
+function getIndoorStyleBadge(indoorPct: number, totalKm: number) {
+  if (totalKm <= 0) {
+    return { label: '기록 없음', cls: 'bg-slate-500/15 text-[var(--text-muted)]' };
+  }
+  if (indoorPct >= 50) {
+    return { label: '로라 장인', cls: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300' };
+  }
+  if (indoorPct >= 15) {
+    return { label: '하이브리드', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' };
+  }
+  return { label: '야외파', cls: 'bg-[#FC4C02]/15 text-[#FC4C02]' };
+}
+
 export function CompareRhythmTab({
   riders,
   currentUserUid,
@@ -50,7 +113,10 @@ export function CompareRhythmTab({
   });
   const [barMetric, setBarMetric] = useState<'distance' | 'elevation' | 'rides'>('distance');
   const [barRange, setBarRange] = useState<'monthly' | 'weekly12'>('monthly');
+  const [barRideEnv, setBarRideEnv] = useState<'all' | 'outdoor' | 'indoor'>('all');
   const [calendarScope, setCalendarScope] = useState<'crew' | string>('crew');
+  const [ioRhythmScope, setIoRhythmScope] = useState<'crew' | string>(currentUserUid || 'crew');
+  const [ioRhythmMetric, setIoRhythmMetric] = useState<'distance' | 'rides'>('distance');
   const [classRadarMode, setClassRadarMode] = useState<'tendency' | 'ability' | 'both'>(() =>
     selectedUids.length <= 1 ? 'both' : 'tendency'
   );
@@ -93,9 +159,21 @@ export function CompareRhythmTab({
     });
   }, [activeRiders, currentUserUid]);
 
+  // Keep ioRhythmScope valid when activeRiders changes
+  useEffect(() => {
+    if (ioRhythmScope !== 'crew' && !activeRiders.some((r) => r.uid === ioRhythmScope)) {
+      setIoRhythmScope(activeRiders.some((r) => r.uid === currentUserUid) ? currentUserUid : 'crew');
+    }
+  }, [activeRiders, currentUserUid, ioRhythmScope]);
+
   const selectedRiders = useMemo(
     () => activeRiders.filter((r) => selectedUids.includes(r.uid)),
     [activeRiders, selectedUids]
+  );
+
+  const hasMissingIndoorOutdoorData = useMemo(
+    () => activeRiders.some((r) => r.totals.rides > 0 && !r.indoorOutdoor),
+    [activeRiders]
   );
 
   const toggleMember = (uid: string) => {
@@ -124,7 +202,7 @@ export function CompareRhythmTab({
     }
   };
 
-  // Chart 5: Monthly / Weekly12 Grouped Bar
+  // Chart 5: Monthly / Weekly12 Grouped Bar (with All / Outdoor / Indoor filter)
   const volumeBarOption = useMemo<echarts.EChartsOption>(() => {
     const ct = getChartTheme(theme);
     const unit = barMetric === 'distance' ? 'km' : barMetric === 'elevation' ? 'm' : '회';
@@ -136,36 +214,71 @@ export function CompareRhythmTab({
       const months = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       labels = months.map((m) => `${m + 1}월`);
       for (const r of selectedRiders) {
+        const { io } = getRiderIndoorOutdoor(r);
         series.push({
           name: r.name,
           type: 'bar',
           barMaxWidth: 22,
           itemStyle: { color: r.color, borderRadius: [5, 5, 0, 0] },
-          data: months.map((m) =>
-            barMetric === 'distance'
-              ? r.monthly[m]?.distanceKm ?? 0
+          data: months.map((m) => {
+            if (barRideEnv === 'all') {
+              return barMetric === 'distance'
+                ? r.monthly[m]?.distanceKm ?? 0
+                : barMetric === 'elevation'
+                  ? r.monthly[m]?.elevationM ?? 0
+                  : r.monthly[m]?.rides ?? 0;
+            }
+            const bucket = io.monthly[m];
+            if (!bucket) return 0;
+            if (barRideEnv === 'outdoor') {
+              return barMetric === 'distance'
+                ? bucket.outdoorKm
+                : barMetric === 'elevation'
+                  ? bucket.outdoorElevM
+                  : bucket.outdoorRides;
+            }
+            return barMetric === 'distance'
+              ? bucket.indoorKm
               : barMetric === 'elevation'
-                ? r.monthly[m]?.elevationM ?? 0
-                : r.monthly[m]?.rides ?? 0
-          ),
+                ? bucket.indoorElevM
+                : bucket.indoorRides;
+          }),
         });
       }
     } else {
       const sample = activeRiders[0]?.weekly.slice(-12) ?? [];
       labels = sample.map((w) => w.dateLabel);
       for (const r of selectedRiders) {
+        const { io } = getRiderIndoorOutdoor(r);
+        const ioWeeks = io.weekly.slice(-12);
         series.push({
           name: r.name,
           type: 'bar',
           barMaxWidth: 12,
           itemStyle: { color: r.color, borderRadius: [3, 3, 0, 0] },
-          data: r.weekly.slice(-12).map((w) =>
-            barMetric === 'distance'
-              ? w.distanceKm
+          data: r.weekly.slice(-12).map((w, idx) => {
+            if (barRideEnv === 'all') {
+              return barMetric === 'distance'
+                ? w.distanceKm
+                : barMetric === 'elevation'
+                  ? w.elevationM
+                  : w.rides;
+            }
+            const bw = ioWeeks[idx];
+            if (!bw) return 0;
+            if (barRideEnv === 'outdoor') {
+              return barMetric === 'distance'
+                ? bw.outdoorKm
+                : barMetric === 'elevation'
+                  ? bw.outdoorElevM
+                  : bw.outdoorRides;
+            }
+            return barMetric === 'distance'
+              ? bw.indoorKm
               : barMetric === 'elevation'
-                ? w.elevationM
-                : w.rides
-          ),
+                ? bw.indoorElevM
+                : bw.indoorRides;
+          }),
         });
       }
     }
@@ -195,7 +308,132 @@ export function CompareRhythmTab({
       },
       series,
     };
-  }, [activeRiders, barMetric, barRange, selectedRiders, theme]);
+  }, [activeRiders, barMetric, barRange, barRideEnv, selectedRiders, theme]);
+
+  // Monthly Outdoor vs Indoor Seasonal Transition Data & Stacked Chart (Rhythm Sub-tab)
+  const monthlyIndoorOutdoorStats = useMemo(() => {
+    const targets =
+      ioRhythmScope === 'crew'
+        ? activeRiders
+        : activeRiders.filter((r) => r.uid === ioRhythmScope);
+    const months = Array.from({ length: 12 }, (_, mIdx) => {
+      let outdoorKm = 0;
+      let indoorKm = 0;
+      let outdoorRides = 0;
+      let indoorRides = 0;
+      for (const r of targets) {
+        const { io } = getRiderIndoorOutdoor(r);
+        const bm = io.monthly[mIdx];
+        if (!bm) continue;
+        outdoorKm += bm.outdoorKm;
+        indoorKm += bm.indoorKm;
+        outdoorRides += bm.outdoorRides;
+        indoorRides += bm.indoorRides;
+      }
+      return {
+        label: `${mIdx + 1}월`,
+        outdoorKm: Math.round(outdoorKm),
+        indoorKm: Math.round(indoorKm),
+        outdoorRides,
+        indoorRides,
+      };
+    });
+    const totalOutdoorKm = months.reduce((s, m) => s + m.outdoorKm, 0);
+    const totalIndoorKm = months.reduce((s, m) => s + m.indoorKm, 0);
+    const totalOutdoorRides = months.reduce((s, m) => s + m.outdoorRides, 0);
+    const totalIndoorRides = months.reduce((s, m) => s + m.indoorRides, 0);
+    const sumKm = totalOutdoorKm + totalIndoorKm;
+    const sumRides = totalOutdoorRides + totalIndoorRides;
+    const indoorKmPct = sumKm > 0 ? Math.round((totalIndoorKm / sumKm) * 1000) / 10 : 0;
+    const outdoorKmPct = sumKm > 0 ? Math.round((100 - indoorKmPct) * 10) / 10 : 0;
+    const indoorRidesPct = sumRides > 0 ? Math.round((totalIndoorRides / sumRides) * 1000) / 10 : 0;
+    const outdoorRidesPct = sumRides > 0 ? Math.round((100 - indoorRidesPct) * 10) / 10 : 0;
+
+    return {
+      months,
+      totalOutdoorKm,
+      totalIndoorKm,
+      totalOutdoorRides,
+      totalIndoorRides,
+      outdoorKmPct,
+      indoorKmPct,
+      outdoorRidesPct,
+      indoorRidesPct,
+    };
+  }, [activeRiders, ioRhythmScope]);
+
+  const monthlyIndoorOutdoorOption = useMemo<echarts.EChartsOption>(() => {
+    const ct = getChartTheme(theme);
+    const unit = ioRhythmMetric === 'distance' ? 'km' : '회';
+    const outSeries = monthlyIndoorOutdoorStats.months.map((m) =>
+      ioRhythmMetric === 'distance' ? m.outdoorKm : m.outdoorRides
+    );
+    const inSeries = monthlyIndoorOutdoorStats.months.map((m) =>
+      ioRhythmMetric === 'distance' ? m.indoorKm : m.indoorRides
+    );
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        confine: true,
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+        formatter: (params: unknown) => {
+          const arr = Array.isArray(params) ? params : [];
+          if (arr.length === 0) return '';
+          const idx = Number(arr[0]?.dataIndex ?? 0);
+          const m = monthlyIndoorOutdoorStats.months[idx];
+          if (!m) return '';
+          const outV = ioRhythmMetric === 'distance' ? m.outdoorKm : m.outdoorRides;
+          const inV = ioRhythmMetric === 'distance' ? m.indoorKm : m.indoorRides;
+          const tot = outV + inV;
+          const inPct = tot > 0 ? Math.round((inV / tot) * 100) : 0;
+          return [
+            `<strong>${m.label}</strong> (총 ${tot.toLocaleString()} ${unit})`,
+            `🟠 야외: ${outV.toLocaleString()} ${unit} (${tot > 0 ? 100 - inPct : 0}%)`,
+            `🟣 실내: ${inV.toLocaleString()} ${unit} (${inPct}%)`,
+          ].join('<br/>');
+        },
+      },
+      legend: {
+        bottom: 0,
+        textStyle: { color: ct.axis, fontSize: 11 },
+        itemWidth: 10,
+        itemHeight: 10,
+      },
+      grid: { left: 46, right: 14, top: 16, bottom: 38 },
+      xAxis: {
+        type: 'category',
+        data: monthlyIndoorOutdoorStats.months.map((m) => m.label),
+        axisLine: { lineStyle: { color: ct.grid } },
+        axisLabel: { color: ct.axis, fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: ct.axis, fontSize: 11 },
+        splitLine: { lineStyle: { color: ct.grid, type: 'dashed' } },
+      },
+      series: [
+        {
+          name: '야외 (Ride)',
+          type: 'bar',
+          stack: 'io',
+          barMaxWidth: 26,
+          itemStyle: { color: '#FC4C02', borderRadius: [0, 0, 3, 3] },
+          data: outSeries,
+        },
+        {
+          name: '실내 (로라·즈위프트)',
+          type: 'bar',
+          stack: 'io',
+          barMaxWidth: 26,
+          itemStyle: { color: '#6366F1', borderRadius: [5, 5, 0, 0] },
+          data: inSeries,
+        },
+      ],
+    };
+  }, [ioRhythmMetric, monthlyIndoorOutdoorStats, theme]);
 
   // Chart 6: Distance vs Elevation 4-Quadrant Bubble Scatter
   const quadrantOption = useMemo<echarts.EChartsOption>(() => {
@@ -846,11 +1084,43 @@ export function CompareRhythmTab({
                   월별·주별 볼륨 비교
                 </h3>
                 <MetricInfoButton
-                  metricId={barMetric === 'elevation' ? 'elevation' : 'distance'}
+                  metricId={
+                    barRideEnv !== 'all'
+                      ? 'indoorOutdoor'
+                      : barMetric === 'elevation'
+                        ? 'elevation'
+                        : 'distance'
+                  }
                   onSelect={onSelectMetricInfo}
                 />
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)]">
+                  {(
+                    [
+                      { id: 'all', label: '전체' },
+                      { id: 'outdoor', label: '야외만' },
+                      { id: 'indoor', label: '실내만' },
+                    ] as const
+                  ).map((env) => (
+                    <button
+                      key={env.id}
+                      type="button"
+                      onClick={() => setBarRideEnv(env.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        barRideEnv === env.id
+                          ? env.id === 'indoor'
+                            ? 'bg-indigo-600 text-white'
+                            : env.id === 'outdoor'
+                              ? 'bg-[#FC4C02] text-white'
+                              : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {env.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)]">
                   {(
                     [
@@ -896,6 +1166,11 @@ export function CompareRhythmTab({
                 </div>
               </div>
             </div>
+            {barRideEnv !== 'all' && hasMissingIndoorOutdoorData && (
+              <p className="text-[11px] text-[var(--text-muted)]">
+                ※ 일부 크루원의 실내·야외 세부 기록은 Strava 최신 동기화 후 반영됩니다.
+              </p>
+            )}
             <EChartBox option={volumeBarOption} height={260} />
           </section>
 
@@ -1039,7 +1314,239 @@ export function CompareRhythmTab({
             <EChartBox option={classRadarOption} height={300} />
           </section>
 
-          {/* Riding Style Comparison: 6 Metric Ranking Cards (No Horizontal Scroll) */}
+          {/* Outdoor vs Indoor (Trainer/Zwift) Crew Share & My 4-Metric Comparison */}
+          {(() => {
+            const selfRider =
+              activeRiders.find((r) => r.uid === currentUserUid) ?? activeRiders[0];
+            const selfIo = selfRider ? getRiderIndoorOutdoor(selfRider).io : null;
+            const selfIndoorPct = selfIo?.indoorDistanceSharePct ?? 0;
+            const selfTotalKm = (selfIo?.outdoor.distanceKm ?? 0) + (selfIo?.indoor.distanceKm ?? 0);
+            const selfBadge = getIndoorStyleBadge(selfIndoorPct, selfTotalKm);
+
+            const sortedIoRiders = [...activeRiders].sort((a, b) => {
+              if (a.uid === currentUserUid) return -1;
+              if (b.uid === currentUserUid) return 1;
+              return (b.totals.distanceKm || 0) - (a.totals.distanceKm || 0);
+            });
+
+            return (
+              <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                        야외 vs 실내(로라·즈위프트) 비중 비교
+                      </h3>
+                      <MetricInfoButton metricId="indoorOutdoor" onSelect={onSelectMetricInfo} />
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      야외 로드(Ride)와 실내 로라·즈위프트(VirtualRide / trainer) 비중을 크루별로 비교합니다.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] font-bold shrink-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FC4C02]/12 text-[#FC4C02]">
+                      <span className="w-2 h-2 rounded-full bg-[#FC4C02]" />
+                      야외
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                      <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                      실내
+                    </span>
+                  </div>
+                </div>
+
+                {hasMissingIndoorOutdoorData && (
+                  <p className="text-[11px] text-[var(--text-muted)] rounded-xl bg-[var(--bg-subtle)] px-3 py-2">
+                    ※ 일부 크루원의 실내·야외 세부 기록은 Strava 최신 동기화 후 반영됩니다.
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  {/* Left: Crew 100% Stacked Horizontal Bars */}
+                  <div className="lg:col-span-7 space-y-2.5">
+                    {sortedIoRiders.map((r) => {
+                      const { io } = getRiderIndoorOutdoor(r);
+                      const outKm = io.outdoor.distanceKm;
+                      const inKm = io.indoor.distanceKm;
+                      const totKm = outKm + inKm;
+                      const inPct = totKm > 0 ? Math.round((inKm / totKm) * 1000) / 10 : 0;
+                      const outPct = totKm > 0 ? Math.round((100 - inPct) * 10) / 10 : 0;
+                      const badge = getIndoorStyleBadge(inPct, totKm);
+                      const isSelf = r.uid === currentUserUid;
+
+                      return (
+                        <div
+                          key={r.uid}
+                          className={`rounded-xl border px-3 py-2.5 space-y-1.5 ${
+                            isSelf
+                              ? 'border-[#FC4C02]/45 bg-[var(--brand-soft)]/30'
+                              : 'border-[var(--border-color)] bg-[var(--bg-subtle)]/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: r.color }}
+                              />
+                              {isSelf && <MeBadge />}
+                              <span className="font-bold text-[var(--text-primary)] truncate">
+                                {r.name}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 ${badge.cls}`}
+                              >
+                                {badge.label}
+                              </span>
+                            </div>
+                            <span className="num whitespace-nowrap text-[11px] font-bold text-[var(--text-primary)] shrink-0">
+                              <span className="text-[#FC4C02]">야외 {outPct.toFixed(0)}%</span>
+                              <span className="text-[var(--text-muted)] mx-1">·</span>
+                              <span className="text-indigo-600 dark:text-indigo-300">
+                                실내 {inPct.toFixed(0)}%
+                              </span>
+                            </span>
+                          </div>
+
+                          <div className="h-2.5 rounded-full bg-[var(--border-color)] overflow-hidden flex">
+                            {totKm > 0 ? (
+                              <>
+                                <div
+                                  className="h-full bg-[#FC4C02] transition-all"
+                                  style={{ width: `${outPct}%` }}
+                                />
+                                <div
+                                  className="h-full bg-indigo-500 transition-all"
+                                  style={{ width: `${inPct}%` }}
+                                />
+                              </>
+                            ) : null}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] num">
+                            <span>
+                              야외 {outKm.toLocaleString()}km ({io.outdoor.rides}회)
+                            </span>
+                            <span>
+                              실내 {inKm.toLocaleString()}km ({io.indoor.rides}회)
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Right: My Outdoor vs Indoor 4-Metric Summary Card */}
+                  {selfRider && selfIo && (
+                    <div className="lg:col-span-5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)]/55 p-3.5 space-y-3 flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--text-primary)]">
+                          <MeBadge />
+                          <span>내 야외 vs 실내 핵심 4지표</span>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${selfBadge.cls}`}
+                        >
+                          {selfBadge.label}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          {
+                            label: '누적 거리',
+                            outVal: `${selfIo.outdoor.distanceKm.toLocaleString()} km`,
+                            inVal: `${selfIo.indoor.distanceKm.toLocaleString()} km`,
+                            outNum: selfIo.outdoor.distanceKm,
+                            inNum: selfIo.indoor.distanceKm,
+                          },
+                          {
+                            label: '획득고도',
+                            outVal: `↑${selfIo.outdoor.elevationM.toLocaleString()} m`,
+                            inVal: `↑${selfIo.indoor.elevationM.toLocaleString()} m`,
+                            outNum: selfIo.outdoor.elevationM,
+                            inNum: selfIo.indoor.elevationM,
+                          },
+                          {
+                            label: '이동시간',
+                            outVal: `${selfIo.outdoor.movingTimeH.toFixed(1)} h`,
+                            inVal: `${selfIo.indoor.movingTimeH.toFixed(1)} h`,
+                            outNum: selfIo.outdoor.movingTimeH,
+                            inNum: selfIo.indoor.movingTimeH,
+                          },
+                          {
+                            label: '평균 평속',
+                            outVal:
+                              selfIo.outdoor.rides > 0
+                                ? `${selfIo.outdoor.avgSpeedKmh.toFixed(1)} km/h`
+                                : '—',
+                            inVal:
+                              selfIo.indoor.rides > 0
+                                ? `${selfIo.indoor.avgSpeedKmh.toFixed(1)} km/h`
+                                : '—',
+                            outNum: selfIo.outdoor.avgSpeedKmh,
+                            inNum: selfIo.indoor.avgSpeedKmh,
+                          },
+                        ].map((tile) => {
+                          const sum = tile.outNum + tile.inNum;
+                          const outShare = sum > 0 ? Math.round((tile.outNum / sum) * 100) : 50;
+                          return (
+                            <div
+                              key={tile.label}
+                              className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] p-2.5 space-y-1.5"
+                            >
+                              <div className="text-[11px] font-bold text-[var(--text-muted)]">
+                                {tile.label}
+                              </div>
+                              <div className="space-y-0.5 text-xs num">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] font-bold text-[#FC4C02]">야외</span>
+                                  <span className="font-extrabold text-[var(--text-primary)]">
+                                    {tile.outVal}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
+                                    실내
+                                  </span>
+                                  <span className="font-extrabold text-[var(--text-primary)]">
+                                    {tile.inVal}
+                                  </span>
+                                </div>
+                              </div>
+                              {sum > 0 && (
+                                <div className="h-1.5 rounded-full bg-[var(--border-color)] overflow-hidden flex">
+                                  <div
+                                    className="h-full bg-[#FC4C02]"
+                                    style={{ width: `${outShare}%` }}
+                                  />
+                                  <div
+                                    className="h-full bg-indigo-500"
+                                    style={{ width: `${100 - outShare}%` }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="text-[11px] text-[var(--text-muted)] flex items-center justify-between pt-1 border-t border-[var(--border-color)] num">
+                        <span>횟수 기준 실내 비중</span>
+                        <strong className="text-[var(--text-primary)]">
+                          실내 {selfIo.indoor.rides}회 / 전체{' '}
+                          {selfIo.outdoor.rides + selfIo.indoor.rides}회 (
+                          {selfIo.indoorRideSharePct.toFixed(0)}%)
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
+
+          {/* Riding Style Comparison: 7 Metric Ranking Cards (No Horizontal Scroll) */}
           {(() => {
             const styleCards = [
               {
@@ -1114,13 +1621,32 @@ export function CompareRhythmTab({
                     label: `${r.totals.gradeAdjustedSpeedKmh} km/h`,
                   })),
               },
+              {
+                key: 'indoorShare',
+                title: '실내(로라) 비중',
+                metricId: 'indoorOutdoor',
+                items: [...activeRiders]
+                  .sort(
+                    (a, b) =>
+                      getRiderIndoorOutdoor(b).io.indoorDistanceSharePct -
+                      getRiderIndoorOutdoor(a).io.indoorDistanceSharePct
+                  )
+                  .map((r) => {
+                    const { io } = getRiderIndoorOutdoor(r);
+                    return {
+                      rider: r,
+                      value: io.indoorDistanceSharePct,
+                      label: `${io.indoorDistanceSharePct.toFixed(1)}% (${io.indoor.distanceKm.toLocaleString()}km)`,
+                    };
+                  }),
+              },
             ];
 
             return (
               <section className="space-y-3">
                 <div className="flex items-center justify-between px-0.5">
                   <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                    라이딩 스타일 지표별 순위 (6개 지표)
+                    라이딩 스타일 지표별 순위 (7개 지표)
                   </h3>
                   <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
                     <Info className="w-3.5 h-3.5 shrink-0" />
@@ -1198,7 +1724,7 @@ export function CompareRhythmTab({
       {/* SUB-TAB B: RHYTHM & PATTERNS */}
       {subTab === 'rhythm' && (
         <div className="space-y-4">
-          {/* Chart 8: 2027 Season Calendar Heatmap */}
+          {/* Chart 8: Season Calendar Heatmap */}
           <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
@@ -1274,6 +1800,111 @@ export function CompareRhythmTab({
               <EChartBox option={monthlyGoldenTimeOption} height={210} />
             </section>
           </div>
+
+          {/* Chart 9C: Monthly Outdoor vs Indoor Seasonal Transition Stacked Bar */}
+          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                    {seasonYear} 월별 야외 vs 실내 계절 전환 리듬
+                  </h3>
+                  <MetricInfoButton metricId="indoorOutdoor" onSelect={onSelectMetricInfo} />
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  동계·장마철 실내 로라 전환과 봄·가을 야외 라이딩 흐름을 월별 누적 막대로 확인합니다.
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)] self-start sm:self-auto shrink-0">
+                {(
+                  [
+                    { id: 'distance', label: '거리 (km)' },
+                    { id: 'rides', label: '횟수 (회)' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setIoRhythmMetric(m.id)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                      ioRhythmMetric === m.id
+                        ? 'bg-[var(--bg-card)] text-[var(--brand)]'
+                        : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Scope Selector Chips (Self first, Crew total, other riders) */}
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => setIoRhythmScope('crew')}
+                className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
+                  ioRhythmScope === 'crew'
+                    ? 'bg-[var(--brand)] text-white'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                크루 합산
+              </button>
+              {[...activeRiders]
+                .sort((a, b) => (a.uid === currentUserUid ? -1 : b.uid === currentUserUid ? 1 : 0))
+                .map((r) => (
+                  <button
+                    key={r.uid}
+                    type="button"
+                    onClick={() => setIoRhythmScope(r.uid)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                      ioRhythmScope === r.uid
+                        ? 'text-white'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                    style={ioRhythmScope === r.uid ? { backgroundColor: r.color } : undefined}
+                  >
+                    {r.uid === currentUserUid && ioRhythmScope !== r.uid && <MeBadge />}
+                    <span>{r.uid === currentUserUid ? `${r.name} (나)` : r.name}</span>
+                  </button>
+                ))}
+            </div>
+
+            {/* Annual Outdoor vs Indoor Summary Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div className="rounded-xl border border-[#FC4C02]/30 bg-[#FC4C02]/8 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#FC4C02]">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#FC4C02]" />
+                  야외 (Ride)
+                </span>
+                <span className="num font-extrabold text-[var(--text-primary)] whitespace-nowrap">
+                  {ioRhythmMetric === 'distance'
+                    ? `${monthlyIndoorOutdoorStats.totalOutdoorKm.toLocaleString()} km (${monthlyIndoorOutdoorStats.outdoorKmPct}%) · ${monthlyIndoorOutdoorStats.totalOutdoorRides}회`
+                    : `${monthlyIndoorOutdoorStats.totalOutdoorRides.toLocaleString()}회 (${monthlyIndoorOutdoorStats.outdoorRidesPct}%) · ${monthlyIndoorOutdoorStats.totalOutdoorKm.toLocaleString()}km`}
+                </span>
+              </div>
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-indigo-600 dark:text-indigo-300">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
+                  실내 (로라·즈위프트)
+                </span>
+                <span className="num font-extrabold text-[var(--text-primary)] whitespace-nowrap">
+                  {ioRhythmMetric === 'distance'
+                    ? `${monthlyIndoorOutdoorStats.totalIndoorKm.toLocaleString()} km (${monthlyIndoorOutdoorStats.indoorKmPct}%) · ${monthlyIndoorOutdoorStats.totalIndoorRides}회`
+                    : `${monthlyIndoorOutdoorStats.totalIndoorRides.toLocaleString()}회 (${monthlyIndoorOutdoorStats.indoorRidesPct}%) · ${monthlyIndoorOutdoorStats.totalIndoorKm.toLocaleString()}km`}
+                </span>
+              </div>
+            </div>
+
+            {hasMissingIndoorOutdoorData && (
+              <p className="text-[11px] text-[var(--text-muted)]">
+                ※ 실내·야외 분리 데이터는 최신 Strava 동기화 완료 후 반영됩니다.
+              </p>
+            )}
+
+            <EChartBox option={monthlyIndoorOutdoorOption} height={245} />
+          </section>
 
           {/* Eddington Mission Board */}
           <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">

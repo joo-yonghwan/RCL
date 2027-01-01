@@ -155,6 +155,33 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
   let hrZ3 = 0;
   let hrZ4Plus = 0;
 
+  const indoorAcc = { distanceKm: 0, elevationM: 0, movingTimeH: 0, rides: 0 };
+  const outdoorAcc = { distanceKm: 0, elevationM: 0, movingTimeH: 0, rides: 0 };
+  const ioMonthlyAcc = Array.from({ length: 12 }, (_, idx) => ({
+    month: idx + 1,
+    label: `${idx + 1}월`,
+    outdoorKm: 0,
+    indoorKm: 0,
+    outdoorElevM: 0,
+    indoorElevM: 0,
+    outdoorRides: 0,
+    indoorRides: 0,
+  }));
+  const ioWeeklyAcc = Array.from({ length: weekCount }, (_, idx) => {
+    const wkDate = new Date(yearStartMs + idx * 7 * 86400000);
+    return {
+      week: idx + 1,
+      label: `W${idx + 1}`,
+      dateLabel: `${wkDate.getUTCMonth() + 1}/${wkDate.getUTCDate()}`,
+      outdoorKm: 0,
+      indoorKm: 0,
+      outdoorElevM: 0,
+      indoorElevM: 0,
+      outdoorRides: 0,
+      indoorRides: 0,
+    };
+  });
+
   let recent8WLongestKm = 0;
   let recent8WMaxElevM = 0;
   let recent8WDist = 0;
@@ -181,12 +208,36 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     const elapsedH = elapsedS / 3600;
     const speedKmh = km / Math.max(0.01, movingH);
     const adjKm = km + elevM / 100;
+    const isIndoor = (act.sport_type || act.type) === 'VirtualRide' || Boolean(act.trainer);
 
     totalDist += km;
     totalElev += elevM;
     totalMovingH += movingH;
     totalElapsedH += elapsedH;
     totalRides += 1;
+    if (isIndoor) {
+      indoorAcc.distanceKm += km;
+      indoorAcc.elevationM += elevM;
+      indoorAcc.movingTimeH += movingH;
+      indoorAcc.rides += 1;
+      ioMonthlyAcc[monthIdx].indoorKm += km;
+      ioMonthlyAcc[monthIdx].indoorElevM += elevM;
+      ioMonthlyAcc[monthIdx].indoorRides += 1;
+      ioWeeklyAcc[weekIdx].indoorKm += km;
+      ioWeeklyAcc[weekIdx].indoorElevM += elevM;
+      ioWeeklyAcc[weekIdx].indoorRides += 1;
+    } else {
+      outdoorAcc.distanceKm += km;
+      outdoorAcc.elevationM += elevM;
+      outdoorAcc.movingTimeH += movingH;
+      outdoorAcc.rides += 1;
+      ioMonthlyAcc[monthIdx].outdoorKm += km;
+      ioMonthlyAcc[monthIdx].outdoorElevM += elevM;
+      ioMonthlyAcc[monthIdx].outdoorRides += 1;
+      ioWeeklyAcc[weekIdx].outdoorKm += km;
+      ioWeeklyAcc[weekIdx].outdoorElevM += elevM;
+      ioWeeklyAcc[weekIdx].outdoorRides += 1;
+    }
     if (km > longestKm) longestKm = km;
     if (elevM > biggestClimb) biggestClimb = elevM;
     if (km >= 100) {
@@ -440,6 +491,56 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     winter: toSeasonPct(seasonalSlotCounts.winter),
   };
 
+  const indoorOutdoor = {
+    indoor: {
+      distanceKm: Math.round(indoorAcc.distanceKm),
+      elevationM: Math.round(indoorAcc.elevationM),
+      adjustedDistanceKm: Math.round(indoorAcc.distanceKm + indoorAcc.elevationM / 100),
+      movingTimeH: Math.round(indoorAcc.movingTimeH * 10) / 10,
+      rides: indoorAcc.rides,
+      avgSpeedKmh:
+        indoorAcc.movingTimeH > 0
+          ? Math.round((indoorAcc.distanceKm / indoorAcc.movingTimeH) * 10) / 10
+          : 0,
+    },
+    outdoor: {
+      distanceKm: Math.round(outdoorAcc.distanceKm),
+      elevationM: Math.round(outdoorAcc.elevationM),
+      adjustedDistanceKm: Math.round(outdoorAcc.distanceKm + outdoorAcc.elevationM / 100),
+      movingTimeH: Math.round(outdoorAcc.movingTimeH * 10) / 10,
+      rides: outdoorAcc.rides,
+      avgSpeedKmh:
+        outdoorAcc.movingTimeH > 0
+          ? Math.round((outdoorAcc.distanceKm / outdoorAcc.movingTimeH) * 10) / 10
+          : 0,
+    },
+    indoorDistanceSharePct:
+      totalDist > 0 ? Math.round((indoorAcc.distanceKm / totalDist) * 1000) / 10 : 0,
+    indoorRideSharePct:
+      totalRides > 0 ? Math.round((indoorAcc.rides / totalRides) * 1000) / 10 : 0,
+    monthly: ioMonthlyAcc.map((m) => ({
+      month: m.month,
+      label: m.label,
+      outdoorKm: Math.round(m.outdoorKm),
+      indoorKm: Math.round(m.indoorKm),
+      outdoorElevM: Math.round(m.outdoorElevM),
+      indoorElevM: Math.round(m.indoorElevM),
+      outdoorRides: m.outdoorRides,
+      indoorRides: m.indoorRides,
+    })),
+    weekly: ioWeeklyAcc.map((w) => ({
+      week: w.week,
+      label: w.label,
+      dateLabel: w.dateLabel,
+      outdoorKm: Math.round(w.outdoorKm),
+      indoorKm: Math.round(w.indoorKm),
+      outdoorElevM: Math.round(w.outdoorElevM),
+      indoorElevM: Math.round(w.indoorElevM),
+      outdoorRides: w.outdoorRides,
+      indoorRides: w.indoorRides,
+    })),
+  };
+
   return {
     season: seasonYear,
     totals: {
@@ -516,6 +617,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
       recent8WAvgWeeklyKm: Math.round((recent8WDist / 8) * 10) / 10,
       recent8WAvgWeeklyElevM: Math.round(recent8WElev / 8),
     },
+    indoorOutdoor,
     monthly,
     weekly,
     daily,

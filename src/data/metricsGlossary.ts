@@ -116,6 +116,21 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
       '30 km/h eq 이상: 크루 상위권 항속·업힐 밸런스',
     ],
   },
+  indoorOutdoor: {
+    id: 'indoorOutdoor',
+    name: '야외 vs 실내(로라) 비중',
+    shortLabel: '야외 · 실내 구분',
+    category: 'style',
+    categoryLabel: '라이딩 스타일',
+    unit: '% / km',
+    meaning: 'Strava 활동 중 야외 로드 라이딩(Ride)과 실내 로라·즈위프트 라이딩(VirtualRide 또는 trainer=true)을 분리해 거리·획득고도·횟수·평속과 월별 계절 전환 리듬을 비교합니다.',
+    formula: '실내 비중(%) = 실내 라이딩 거리 ÷ 전체 라이딩 거리 × 100',
+    interpretation: [
+      '야외파 (실내 15% 미만): 필드·로드 주행 중심의 아웃도어 라이더',
+      '하이브리드 (실내 15~49%): 계절·날씨에 맞춰 야외와 실내 로라를 병행하는 밸런스형',
+      '로라 장인 (실내 50% 이상): 즈위프트·스마트로라 기반으로 꾸준한 실내 훈련을 쌓는 유형',
+    ],
+  },
   riderClass: {
     id: 'riderClass',
     name: '라이더 클래스 6축 (성향 · 역량)',

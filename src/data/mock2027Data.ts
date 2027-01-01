@@ -789,9 +789,115 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
       recent8WAvgWeeklyKm: Math.round((recent8WDist / 8) * 10) / 10,
       recent8WAvgWeeklyElevM: Math.round(recent8WElev / 8),
     },
+    indoorOutdoor: buildMockIndoorOutdoor(
+      monthly,
+      weekly,
+      avgSpeedKmh,
+      [0.24, 0.14, 0.42, 0.11, 0.54, 0.08, 0.35, 0.29][cfg.seed % 8]
+    ),
     monthly,
     weekly,
     daily,
+  };
+}
+
+// Monthly Korean indoor tendency multiplier (winter Jan/Feb/Dec & monsoon Jul peak indoors)
+const MONTHLY_INDOOR_SEASON_MULT = [1.85, 1.65, 1.05, 0.55, 0.42, 0.68, 1.35, 1.12, 0.45, 0.42, 0.95, 1.75];
+
+function buildMockIndoorOutdoor(
+  monthly: RiderProfile['monthly'],
+  weekly: RiderProfile['weekly'],
+  avgSpeedKmh: number,
+  baseIndoorRatio: number
+): NonNullable<RiderProfile['indoorOutdoor']> {
+  let inKm = 0;
+  let inElev = 0;
+  let inTimeH = 0;
+  let inRides = 0;
+  let outKm = 0;
+  let outElev = 0;
+  let outTimeH = 0;
+  let outRides = 0;
+
+  const ioMonthly = monthly.map((m, idx) => {
+    const share = Math.min(0.88, Math.max(0, baseIndoorRatio * (MONTHLY_INDOOR_SEASON_MULT[idx] ?? 1)));
+    const iKm = Math.round(m.distanceKm * share);
+    const oKm = Math.max(0, m.distanceKm - iKm);
+    const iElev = Math.round(m.elevationM * share * 0.72);
+    const oElev = Math.max(0, m.elevationM - iElev);
+    const iRides = m.rides > 0 ? Math.min(m.rides, Math.round(m.rides * Math.min(0.92, share * 1.12))) : 0;
+    const oRides = Math.max(0, m.rides - iRides);
+    const iTime = m.movingTimeH * share * 0.92;
+    const oTime = Math.max(0, m.movingTimeH - iTime);
+
+    inKm += iKm;
+    inElev += iElev;
+    inTimeH += iTime;
+    inRides += iRides;
+    outKm += oKm;
+    outElev += oElev;
+    outTimeH += oTime;
+    outRides += oRides;
+
+    return {
+      month: m.month,
+      label: m.label,
+      outdoorKm: oKm,
+      indoorKm: iKm,
+      outdoorElevM: oElev,
+      indoorElevM: iElev,
+      outdoorRides: oRides,
+      indoorRides: iRides,
+    };
+  });
+
+  const ioWeekly = weekly.map((w) => {
+    const mNum = Number(w.dateLabel.split('/')[0]) || 1;
+    const mult = MONTHLY_INDOOR_SEASON_MULT[Math.min(11, Math.max(0, mNum - 1))] ?? 1;
+    const share = Math.min(0.88, Math.max(0, baseIndoorRatio * mult));
+    const iKm = Math.round(w.distanceKm * share);
+    const oKm = Math.max(0, w.distanceKm - iKm);
+    const iElev = Math.round(w.elevationM * share * 0.72);
+    const oElev = Math.max(0, w.elevationM - iElev);
+    const iRides = w.rides > 0 ? Math.min(w.rides, Math.round(w.rides * Math.min(0.92, share * 1.12))) : 0;
+    const oRides = Math.max(0, w.rides - iRides);
+    return {
+      week: w.week,
+      label: w.label,
+      dateLabel: w.dateLabel,
+      outdoorKm: oKm,
+      indoorKm: iKm,
+      outdoorElevM: oElev,
+      indoorElevM: iElev,
+      outdoorRides: oRides,
+      indoorRides: iRides,
+    };
+  });
+
+  const totalKm = Math.max(1, inKm + outKm);
+  const totalRides = Math.max(1, inRides + outRides);
+
+  return {
+    indoor: {
+      distanceKm: Math.round(inKm),
+      elevationM: Math.round(inElev),
+      adjustedDistanceKm: Math.round(inKm + inElev / 100),
+      movingTimeH: Math.round(inTimeH * 10) / 10,
+      rides: inRides,
+      avgSpeedKmh: inTimeH > 0 ? Math.round((inKm / inTimeH) * 10) / 10 : Math.round((avgSpeedKmh + 1.8) * 10) / 10,
+    },
+    outdoor: {
+      distanceKm: Math.round(outKm),
+      elevationM: Math.round(outElev),
+      adjustedDistanceKm: Math.round(outKm + outElev / 100),
+      movingTimeH: Math.round(outTimeH * 10) / 10,
+      rides: outRides,
+      avgSpeedKmh: outTimeH > 0 ? Math.round((outKm / outTimeH) * 10) / 10 : avgSpeedKmh,
+    },
+    indoorDistanceSharePct: Math.round((inKm / totalKm) * 1000) / 10,
+    indoorRideSharePct: Math.round((inRides / totalRides) * 1000) / 10,
+    monthly: ioMonthly,
+    weekly: ioWeekly,
   };
 }
 
@@ -1081,6 +1187,12 @@ export const INITIAL_RIDERS_2026: RiderProfile[] = INITIAL_RIDERS.map((r, idx) =
         ];
       }),
     },
+    indoorOutdoor: buildMockIndoorOutdoor(
+      monthly,
+      weekly,
+      r.totals.avgSpeedKmh,
+      [0.24, 0.14, 0.42, 0.11, 0.54, 0.08, 0.35, 0.29][idx % 8]
+    ),
     monthly,
     weekly,
     daily,
@@ -1209,6 +1321,12 @@ export const INITIAL_RIDERS_2025: RiderProfile[] = INITIAL_RIDERS_2026.map((r, i
         ];
       }),
     },
+    indoorOutdoor: buildMockIndoorOutdoor(
+      monthly,
+      weekly,
+      r.totals.avgSpeedKmh,
+      [0.21, 0.12, 0.38, 0.09, 0.49, 0.07, 0.31, 0.26][idx % 8]
+    ),
     monthly,
     weekly,
     daily,

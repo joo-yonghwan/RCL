@@ -236,6 +236,7 @@ function buildEmptyRiderFromUserDoc(
       recent8WAvgWeeklyKm: 0,
       recent8WAvgWeeklyElevM: 0,
     },
+    indoorOutdoor: summary?.indoorOutdoor as RiderProfile['indoorOutdoor'] | undefined,
     monthly: (summary?.monthly as RiderProfile['monthly']) ?? defaultMonthly,
     weekly: (summary?.weekly as RiderProfile['weekly']) ?? defaultWeekly,
     daily: (summary?.daily as RiderProfile['daily']) ?? [],
@@ -1123,7 +1124,9 @@ export function App() {
     if (!isLiveMode || !currentUser.stravaConnected || needsStravaReauth) return false;
     const missingMonthlyMatrix =
       currentUser.totals.rides > 0 &&
-      (!currentUser.rhythm.monthlyHourMatrix || currentUser.rhythm.monthlyHourMatrix.length === 0);
+      (!currentUser.rhythm.monthlyHourMatrix ||
+        currentUser.rhythm.monthlyHourMatrix.length === 0 ||
+        !currentUser.indoorOutdoor);
     if (missingMonthlyMatrix) return true;
     const raw = (currentUser.lastSyncedAt || '').trim();
     if (!raw || raw === '미연동') return true;

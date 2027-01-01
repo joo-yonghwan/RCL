@@ -72,6 +72,47 @@ export interface DailyActivityBucket {
   count: number;
 }
 
+export interface IndoorOutdoorStats {
+  distanceKm: number;
+  elevationM: number;
+  adjustedDistanceKm: number;
+  movingTimeH: number;
+  rides: number;
+  avgSpeedKmh: number;
+}
+
+export interface IndoorOutdoorMonthlyBucket {
+  month: number; // 1..12
+  label: string;
+  outdoorKm: number;
+  indoorKm: number;
+  outdoorElevM: number;
+  indoorElevM: number;
+  outdoorRides: number;
+  indoorRides: number;
+}
+
+export interface IndoorOutdoorWeeklyBucket {
+  week: number;
+  label: string;
+  dateLabel: string;
+  outdoorKm: number;
+  indoorKm: number;
+  outdoorElevM: number;
+  indoorElevM: number;
+  outdoorRides: number;
+  indoorRides: number;
+}
+
+export interface IndoorOutdoorSummary {
+  indoor: IndoorOutdoorStats;
+  outdoor: IndoorOutdoorStats;
+  indoorDistanceSharePct: number;
+  indoorRideSharePct: number;
+  monthly: IndoorOutdoorMonthlyBucket[];
+  weekly: IndoorOutdoorWeeklyBucket[];
+}
+
 export interface RiderProfile {
   uid: string;
   name: string;
@@ -178,6 +219,7 @@ export interface RiderProfile {
     recent8WAvgWeeklyKm: number;
     recent8WAvgWeeklyElevM: number;
   };
+  indoorOutdoor?: IndoorOutdoorSummary;
   monthly: MonthlyBucket[];
   weekly: WeeklyBucket[];
   daily: DailyActivityBucket[];
