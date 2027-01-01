@@ -41,6 +41,24 @@ const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 const distDir = path.join(__dirname, 'dist');
 
+function readServerAppVersion() {
+  try {
+    const versionTs = fs.readFileSync(path.join(__dirname, 'src', 'version.ts'), 'utf8');
+    const m = versionTs.match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
+    if (m && m[1]) return m[1];
+  } catch {
+    // fallback to package.json
+  }
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+    if (pkg?.version) return `v${pkg.version}`;
+  } catch {
+    // ignore
+  }
+  return 'v0.91.6b';
+}
+const SERVER_APP_VERSION = readServerAppVersion();
+
 const RIDER_COLORS = [
   '#FC4C02',
   '#2563EB',
@@ -699,6 +717,11 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
         await userRef.set(patch, { merge: true });
         existing = { ...existing, ...patch };
         promoted = true;
+      }
+      if (!existing.createdAt) {
+        const backfilledCreatedAt = existing.codeVerifiedAt || new Date().toISOString();
+        await userRef.set({ createdAt: backfilledCreatedAt }, { merge: true });
+        existing = { ...existing, createdAt: backfilledCreatedAt };
       }
       if (existing.crewMember) {
         await ensureDefaultGranFondos(uid);
@@ -1639,11 +1662,71 @@ app.post('/api/strava/webhook', async (req, res) => {
   return res.status(200).json({ received: true });
 });
 
+// ---------- App Runtime Update & Force-Logout Policy ----------
+app.get('/api/app-meta', async (_req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const snap = await db.collection('appConfig').doc('runtime').get();
+    const data = snap.exists ? snap.data() || {} : {};
+    return res.json({
+      latestVersion: SERVER_APP_VERSION,
+      minSupportedVersion: typeof data.minSupportedVersion === 'string' ? data.minSupportedVersion : '',
+      forceLogoutBefore: typeof data.forceLogoutBefore === 'string' ? data.forceLogoutBefore : '',
+      updateNotice: typeof data.updateNotice === 'string' ? data.updateNotice : '',
+      updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
+    });
+  } catch (err) {
+    console.error('app-meta error:', err);
+    return res.json({
+      latestVersion: SERVER_APP_VERSION,
+      minSupportedVersion: '',
+      forceLogoutBefore: '',
+      updateNotice: '',
+      updatedAt: '',
+    });
+  }
+});
+
+app.post('/api/admin/app-policy', requireAuth, requireCrew, requireAdmin, async (req, res) => {
+  try {
+    const minSupportedVersion = String(req.body?.minSupportedVersion || '').trim().slice(0, 32);
+    const forceLogoutBefore = String(req.body?.forceLogoutBefore || '').trim().slice(0, 40);
+    const updateNotice = String(req.body?.updateNotice || '').trim().slice(0, 200);
+    const updatedAt = new Date().toISOString();
+
+    if (forceLogoutBefore && !Number.isFinite(Date.parse(forceLogoutBefore))) {
+      return res.status(400).json({ error: '유효한 강제 로그아웃 시각 형식이 아닙니다.' });
+    }
+
+    const payload = {
+      minSupportedVersion,
+      forceLogoutBefore,
+      updateNotice,
+      updatedAt,
+      updatedBy: req.authUser.uid,
+    };
+    await db.collection('appConfig').doc('runtime').set(payload, { merge: true });
+    return res.json({
+      ok: true,
+      policy: {
+        latestVersion: SERVER_APP_VERSION,
+        minSupportedVersion,
+        forceLogoutBefore,
+        updateNotice,
+        updatedAt,
+      },
+    });
+  } catch (err) {
+    console.error('update app-policy error:', err);
+    return res.status(500).json({ error: '업데이트 정책 저장 중 오류가 발생했습니다.' });
+  }
+});
+
 // ---------- Static SPA Serving ----------
 app.use(
   express.static(distDir, {
     setHeaders: (res, filePath) => {
-      if (filePath.endsWith('.html')) {
+      if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       }
     },

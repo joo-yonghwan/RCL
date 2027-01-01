@@ -1,4 +1,10 @@
 import { auth } from './firebase';
+import type { AppRuntimePolicy } from '../utils/appPolicy';
+
+let authExpiredHandler: ((reason: string) => void) | null = null;
+export function setAuthExpiredHandler(cb: ((reason: string) => void) | null): void {
+  authExpiredHandler = cb;
+}
 
 async function authHeaders(): Promise<Record<string, string>> {
   const user = auth.currentUser;
@@ -19,6 +25,9 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && authExpiredHandler) {
+      authExpiredHandler(data.error || '로그인 세션이 만료되었습니다. 다시 로그인해 주세요.');
+    }
     throw new Error(data.error || `요청 실패 (${res.status})`);
   }
   return data as T;
@@ -186,5 +195,21 @@ export const api = {
   removeCrewMember: (uid: string) =>
     apiRequest<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(uid)}`, {
       method: 'DELETE',
+    }),
+
+  getAppMeta: async (): Promise<AppRuntimePolicy> => {
+    const res = await fetch(`/api/app-meta?_t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`메타 조회 실패 (${res.status})`);
+    return (await res.json()) as AppRuntimePolicy;
+  },
+
+  updateAppPolicy: (payload: {
+    minSupportedVersion: string;
+    forceLogoutBefore: string;
+    updateNotice: string;
+  }) =>
+    apiRequest<{ ok: boolean; policy: AppRuntimePolicy }>('/api/admin/app-policy', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };

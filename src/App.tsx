@@ -48,7 +48,7 @@ import {
   INITIAL_RIDERS_2025,
   INITIAL_RIDERS_2026,
 } from './data/mock2027Data';
-import { api } from './lib/api';
+import { api, setAuthExpiredHandler } from './lib/api';
 import {
   auth,
   db,
@@ -57,6 +57,16 @@ import {
   signInWithGoogle,
   signOutUser,
 } from './lib/firebase';
+import {
+  clearEphemeralClientState,
+  clearLastLoginAt,
+  compareVersions,
+  getLastLoginAt,
+  recordLastLoginAt,
+  runClientStorageMigration,
+  type AppRuntimePolicy,
+} from './utils/appPolicy';
+import { APP_VERSION } from './version';
 import type {
   ApprovalStatus,
   BiometricHistoryEntry,
@@ -229,7 +239,12 @@ function buildEmptyRiderFromUserDoc(
     hasSavedGoalsByYear,
     shareInCrew: u.shareInCrew !== false,
     shareWkg: Boolean(u.shareWkg),
-    createdAt: typeof u.createdAt === 'string' ? u.createdAt : undefined,
+    createdAt:
+      typeof u.createdAt === 'string' && u.createdAt
+        ? u.createdAt
+        : typeof u.codeVerifiedAt === 'string' && u.codeVerifiedAt
+          ? u.codeVerifiedAt
+          : undefined,
     lastSyncedAt: String(u.lastSyncedAt || '미연동'),
     cacheExpiresAt: String(u.cacheExpiresAt || ''),
     goals2027: {
@@ -402,6 +417,13 @@ export function App() {
 
   // Live Firestore collections (only populated after auth + crew approval)
   const [liveUsersLoaded, setLiveUsersLoaded] = useState(false);
+  const [liveSummariesLoaded, setLiveSummariesLoaded] = useState(false);
+  const [appPolicy, setAppPolicy] = useState<AppRuntimePolicy | null>(null);
+  const [softUpdateVersion, setSoftUpdateVersion] = useState<string | null>(null);
+  const [mandatoryUpdate, setMandatoryUpdate] = useState<{
+    minVersion: string;
+    notice: string;
+  } | null>(null);
   const [liveUserDocs, setLiveUserDocs] = useState<Record<string, Record<string, unknown>>>({});
   const [liveSummaryDocs, setLiveSummaryDocs] = useState<Record<string, Record<string, unknown>>>({});
   const [liveMyPrivate, setLiveMyPrivate] = useState<{
@@ -525,6 +547,7 @@ export function App() {
             setApprovalStatus('code_required');
             setLiveRole('member');
             setLiveUsersLoaded(false);
+            setLiveSummariesLoaded(false);
             setLiveUserDocs({});
             setLiveSummaryDocs({});
             setLiveMyPrivate({});
@@ -543,6 +566,9 @@ export function App() {
             return;
           }
           setPreviewMode(false);
+          if (!getLastLoginAt(user.uid) || (prevUid !== null && prevUid !== user.uid)) {
+            recordLastLoginAt(user.uid);
+          }
           // On fresh sign-in / account switch without Strava OAuth return, always open Overview at top
           if (prevUid !== user.uid && !initialStravaCallbackRef.current) {
             setActiveTab('overview');
@@ -550,6 +576,7 @@ export function App() {
           }
           initialStravaCallbackRef.current = false;
           setLiveUsersLoaded(false);
+          setLiveSummariesLoaded(false);
           try {
             const dismissed = sessionStorage.getItem(`rcl.welcomeConfirmed.${user.uid}`) === '1';
             setStravaPromptDismissed(dismissed);
@@ -622,6 +649,7 @@ export function App() {
             }
           });
           setLiveSummaryDocs(next);
+          setLiveSummariesLoaded(true);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'seasonSummaries')
       )
@@ -766,6 +794,7 @@ export function App() {
           }
         });
         setLiveSummaryDocs(next);
+        setLiveSummariesLoaded(true);
       }
 
       if (privRes.status === 'fulfilled') {
@@ -914,7 +943,125 @@ export function App() {
     }
   }, []);
 
+  // One-time client storage schema migration + global 401 session expiry guard
+  useEffect(() => {
+    runClientStorageMigration();
+  }, []);
+
+  const handlingAuthExpiryRef = useRef(false);
+  useEffect(() => {
+    setAuthExpiredHandler((reason) => {
+      if (handlingAuthExpiryRef.current || !auth.currentUser) return;
+      handlingAuthExpiryRef.current = true;
+      const uid = auth.currentUser.uid;
+      clearLastLoginAt(uid);
+      signOutUser()
+        .catch(() => {})
+        .finally(() => {
+          setAuthBanner({
+            message: reason || '로그인 세션이 만료되었습니다. 다시 로그인해 주세요.',
+          });
+          window.setTimeout(() => {
+            handlingAuthExpiryRef.current = false;
+          }, 3000);
+        });
+    });
+    return () => setAuthExpiredHandler(null);
+  }, []);
+
+  const lastPolicyCheckMsRef = useRef(0);
+  const checkAppPolicy = useCallback(
+    async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastPolicyCheckMsRef.current < 60 * 1000) return;
+      lastPolicyCheckMsRef.current = now;
+      try {
+        const meta = await api.getAppMeta();
+        setAppPolicy(meta);
+
+        // Level 3: Force Logout if forceLogoutBefore is newer than user's lastLoginAt
+        if (!IS_PREVIEW_HOST && fbUser && meta.forceLogoutBefore) {
+          const cutoffMs = Date.parse(meta.forceLogoutBefore);
+          const lastLoginIso = getLastLoginAt(fbUser.uid);
+          const lastLoginMs = lastLoginIso ? Date.parse(lastLoginIso) : 0;
+          if (Number.isFinite(cutoffMs) && (!Number.isFinite(lastLoginMs) || lastLoginMs < cutoffMs)) {
+            clearEphemeralClientState();
+            clearLastLoginAt(fbUser.uid);
+            await signOutUser().catch(() => {});
+            setAuthBanner({
+              message:
+                meta.updateNotice || '서비스 정책 업데이트로 인해 다시 로그인이 필요합니다.',
+            });
+            return;
+          }
+        }
+
+        // Level 2: Mandatory Reload if APP_VERSION < minSupportedVersion
+        if (meta.minSupportedVersion && compareVersions(APP_VERSION, meta.minSupportedVersion) < 0) {
+          setMandatoryUpdate({
+            minVersion: meta.minSupportedVersion,
+            notice:
+              meta.updateNotice ||
+              '필수 업데이트가 적용되었습니다. 최신 버전으로 새로고침해 주세요.',
+          });
+          return;
+        }
+        setMandatoryUpdate(null);
+
+        // Level 1: Soft Update Banner if server latestVersion differs from APP_VERSION
+        if (meta.latestVersion && meta.latestVersion !== APP_VERSION) {
+          setSoftUpdateVersion(meta.latestVersion);
+        } else {
+          setSoftUpdateVersion(null);
+        }
+      } catch {
+        // non-fatal policy check failure
+      }
+    },
+    [fbUser]
+  );
+
+  useEffect(() => {
+    checkAppPolicy(true);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        checkAppPolicy(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [checkAppPolicy]);
+
+  const handleUpdateAppPolicy = async (payload: {
+    minSupportedVersion: string;
+    forceLogoutBefore: string;
+    updateNotice: string;
+  }) => {
+    if (!isLiveMode) {
+      setAppPolicy({
+        latestVersion: APP_VERSION,
+        ...payload,
+        updatedAt: new Date().toISOString(),
+      });
+      setAuthBanner({ message: '미리보기 모드에서 업데이트 정책을 테스트 적용했습니다.' });
+      return;
+    }
+    if (!(await ensureSignedInForWrite())) return;
+    // If admin triggers forceLogoutBefore=now, update admin's own lastLoginAt so admin isn't booted immediately
+    if (payload.forceLogoutBefore && fbUser) {
+      recordLastLoginAt(fbUser.uid, new Date(Date.now() + 2000).toISOString());
+    }
+    const res = await api.updateAppPolicy(payload);
+    if (res.policy) setAppPolicy(res.policy);
+    setAuthBanner({
+      message: payload.forceLogoutBefore
+        ? '업데이트 · 강제 재로그인 정책이 적용되었습니다.'
+        : '서비스 업데이트 정책이 저장되었습니다.',
+    });
+  };
+
   const handlePullRefresh = useCallback(async () => {
+    await checkAppPolicy(true);
     // 1) Check if a newer frontend bundle was deployed (useful in mobile PWA standalone mode)
     try {
       const curScript = document.querySelector('script[type="module"][src*="/assets/"]');
@@ -950,7 +1097,7 @@ export function App() {
     }
     setTabReloadKey((k) => k + 1);
     setNoticeCheckTick((t) => t + 1);
-  }, [fbUser, isCrewApproved, previewMode, refreshLiveData]);
+  }, [checkAppPolicy, fbUser, isCrewApproved, previewMode, refreshLiveData]);
 
   const sampleRidersForSeason =
     seasonYear === 2025
@@ -1157,10 +1304,18 @@ export function App() {
   const lastAutoPruneKeyRef = useRef<string>('');
   useEffect(() => {
     if (!effectiveHasSavedCrewSelection || !currentUser.stravaConnected) return;
-    if (isLiveMode && (!liveUsersLoaded || Object.keys(liveSummaryDocs).length === 0)) return;
+    if (isLiveMode && (!liveUsersLoaded || !liveSummariesLoaded)) return;
 
     const raw = isLiveMode ? currentUser.selectedCrewUids ?? [] : previewCrewState.selectedUids;
     if (raw.length === 0) return;
+
+    const hasSyncedSessionsForUid = (uid: string): boolean => {
+      if (!isLiveMode) return true;
+      return ([2025, 2026, 2027] as const).some((yr) =>
+        Array.isArray(liveSummaryDocs[`${yr}_${uid}`]?.rideSessions)
+      );
+    };
+    if (isLiveMode && !hasSyncedSessionsForUid(currentUser.uid)) return;
 
     const riderByUid = new Map(effectiveRiders.map((r) => [r.uid, r]));
     const pruned = raw
@@ -1168,6 +1323,9 @@ export function App() {
         if (id === currentUser.uid) return false;
         const peer = riderByUid.get(id);
         if (!peer) return true;
+        if (isLiveMode && peer.stravaConnected && !hasSyncedSessionsForUid(peer.uid)) {
+          return true; // Wait until peer has synced rideSessions before auto-pruning
+        }
         return !isPeerBlockedByCoRide(currentUser, peer, coRidesSince2025ByUid);
       })
       .slice(0, MAX_CREW_SELECTION);
@@ -1194,6 +1352,7 @@ export function App() {
     effectiveHasSavedCrewSelection,
     effectiveRiders,
     isLiveMode,
+    liveSummariesLoaded,
     liveSummaryDocs,
     liveUsersLoaded,
     previewCrewState.selectedUids,
@@ -1676,6 +1835,26 @@ export function App() {
           }}
         >
           {/* Status / Auth / Preview Strip */}
+          {softUpdateVersion && !mandatoryUpdate && !isGateLocked && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-3 rounded-xl border border-[#FC4C02]/45 bg-[#FC4C02]/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs"
+            >
+              <span className="font-semibold text-[var(--text-primary)]">
+                새 버전(<strong className="num text-[var(--brand)]">{softUpdateVersion}</strong>)이 업데이트되었습니다.
+                {appPolicy?.updateNotice ? ` ${appPolicy.updateNotice}` : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-3 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54400] text-white font-bold whitespace-nowrap cursor-pointer"
+              >
+                지금 새로고침
+              </button>
+            </div>
+          )}
+
           {homeInstall.installToast && !isGateLocked && (
             <div
               role="status"
@@ -2069,6 +2248,8 @@ export function App() {
               homeShortcutOverviewDismissed={homeInstall.overviewDismissed}
               onTriggerHomeInstall={homeInstall.triggerInstall}
               onResetHomeShortcutBanner={homeInstall.resetOverviewBanner}
+              appPolicy={appPolicy}
+              onUpdateAppPolicy={handleUpdateAppPolicy}
             />
           )}
         </Shell>
@@ -2162,6 +2343,38 @@ export function App() {
           homeInstall.closeGuide();
         }}
       />
+
+      {mandatoryUpdate && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-[var(--bg-card)] border border-[#FC4C02]/45 p-5 shadow-2xl space-y-4 text-center">
+            <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[11px] font-extrabold">
+              필수 업데이트 안내
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-base font-extrabold text-[var(--text-primary)]">
+                최신 버전({mandatoryUpdate.minVersion}) 적용이 필요합니다
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                {mandatoryUpdate.notice}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                clearEphemeralClientState();
+                window.location.reload();
+              }}
+              className="w-full py-2.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-sm font-bold cursor-pointer"
+            >
+              지금 업데이트 (새로고침)
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -34,6 +34,7 @@ import {
   resetNoticeDismissal,
 } from '../data/notices';
 import { APP_DEVELOPER, APP_DEVELOPER_INSTAGRAM_URL, APP_VERSION } from '../version';
+import type { AppRuntimePolicy } from '../utils/appPolicy';
 import type {
   BiometricHistoryEntry,
   FeedbackCategory,
@@ -110,6 +111,12 @@ interface MyRideTabProps {
   homeShortcutOverviewDismissed: boolean;
   onTriggerHomeInstall: () => Promise<void> | void;
   onResetHomeShortcutBanner: () => void;
+  appPolicy?: AppRuntimePolicy | null;
+  onUpdateAppPolicy?: (payload: {
+    minSupportedVersion: string;
+    forceLogoutBefore: string;
+    updateNotice: string;
+  }) => Promise<void>;
 }
 
 export function MyRideTab({
@@ -149,7 +156,18 @@ export function MyRideTab({
   homeShortcutOverviewDismissed,
   onTriggerHomeInstall,
   onResetHomeShortcutBanner,
+  appPolicy,
+  onUpdateAppPolicy,
 }: MyRideTabProps) {
+  const [policyMinVersion, setPolicyMinVersion] = useState(appPolicy?.minSupportedVersion || '');
+  const [policyNotice, setPolicyNotice] = useState(appPolicy?.updateNotice || '');
+  const [savingPolicy, setSavingPolicy] = useState(false);
+
+  useEffect(() => {
+    setPolicyMinVersion(appPolicy?.minSupportedVersion || '');
+    setPolicyNotice(appPolicy?.updateNotice || '');
+  }, [appPolicy?.minSupportedVersion, appPolicy?.updateNotice]);
+
   const todayKst = useMemo(() => {
     const kst = new Date(Date.now() + 9 * 3600 * 1000);
     return kst.toISOString().slice(0, 10);
@@ -1283,6 +1301,127 @@ export function MyRideTab({
               })}
             </div>
           </div>
+
+          {/* Service Update & Force-Logout Policy (Admin Control) */}
+          {onUpdateAppPolicy && (
+            <div className="pt-3 border-t border-[var(--border-color)] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[var(--text-primary)]">
+                  서비스 업데이트 · 강제 로그아웃 정책 (3단계 제어)
+                </div>
+                <span className="num text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] border border-[var(--border-color)]">
+                  현재 배포 {APP_VERSION}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                1단계(일반 배포)는 버전이 다르면 상단 새로고침 배너가 자동 표시됩니다. 아래 설정으로 2단계(필수 새로고침 최소 버전) 및 3단계(전체 강제 재로그인)를 제어할 수 있습니다.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    최소 지원 버전 (2단계 필수 새로고침)
+                  </span>
+                  <input
+                    type="text"
+                    value={policyMinVersion}
+                    onChange={(e) => setPolicyMinVersion(e.target.value)}
+                    placeholder={`예: ${APP_VERSION} (비워두면 미적용)`}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-xs text-[var(--text-primary)] font-mono"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    업데이트 안내 문구 (선택)
+                  </span>
+                  <input
+                    type="text"
+                    value={policyNotice}
+                    onChange={(e) => setPolicyNotice(e.target.value)}
+                    placeholder="예: 주요 기능 개선으로 새로고침이 필요합니다."
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-xs text-[var(--text-primary)]"
+                  />
+                </label>
+              </div>
+
+              {appPolicy?.forceLogoutBefore && (
+                <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+                  현재 강제 로그아웃 기준 시각: <strong className="num">{formatLocalSyncTime(appPolicy.forceLogoutBefore)}</strong> 이전 로그인 사용자 대상
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingPolicy}
+                  onClick={async () => {
+                    setSavingPolicy(true);
+                    try {
+                      await onUpdateAppPolicy({
+                        minSupportedVersion: policyMinVersion.trim(),
+                        forceLogoutBefore: appPolicy?.forceLogoutBefore || '',
+                        updateNotice: policyNotice.trim(),
+                      });
+                    } finally {
+                      setSavingPolicy(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#FC4C02] hover:bg-[#e54400] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  {savingPolicy ? '저장 중...' : '업데이트 정책 저장'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingPolicy}
+                  onClick={async () => {
+                    if (
+                      !window.confirm(
+                        '지금 시점 이전에 로그인한 모든 사용자에게 재로그인(강제 로그아웃)을 요청할까요?'
+                      )
+                    ) {
+                      return;
+                    }
+                    setSavingPolicy(true);
+                    try {
+                      await onUpdateAppPolicy({
+                        minSupportedVersion: policyMinVersion.trim(),
+                        forceLogoutBefore: new Date().toISOString(),
+                        updateNotice:
+                          policyNotice.trim() ||
+                          '서비스 정책 업데이트로 인해 다시 로그인이 필요합니다.',
+                      });
+                    } finally {
+                      setSavingPolicy(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
+                >
+                  지금 기준 전체 강제 재로그인
+                </button>
+                {(appPolicy?.minSupportedVersion || appPolicy?.forceLogoutBefore || appPolicy?.updateNotice) && (
+                  <button
+                    type="button"
+                    disabled={savingPolicy}
+                    onClick={async () => {
+                      setSavingPolicy(true);
+                      try {
+                        await onUpdateAppPolicy({
+                          minSupportedVersion: '',
+                          forceLogoutBefore: '',
+                          updateNotice: '',
+                        });
+                      } finally {
+                        setSavingPolicy(false);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
+                  >
+                    정책 초기화
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           <p className="text-[11px] text-[var(--text-muted)]">
             ※ Standard Tier 10명 한도 도달 시 Strava Developer Program 인원 증설 심사를 신청해 11명 이상으로 확장할 수 있습니다.
