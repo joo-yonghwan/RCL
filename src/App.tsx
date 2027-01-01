@@ -324,6 +324,12 @@ export function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!authBanner || authBanner.externalUrl) return;
+    const t = window.setTimeout(() => setAuthBanner(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [authBanner]);
+
   const runBootstrap = async () => {
     const res = await api.bootstrap();
     setStravaConfigured(Boolean(res.stravaConfigured));
@@ -342,51 +348,66 @@ export function App() {
     return res;
   };
 
-  // Auth listener + Bootstrap
+  // Auth listener + Bootstrap (wait for Firebase persistence before deciding logged-out state)
   useEffect(() => {
     if (IS_PREVIEW_HOST) {
       setAuthReady(true);
       return;
     }
-    const unsubAuth = onAuthStateChanged(auth, async (user) => {
-      setFbUser(user);
-      if (!user) {
-        setIsCrewApproved(false);
-        setNeedsInvite(false);
-        setApprovalStatus('code_required');
-        setLiveRole('member');
-        setLiveUsersLoaded(false);
-        setLiveUserDocs({});
-        setLiveSummaryDocs({});
-        setLiveMyPrivate({});
-        setLiveGfDocs([]);
-        setLiveRsvps([]);
-        setLiveResults([]);
-        setLiveFeedback([]);
-        setPendingUsers([]);
-        setStravaPromptDismissed(false);
-        setAuthReady(true);
-        return;
-      }
-      setLiveUsersLoaded(false);
-      try {
-        const dismissed = sessionStorage.getItem(`rcl.welcomeConfirmed.${user.uid}`) === '1';
-        setStravaPromptDismissed(dismissed);
-      } catch {
-        setStravaPromptDismissed(false);
-      }
-      setAuthReady(false);
-      try {
-        await runBootstrap();
-      } catch (err) {
-        setAuthBanner({
-          message: err instanceof Error ? err.message : '계정 초기화에 실패했습니다.',
+    let active = true;
+    let unsubAuth: (() => void) | undefined;
+
+    auth
+      .authStateReady()
+      .catch(() => {})
+      .finally(() => {
+        if (!active) return;
+        unsubAuth = onAuthStateChanged(auth, async (user) => {
+          if (!active) return;
+          setFbUser(user);
+          if (!user) {
+            setIsCrewApproved(false);
+            setNeedsInvite(false);
+            setApprovalStatus('code_required');
+            setLiveRole('member');
+            setLiveUsersLoaded(false);
+            setLiveUserDocs({});
+            setLiveSummaryDocs({});
+            setLiveMyPrivate({});
+            setLiveGfDocs([]);
+            setLiveRsvps([]);
+            setLiveResults([]);
+            setLiveFeedback([]);
+            setPendingUsers([]);
+            setStravaPromptDismissed(false);
+            setAuthReady(true);
+            return;
+          }
+          setPreviewMode(false);
+          setLiveUsersLoaded(false);
+          try {
+            const dismissed = sessionStorage.getItem(`rcl.welcomeConfirmed.${user.uid}`) === '1';
+            setStravaPromptDismissed(dismissed);
+          } catch {
+            setStravaPromptDismissed(false);
+          }
+          setAuthReady(false);
+          try {
+            await runBootstrap();
+          } catch (err) {
+            setAuthBanner({
+              message: err instanceof Error ? err.message : '계정 초기화에 실패했습니다.',
+            });
+          } finally {
+            if (active) setAuthReady(true);
+          }
         });
-      } finally {
-        setAuthReady(true);
-      }
-    });
-    return () => unsubAuth();
+      });
+
+    return () => {
+      active = false;
+      if (unsubAuth) unsubAuth();
+    };
   }, []);
 
   // Scoped Firestore realtime listeners (strictly gated on auth + crew approval!)
@@ -885,6 +906,7 @@ export function App() {
     isLiveMode &&
       fbUser &&
       liveUsersLoaded &&
+      !currentUser.stravaConnected &&
       !stravaPromptDismissed
   );
 
@@ -993,9 +1015,13 @@ export function App() {
         >
           {/* Status / Auth / Preview Strip */}
           {authBanner && !isGateLocked && (
-            <div className="mb-3 rounded-xl border border-[#FC4C02]/40 bg-[var(--brand-soft)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[var(--text-primary)]">{authBanner.message}</span>
-              <div className="flex items-center gap-2">
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-lg rounded-xl border border-[#FC4C02]/60 bg-[var(--bg-card)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs shadow-xl"
+            >
+              <span className="font-bold text-[var(--text-primary)]">{authBanner.message}</span>
+              <div className="flex items-center gap-2 shrink-0">
                 {authBanner.externalUrl && (
                   <a
                     href={authBanner.externalUrl}

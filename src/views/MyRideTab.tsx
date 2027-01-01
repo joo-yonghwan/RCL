@@ -190,13 +190,36 @@ export function MyRideTab({
   return (
     <div className="space-y-4 sm:space-y-5">
       {savedNotice && (
-        <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-          ✓ {savedNotice}
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-xl bg-emerald-600 text-white px-4 py-3 text-xs font-bold shadow-xl flex items-center justify-between gap-2"
+        >
+          <span>✓ {savedNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSavedNotice('')}
+            aria-label="닫기"
+            className="text-white/80 hover:text-white shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
       {errorNotice && (
-        <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 px-4 py-2.5 text-xs font-semibold text-rose-600 dark:text-rose-300">
-          ! {errorNotice}
+        <div
+          role="alert"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-xl bg-rose-600 text-white px-4 py-3 text-xs font-bold shadow-xl flex items-center justify-between gap-2"
+        >
+          <span>! {errorNotice}</span>
+          <button
+            type="button"
+            onClick={() => setErrorNotice('')}
+            aria-label="닫기"
+            className="text-white/80 hover:text-white shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -889,9 +912,35 @@ export function MyRideTab({
             href={APP_DEVELOPER_INSTAGRAM_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] hover:border-[#FC4C02] hover:text-[#FC4C02] text-[11px] font-bold text-[var(--text-primary)] transition-colors"
+            aria-label={`${APP_DEVELOPER} Instagram`}
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] hover:border-[#FC4C02] hover:text-[#FC4C02] text-[11px] font-bold text-[var(--text-primary)] transition-colors"
           >
-            {APP_DEVELOPER}
+            <span>{APP_DEVELOPER}</span>
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              className="w-3.5 h-3.5 shrink-0"
+              fill="none"
+            >
+              <defs>
+                <linearGradient id="rcl-ig-grad" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#FD5949" />
+                  <stop offset="50%" stopColor="#D6249F" />
+                  <stop offset="100%" stopColor="#285AEB" />
+                </linearGradient>
+              </defs>
+              <rect
+                x="2.2"
+                y="2.2"
+                width="19.6"
+                height="19.6"
+                rx="5.5"
+                stroke="url(#rcl-ig-grad)"
+                strokeWidth="2.1"
+              />
+              <circle cx="12" cy="12" r="4.3" stroke="url(#rcl-ig-grad)" strokeWidth="2.1" />
+              <circle cx="17.4" cy="6.6" r="1.25" fill="url(#rcl-ig-grad)" />
+            </svg>
           </a>
         </div>
       </footer>

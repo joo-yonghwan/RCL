@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as echarts from 'echarts';
 import { Info } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
@@ -17,6 +17,7 @@ interface CompareRhythmTabProps {
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
 const MONTHS = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'];
 const TIME_SLOTS = ['새벽', '주간', '야라'];
+const MAX_STYLE_COMPARE = 3;
 
 export function CompareRhythmTab({
   riders,
@@ -36,9 +37,9 @@ export function CompareRhythmTab({
         if (Array.isArray(parsed) && parsed.length > 0) {
           const valid = parsed.filter((id): id is string => typeof id === 'string');
           if (currentUserUid) {
-            return Array.from(new Set([currentUserUid, ...valid]));
+            return Array.from(new Set([currentUserUid, ...valid])).slice(0, MAX_STYLE_COMPARE);
           }
-          if (valid.length > 0) return valid;
+          if (valid.length > 0) return valid.slice(0, MAX_STYLE_COMPARE);
         }
       }
     } catch {
@@ -52,17 +53,42 @@ export function CompareRhythmTab({
   const [classRadarMode, setClassRadarMode] = useState<'tendency' | 'ability' | 'both'>(() =>
     selectedUids.length <= 1 ? 'both' : 'tendency'
   );
+  const [compareToast, setCompareToast] = useState<string | null>(null);
+  const prevSelectedBeforeSoloRef = useRef<string[] | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  // Re-sync when activeRiders or currentUserUid changes (always include currentUser)
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const onChange = () => setIsCompactViewport(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const showCompareToast = (msg: string) => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    setCompareToast(msg);
+    toastTimerRef.current = window.setTimeout(() => {
+      setCompareToast(null);
+      toastTimerRef.current = null;
+    }, 2600);
+  };
+
+  // Re-sync when activeRiders or currentUserUid changes (always include currentUser, max 3)
   useEffect(() => {
     if (activeRiders.length === 0) return;
     setSelectedUids((prev) => {
       const valid = prev.filter((id) => activeRiders.some((r) => r.uid === id));
       const self = activeRiders.find((r) => r.uid === currentUserUid);
       if (self) {
-        return Array.from(new Set([self.uid, ...valid]));
+        return Array.from(new Set([self.uid, ...valid])).slice(0, MAX_STYLE_COMPARE);
       }
-      return valid.length > 0 ? valid : [activeRiders[0].uid];
+      return valid.length > 0 ? valid.slice(0, MAX_STYLE_COMPARE) : [activeRiders[0].uid];
     });
   }, [activeRiders, currentUserUid]);
 
@@ -73,21 +99,28 @@ export function CompareRhythmTab({
 
   const toggleMember = (uid: string) => {
     if (uid === currentUserUid) return; // '나'는 항상 기본 선택 유지
-    setSelectedUids((prev) => {
-      const base = currentUserUid && !prev.includes(currentUserUid) ? [currentUserUid, ...prev] : prev;
-      let next: string[];
-      if (base.includes(uid)) {
-        next = base.filter((id) => id !== uid);
-      } else {
-        next = [...base, uid];
+    const base =
+      currentUserUid && !selectedUids.includes(currentUserUid)
+        ? [currentUserUid, ...selectedUids]
+        : selectedUids;
+
+    let next: string[];
+    if (base.includes(uid)) {
+      next = base.filter((id) => id !== uid);
+    } else {
+      if (base.length >= MAX_STYLE_COMPARE) {
+        showCompareToast(`비교 크루원은 나 포함 최대 ${MAX_STYLE_COMPARE}명까지 선택할 수 있습니다.`);
+        return;
       }
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+      next = [...base, uid];
+    }
+    prevSelectedBeforeSoloRef.current = null;
+    setSelectedUids(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
   };
 
   // Chart 5: Monthly / Weekly12 Grouped Bar
@@ -564,26 +597,85 @@ export function CompareRhythmTab({
               : ['#ffedd5', '#fed7aa', '#fb923c', '#fc4c02', '#c2410c'],
         },
       },
-      calendar: {
-        range: seasonYear === 2026 ? ['2026-01-01', '2026-12-31'] : ['2027-01-01', '2027-12-31'],
-        cellSize: [18, 18],
-        top: 28,
-        left: 34,
-        right: 12,
-        splitLine: { lineStyle: { color: ct.grid, width: 1.5 } },
-        itemStyle: {
-          color: theme === 'dark' ? '#162032' : '#f1f5f9',
-          borderColor: ct.surface,
-          borderWidth: 2,
-          borderRadius: 3,
-        },
-        yearLabel: { show: false },
-        monthLabel: { color: ct.axis, fontSize: 11, nameMap: 'en' },
-        dayLabel: { color: ct.axis, fontSize: 10, firstDay: 1, nameMap: ['일', '월', '화', '수', '목', '금', '토'] },
-      },
-      series: [{ type: 'heatmap', coordinateSystem: 'calendar', data }],
+      calendar: isCompactViewport
+        ? [
+            {
+              range: [`${seasonYear}-01-01`, `${seasonYear}-06-30`],
+              cellSize: ['auto', 13],
+              top: 22,
+              left: 24,
+              right: 8,
+              splitLine: { lineStyle: { color: ct.grid, width: 1 } },
+              itemStyle: {
+                color: theme === 'dark' ? '#162032' : '#f1f5f9',
+                borderColor: ct.surface,
+                borderWidth: 1.5,
+                borderRadius: 2,
+              },
+              yearLabel: { show: false },
+              monthLabel: { color: ct.axis, fontSize: 10, nameMap: 'en', margin: 6 },
+              dayLabel: {
+                color: ct.axis,
+                fontSize: 9,
+                firstDay: 1,
+                margin: 5,
+                nameMap: ['일', '월', '화', '수', '목', '금', '토'],
+              },
+            },
+            {
+              range: [`${seasonYear}-07-01`, `${seasonYear}-12-31`],
+              cellSize: ['auto', 13],
+              top: 142,
+              left: 24,
+              right: 8,
+              splitLine: { lineStyle: { color: ct.grid, width: 1 } },
+              itemStyle: {
+                color: theme === 'dark' ? '#162032' : '#f1f5f9',
+                borderColor: ct.surface,
+                borderWidth: 1.5,
+                borderRadius: 2,
+              },
+              yearLabel: { show: false },
+              monthLabel: { color: ct.axis, fontSize: 10, nameMap: 'en', margin: 6 },
+              dayLabel: {
+                color: ct.axis,
+                fontSize: 9,
+                firstDay: 1,
+                margin: 5,
+                nameMap: ['일', '월', '화', '수', '목', '금', '토'],
+              },
+            },
+          ]
+        : {
+            range: [`${seasonYear}-01-01`, `${seasonYear}-12-31`],
+            cellSize: ['auto', 16],
+            top: 26,
+            left: 30,
+            right: 10,
+            splitLine: { lineStyle: { color: ct.grid, width: 1.5 } },
+            itemStyle: {
+              color: theme === 'dark' ? '#162032' : '#f1f5f9',
+              borderColor: ct.surface,
+              borderWidth: 2,
+              borderRadius: 3,
+            },
+            yearLabel: { show: false },
+            monthLabel: { color: ct.axis, fontSize: 11, nameMap: 'en' },
+            dayLabel: {
+              color: ct.axis,
+              fontSize: 10,
+              firstDay: 1,
+              nameMap: ['일', '월', '화', '수', '목', '금', '토'],
+            },
+          },
+      series: isCompactViewport
+        ? [
+            { type: 'heatmap', coordinateSystem: 'calendar', calendarIndex: 0, data },
+            { type: 'heatmap', coordinateSystem: 'calendar', calendarIndex: 1, data },
+          ]
+        : [{ type: 'heatmap', coordinateSystem: 'calendar', data }],
     };
-  }, [activeRiders, calendarScope, seasonYear, theme]);
+  }, [activeRiders, calendarScope, isCompactViewport, seasonYear, theme]);
 
   // Chart 9A: Weekday x GoldenTime Heatmap Matrix (새벽 top -> 주간 -> 야라 bottom)
   const goldenTimeOption = useMemo<echarts.EChartsOption>(() => {
@@ -747,6 +839,16 @@ export function CompareRhythmTab({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {compareToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-4 py-3 text-xs font-bold shadow-xl text-center"
+        >
+          {compareToast}
+        </div>
+      )}
+
       {/* Sticky Named Metric Group Tabs (+ Crew Member Chips on Style tab) */}
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)] space-y-2">
         <div
@@ -788,11 +890,12 @@ export function CompareRhythmTab({
           ))}
         </div>
 
-        {/* Sticky Crew Member Chips (Riding Style tab) */}
+        {/* Sticky Crew Member Chips (Riding Style tab — max 3 including self) */}
         {subTab === 'style' && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
             {activeRiders.map((r) => {
               const selected = selectedUids.includes(r.uid);
+              const atCap = !selected && selectedUids.length >= MAX_STYLE_COMPARE;
               return (
                 <button
                   key={r.uid}
@@ -801,7 +904,9 @@ export function CompareRhythmTab({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     selected
                       ? 'border-transparent text-white shadow-xs'
-                      : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                      : atCap
+                        ? 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-muted)] opacity-55'
+                        : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
                   }`}
                   style={selected ? { backgroundColor: r.color } : undefined}
                 >
@@ -810,6 +915,9 @@ export function CompareRhythmTab({
                 </button>
               );
             })}
+            <span className="num text-[10px] font-semibold text-[var(--text-muted)] px-1.5 whitespace-nowrap shrink-0">
+              {selectedUids.length}/{MAX_STYLE_COMPARE}명
+            </span>
           </div>
         )}
       </div>
@@ -946,18 +1054,39 @@ export function CompareRhythmTab({
                       type="button"
                       onClick={() => {
                         if (mode.id === 'both') {
+                          if (selectedUids.length > 1) {
+                            prevSelectedBeforeSoloRef.current = [...selectedUids];
+                          }
                           const soloUid = currentUserUid || activeRiders[0]?.uid;
                           if (soloUid) {
-                            const next = [soloUid];
-                            setSelectedUids(next);
-                            try {
-                              localStorage.setItem(storageKey, JSON.stringify(next));
-                            } catch {
-                              // ignore
-                            }
+                            setSelectedUids([soloUid]);
                           }
                           setClassRadarMode('both');
                         } else {
+                          if (
+                            effectiveClassRadarMode === 'both' &&
+                            prevSelectedBeforeSoloRef.current &&
+                            prevSelectedBeforeSoloRef.current.length > 1
+                          ) {
+                            const restored = prevSelectedBeforeSoloRef.current
+                              .filter((id) => activeRiders.some((r) => r.uid === id))
+                              .slice(0, MAX_STYLE_COMPARE);
+                            const withSelf = currentUserUid
+                              ? Array.from(new Set([currentUserUid, ...restored])).slice(
+                                  0,
+                                  MAX_STYLE_COMPARE
+                                )
+                              : restored;
+                            if (withSelf.length > 0) {
+                              setSelectedUids(withSelf);
+                              try {
+                                localStorage.setItem(storageKey, JSON.stringify(withSelf));
+                              } catch {
+                                // ignore
+                              }
+                            }
+                            prevSelectedBeforeSoloRef.current = null;
+                          }
                           setClassRadarMode(mode.id);
                         }
                       }}
@@ -1199,10 +1328,8 @@ export function CompareRhythmTab({
                 ))}
               </div>
             </div>
-            <div className="overflow-x-auto">
-              <div className="min-w-[540px]">
-                <EChartBox option={calendarOption} height={175} />
-              </div>
+            <div>
+              <EChartBox option={calendarOption} height={isCompactViewport ? 248 : 168} />
             </div>
           </section>
 

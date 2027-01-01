@@ -203,7 +203,11 @@ export function MyCrewTab({
   return (
     <div className="space-y-4 sm:space-y-5">
       {notice && (
-        <div className="fixed bottom-20 lg:bottom-6 right-4 z-50 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-4 py-2.5 text-xs font-semibold shadow-lg">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-4 py-3 text-xs font-bold shadow-xl text-center"
+        >
           {notice}
         </div>
       )}
