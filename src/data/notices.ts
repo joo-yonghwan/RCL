@@ -28,7 +28,7 @@ export const RCL_NOTICES: NoticeEntry[] = [
       '많은 관심과 응원 부탁드립니다. ^^',
       '항상 고맙고 사랑합니다. ㅎㅎ',
     ],
-    signature: '개발자 주용환',
+    signature: '주용환',
   },
 ];
 
