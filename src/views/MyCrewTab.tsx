@@ -372,7 +372,7 @@ export function MyCrewTab({
               [
                 { id: 'selected', label: '선택됨 우선' },
                 { id: 'coRide', label: '함께 탄 순' },
-                { id: 'joined', label: 'RCL 가입 순' },
+                { id: 'joined', label: '가입 순' },
                 { id: 'distance', label: '누적 거리 순' },
                 { id: 'elevation', label: '획득고도 순' },
                 { id: 'tenure', label: '구력 순' },
@@ -645,7 +645,7 @@ export function MyCrewTab({
                     }`}
                   >
                     {isSelected && <Check className="w-3.5 h-3.5" />}
-                    <span>{isSelected ? '내 크루로 선택함' : '크루 선택하기'}</span>
+                    <span>{isSelected ? '선택된 내 크루' : '크루 선택하기'}</span>
                   </button>
                 </div>
 
