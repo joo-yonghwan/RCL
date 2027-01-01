@@ -136,7 +136,7 @@ export function InviteOnboardingModal({ open, onClose, validCodes }: InviteOnboa
                 <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)]" />
                 프라이버시 & Strava 정책 준수 안내
               </div>
-              <p>• 공개/팔로워 활동(read, profile:read_all, activity:read)만 2025·2026·2027 시즌 요약 집계에 사용합니다.</p>
+              <p>• 공개·비공개 활동(read, profile:read_all, activity:read_all)의 2025·2026·2027 시즌 요약 집계에만 사용합니다.</p>
               <p>• 개별 GPS 경로 원본은 저장하지 않으며, 연동 해제 시 데이터가 즉시 삭제됩니다.</p>
               <p>• Strava 데이터는 AI 학습/추론에 일절 사용하지 않습니다.</p>
             </div>

@@ -1442,7 +1442,7 @@ export function App() {
                       </span>
                       {needsStravaReauth ? (
                         <span>
-                          자전거(gear)·프로필 사진·지역 정보를 불러오려면{' '}
+                          비공개(나만 보기) 라이딩 기록과 자전거(gear)·프로필 정보를 빠짐없이 불러오려면{' '}
                           <strong>Strava 권한 재연동</strong>이 필요합니다.
                         </span>
                       ) : (

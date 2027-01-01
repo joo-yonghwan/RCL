@@ -240,7 +240,7 @@ async function refreshStravaTokenIfNeeded(uid, tokenData) {
   return data.access_token;
 }
 
-async function syncStravaForUid(uid) {
+async function syncStravaForUid(uid, options = {}) {
   const tokenSnap = await db.collection('stravaTokens').doc(uid).get();
   if (!tokenSnap.exists) {
     throw new Error('연결된 Strava 토큰이 없습니다.');
@@ -418,10 +418,12 @@ async function syncStravaForUid(uid) {
   let stravaLastRideAt = '';
   let stravaTenureRestarted = false;
   let stravaTenureComputedAt = '';
+  let fetchedPoolForAllTime = allActivities;
   try {
     const prevVersion = Number(userData.stravaTenureVersion) || 0;
     const prevComputedMs = Date.parse(String(userData.stravaTenureComputedAt || ''));
     const needsFullTenureScan =
+      Boolean(options.forceTenureScan) ||
       prevVersion < 2 ||
       !userData.stravaFirstRideAt ||
       !Number.isFinite(prevComputedMs) ||
@@ -441,6 +443,9 @@ async function syncStravaForUid(uid) {
         const partial = computeContinuousCyclingTenure(tenurePool, { gapDays: 365 });
         if (partial.stoppedAtGap) break;
         if (batch.length < 200) break;
+      }
+      if (tenurePool.length > 0) {
+        fetchedPoolForAllTime = tenurePool;
       }
       const computed = computeContinuousCyclingTenure(tenurePool, { gapDays: 365 });
       if (computed.effectiveStartIso) {
@@ -471,6 +476,31 @@ async function syncStravaForUid(uid) {
     }
   } catch {
     // non-fatal; keep fallback
+  }
+
+  // Fallback floor for all-time stats: Strava /athletes/{id}/stats excludes Only-You private rides,
+  // so take Math.max against the actual cycling activities fetched with activity:read_all.
+  const cyclingOnly = fetchedPoolForAllTime.filter((a) => {
+    const st = a?.sport_type || a?.type;
+    return st === 'Ride' || st === 'VirtualRide';
+  });
+  if (cyclingOnly.length > 0) {
+    const fetchedRides = cyclingOnly.length;
+    const fetchedDistKm = Math.round(
+      cyclingOnly.reduce((s, a) => s + (Number(a.distance) || 0), 0) / 1000
+    );
+    const fetchedElevM = Math.round(
+      cyclingOnly.reduce((s, a) => s + (Number(a.total_elevation_gain) || 0), 0)
+    );
+    const fetchedBiggestKm = Math.round(
+      Math.max(0, ...cyclingOnly.map((a) => Number(a.distance) || 0)) / 1000
+    );
+    stravaAllTimeRides = Math.max(stravaAllTimeRides || 0, fetchedRides);
+    stravaAllTimeDistanceKm = Math.max(stravaAllTimeDistanceKm || 0, fetchedDistKm);
+    stravaAllTimeElevationM = Math.max(stravaAllTimeElevationM || 0, fetchedElevM);
+    if (fetchedBiggestKm > 0) {
+      stravaBiggestRideKm = Math.max(stravaBiggestRideKm || 0, fetchedBiggestKm);
+    }
   }
 
   const userUpdates = {
@@ -608,7 +638,10 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
           } else if (tokData.needsReauth) {
             needsStravaReauth = true;
             stravaReauthReason = 'token_revoked';
-          } else if (!tokScope.includes('profile:read_all') || !tokScope.includes('activity:read')) {
+          } else if (
+            !tokScope.includes('profile:read_all') ||
+            !tokScope.includes('activity:read_all')
+          ) {
             needsStravaReauth = true;
             stravaReauthReason = 'scope_upgrade';
           }
@@ -1338,7 +1371,7 @@ app.get('/api/strava/connect-url', requireAuth, requireCrew, (req, res) => {
     response_type: 'code',
     redirect_uri: redirectUri,
     approval_prompt: 'force',
-    scope: 'read,profile:read_all,activity:read',
+    scope: 'read,profile:read_all,activity:read_all',
     state,
   });
   return res.json({ url: `https://www.strava.com/oauth/authorize?${params.toString()}` });
@@ -1377,7 +1410,7 @@ app.get('/api/strava/callback', async (req, res) => {
       accessToken: tokenRes.access_token,
       refreshToken: tokenRes.refresh_token,
       expiresAt: Number(tokenRes.expires_at),
-      scope: String(req.query.scope || 'read,profile:read_all,activity:read'),
+      scope: String(req.query.scope || 'read,profile:read_all,activity:read_all'),
       needsReauth: false,
       lastAuthError: '',
       updatedAt: new Date().toISOString(),
@@ -1391,7 +1424,7 @@ app.get('/api/strava/callback', async (req, res) => {
     }
     await db.collection('users').doc(parsed.uid).set(callbackUserUpdates, { merge: true });
 
-    await syncStravaForUid(parsed.uid);
+    await syncStravaForUid(parsed.uid, { forceTenureScan: true });
     return res.redirect(`/?tab=myride&strava=connected`);
   } catch (err) {
     console.error('strava callback error:', err);

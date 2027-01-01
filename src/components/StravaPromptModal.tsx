@@ -81,7 +81,7 @@ export function StravaPromptModal({
               </>
             ) : (
               <>
-                자전거(gear)·프로필 사진·지역 정보와 <strong className="text-[var(--text-primary)]">2025·2026·2027 시즌</strong> 라이딩 기록을 빠짐없이 불러오려면 <strong className="text-[var(--brand)]">Strava 권한 재연동</strong>이 필요합니다.
+                <strong className="text-[var(--text-primary)]">비공개(나만 보기) 라이딩</strong>과 자전거(gear)·프로필 사진·지역 정보를 <strong className="text-[var(--text-primary)]">2025·2026·2027 시즌</strong>에 빠짐없이 반영하려면 <strong className="text-[var(--brand)]">Strava 권한 재연동</strong>이 필요합니다.
               </>
             )}
           </p>

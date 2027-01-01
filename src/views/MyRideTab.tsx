@@ -954,11 +954,11 @@ export function MyRideTab({
                     : 'bg-slate-500/15 text-[var(--text-muted)]'
                 }`}
               >
-                {currentUser.stravaConnected ? '연결됨 (read, profile:read_all, activity:read)' : '미연결'}
+                {currentUser.stravaConnected ? '연결됨 (read, profile:read_all, activity:read_all)' : '미연결'}
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              2025~2027년 로드+실내 활동 요약만 집계하며 GPS 경로 원본은 저장하지 않습니다 · 캐시 TTL 7일{' '}
+              2025~2027년 로드+실내 활동(비공개 포함) 요약만 집계하며 GPS 경로 원본은 저장하지 않습니다 · 캐시 TTL 7일{' '}
               {currentUser.cacheExpiresAt ? `(만료: ${currentUser.cacheExpiresAt})` : ''}
             </p>
             {isLiveAuthenticated && !stravaConfigured && (
