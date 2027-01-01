@@ -79,8 +79,8 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
         textStyle: { color: ct.tooltipText, fontSize: 12 },
         valueFormatter: (v) => (v === null || v === undefined ? '—' : `${v} ${unit}`),
       },
-      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
-      grid: { left: 48, right: 16, top: 18, bottom: 38 },
+      legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
+      grid: { left: 48, right: 16, top: 18, bottom: 56 },
       xAxis: {
         type: 'category',
         data: xLabels,
@@ -122,8 +122,8 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
           borderColor: ct.tooltipBorder,
           textStyle: { color: ct.tooltipText, fontSize: 12 },
         },
-        legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
-        grid: { left: 42, right: 44, top: 34, bottom: 42 },
+        legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
+        grid: { left: 42, right: 44, top: 34, bottom: 56 },
         xAxis: {
           type: 'category',
           data: xLabels,
@@ -194,8 +194,8 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
         textStyle: { color: ct.tooltipText, fontSize: 12 },
         valueFormatter: (v) => (v === null ? '—' : `${v} 점`),
       },
-      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
-      grid: { left: 42, right: 16, top: 18, bottom: 38 },
+      legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
+      grid: { left: 42, right: 16, top: 18, bottom: 56 },
       xAxis: {
         type: 'category',
         data: xLabels,
@@ -268,8 +268,8 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
         )}
       </section>
 
-      {/* Sticky Named Metric Group Tabs */}
-      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]">
+      {/* Sticky Named Metric Group Tabs (+ Crew Member Chips) */}
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)] space-y-2">
         <div
           role="tablist"
           aria-label="엔진 지표 그룹"
@@ -308,6 +308,29 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
             </button>
           ))}
         </div>
+
+        {/* Sticky Member Switcher for PMC/RE (unified RiderChip, always self-first) */}
+        {group !== 'growth' && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
+            {activeRiders.map((r) => {
+              const disabled =
+                (loadMode === 'pmc' && !r.sensor.hasPower) ||
+                (loadMode === 're' && !r.sensor.hasHr);
+              const selected = focusRider?.uid === r.uid;
+              return (
+                <RiderChip
+                  key={r.uid}
+                  label={disabled ? `${r.name} (미연결)` : r.name}
+                  color={r.color}
+                  selected={selected}
+                  isSelf={r.uid === currentUser.uid}
+                  disabled={disabled}
+                  onClick={() => setFocusUid(r.uid)}
+                />
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Chart 10: Aerobic Efficiency (EF) Growth Curve */}
@@ -428,27 +451,6 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                 : '심박 존 기반 Strava 상대적 노력도(suffer_score) 주간 누적'}
             </p>
           </div>
-        </div>
-
-        {/* Member switcher for PMC/RE (unified RiderChip tone & manner, always self-first) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
-          {activeRiders.map((r) => {
-            const disabled =
-              (loadMode === 'pmc' && !r.sensor.hasPower) ||
-              (loadMode === 're' && !r.sensor.hasHr);
-            const selected = focusRider?.uid === r.uid;
-            return (
-              <RiderChip
-                key={r.uid}
-                label={disabled ? `${r.name} (미연결)` : r.name}
-                color={r.color}
-                selected={selected}
-                isSelf={r.uid === currentUser.uid}
-                disabled={disabled}
-                onClick={() => setFocusUid(r.uid)}
-              />
-            );
-          })}
         </div>
 
         {focusRider && loadMode === 'pmc' && focusRider.sensor.hasPower && (
@@ -630,7 +632,13 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
           </div>
 
           <div className="space-y-2.5">
-            {activeRiders.map((r) => (
+            {[...activeRiders]
+              .sort((a, b) => {
+                const aScore = a.sensor.hasHr ? (a.sensor.peakHrSessions ?? 0) : -1;
+                const bScore = b.sensor.hasHr ? (b.sensor.peakHrSessions ?? 0) : -1;
+                return bScore - aScore;
+              })
+              .map((r) => (
               <div
                 key={r.uid}
                 className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3 space-y-2"

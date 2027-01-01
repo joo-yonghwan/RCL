@@ -90,7 +90,7 @@ export function NoticeModal({
 
           <div className="pt-3 mt-1 border-t border-dashed border-[var(--border-color)] flex items-center justify-end">
             <span className="text-xs font-bold text-[var(--text-primary)]">
-              — {notice.signature}
+              {notice.signature}
             </span>
           </div>
         </div>

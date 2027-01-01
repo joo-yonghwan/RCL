@@ -479,7 +479,7 @@ export function OverviewTab({
                     className={`rounded-xl border px-2.5 py-1 text-right shrink-0 ${probTone}`}
                   >
                     <div className="text-[10px] font-bold leading-tight opacity-85">
-                      {isCompleted ? '목표 달성 여부' : '연말 성공 가능성'}
+                      {isCompleted ? '목표 달성 여부' : `${seasonYear}년 성공 가능성`}
                     </div>
                     <div className="num text-base sm:text-lg font-black leading-tight whitespace-nowrap">
                       {isCompleted
@@ -488,7 +488,9 @@ export function OverviewTab({
                           : '미달성'
                         : prob === null
                           ? '—'
-                          : `${prob}%`}
+                          : prob === 0
+                            ? '알수없음'
+                            : `${prob}%`}
                     </div>
                   </div>
                 </div>
@@ -761,7 +763,9 @@ export function OverviewTab({
               </span>
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
-              로드 + 실내 통합 · {seasonYear} 시즌 기준
+              로드 + 실내 통합
+              <br />
+              {seasonYear} 시즌 기준
             </div>
           </div>
         </div>

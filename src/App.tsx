@@ -1745,6 +1745,8 @@ export function App() {
               hasSavedSelection={effectiveHasSavedCrewSelection}
               onSaveCrewSelection={handleSaveCrewSelection}
               onSelectMetricInfo={setActiveMetricInfoId}
+              onSyncStrava={handleManualSync}
+              onOpenSettings={() => setActiveTab('myride')}
             />
           )}
 

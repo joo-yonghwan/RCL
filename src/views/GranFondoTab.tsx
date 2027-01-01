@@ -227,14 +227,14 @@ export function GranFondoTab({
         textStyle: { color: ct.tooltipText, fontSize: 12 },
       },
       legend: {
-        bottom: 0,
+        bottom: 2,
         textStyle: { color: ct.axis, fontSize: 11 },
         itemWidth: 10,
         itemHeight: 10,
       },
       radar: {
-        radius: '62%',
-        center: ['50%', '45%'],
+        radius: '58%',
+        center: ['50%', '43%'],
         indicator: [
           { name: '장거리 내성', max: 100 },
           { name: '업힐 적응', max: 100 },
@@ -292,10 +292,10 @@ export function GranFondoTab({
         textStyle: { color: ct.tooltipText, fontSize: 12 },
       },
       legend: {
-        bottom: 0,
+        bottom: 2,
         textStyle: { color: ct.axis, fontSize: 11 },
       },
-      grid: { left: 46, right: 46, top: 34, bottom: 46 },
+      grid: { left: 46, right: 46, top: 34, bottom: 56 },
       xAxis: {
         type: 'category',
         data: sortedResults.map((x) => x.rider.name),

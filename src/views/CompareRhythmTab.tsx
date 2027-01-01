@@ -123,15 +123,13 @@ export function CompareRhythmTab({
   const [barMetric, setBarMetric] = useState<'distance' | 'elevation' | 'rides'>('distance');
   const [barRange, setBarRange] = useState<'monthly' | 'weekly12'>('monthly');
   const [barRideEnv, setBarRideEnv] = useState<'all' | 'outdoor' | 'indoor'>('all');
-  const [calendarScope, setCalendarScope] = useState<'crew' | string>('crew');
+  const [calendarScope, setCalendarScope] = useState<'crew' | string>(currentUserUid || 'crew');
   const [ioRhythmScope, setIoRhythmScope] = useState<'crew' | string>(currentUserUid || 'crew');
   const [ioRhythmMetric, setIoRhythmMetric] = useState<'distance' | 'rides'>('distance');
   const [classRadarMode, setClassRadarMode] = useState<'tendency' | 'ability' | 'both'>(() =>
     selectedUids.length <= 1 ? 'both' : 'tendency'
   );
-  const [compareToast, setCompareToast] = useState<string | null>(null);
   const prevSelectedBeforeSoloRef = useRef<string[] | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
 
   const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
@@ -145,15 +143,6 @@ export function CompareRhythmTab({
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
-
-  const showCompareToast = (msg: string) => {
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    setCompareToast(msg);
-    toastTimerRef.current = window.setTimeout(() => {
-      setCompareToast(null);
-      toastTimerRef.current = null;
-    }, 2600);
-  };
 
   // Re-sync when activeRiders or currentUserUid changes (always include currentUser, max 3)
   useEffect(() => {
@@ -197,10 +186,15 @@ export function CompareRhythmTab({
       next = base.filter((id) => id !== uid);
     } else {
       if (base.length >= MAX_STYLE_COMPARE) {
-        showCompareToast(`비교 크루원은 나 포함 최대 ${MAX_STYLE_COMPARE}명까지 선택할 수 있습니다.`);
-        return;
+        const dropIdx = base.findIndex((id) => id !== currentUserUid);
+        if (dropIdx >= 0) {
+          next = [...base.slice(0, dropIdx), ...base.slice(dropIdx + 1), uid];
+        } else {
+          next = [...base.slice(1), uid];
+        }
+      } else {
+        next = [...base, uid];
       }
-      next = [...base, uid];
     }
     prevSelectedBeforeSoloRef.current = null;
     setSelectedUids(next);
@@ -303,7 +297,7 @@ export function CompareRhythmTab({
         valueFormatter: (v) => `${Number(v).toLocaleString()} ${unit}`,
       },
       legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
-      grid: { left: 46, right: 14, top: 16, bottom: 38 },
+      grid: { left: 46, right: 14, top: 16, bottom: 50 },
       xAxis: {
         type: 'category',
         data: labels,
@@ -411,7 +405,7 @@ export function CompareRhythmTab({
         itemWidth: 10,
         itemHeight: 10,
       },
-      grid: { left: 46, right: 14, top: 16, bottom: 38 },
+      grid: { left: 46, right: 14, top: 16, bottom: 56 },
       xAxis: {
         type: 'category',
         data: monthlyIndoorOutdoorStats.months.map((m) => m.label),
@@ -538,10 +532,10 @@ export function CompareRhythmTab({
         borderColor: ct.tooltipBorder,
         textStyle: { color: ct.tooltipText, fontSize: 12 },
       },
-      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
+      legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
       radar: {
-        radius: '62%',
-        center: ['50%', '45%'],
+        radius: '58%',
+        center: ['50%', '43%'],
         indicator: [
           { name: '누적 거리', max: 100 },
           { name: '획득고도', max: 100 },
@@ -684,10 +678,10 @@ export function CompareRhythmTab({
         borderColor: ct.tooltipBorder,
         textStyle: { color: ct.tooltipText, fontSize: 12 },
       },
-      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
+      legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
       radar: {
-        radius: '60%',
-        center: ['50%', '44%'],
+        radius: '56%',
+        center: ['50%', '42%'],
         indicator: CLASS_META.map((c) => ({ name: c.label, max: 100 })),
         axisName: { color: ct.axis, fontSize: 10, lineHeight: 13 },
         splitLine: { lineStyle: { color: ct.grid } },
@@ -999,16 +993,6 @@ export function CompareRhythmTab({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {compareToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-4 py-3 text-xs font-bold shadow-xl text-center"
-        >
-          {compareToast}
-        </div>
-      )}
-
       {/* Sticky Named Metric Group Tabs (+ Crew Member Chips on Style tab) */}
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)] space-y-2">
         <div
@@ -1055,7 +1039,6 @@ export function CompareRhythmTab({
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
             {activeRiders.map((r) => {
               const selected = selectedUids.includes(r.uid);
-              const atCap = !selected && selectedUids.length >= MAX_STYLE_COMPARE;
               return (
                 <RiderChip
                   key={r.uid}
@@ -1063,7 +1046,6 @@ export function CompareRhythmTab({
                   color={r.color}
                   selected={selected}
                   isSelf={r.uid === currentUserUid}
-                  muted={atCap}
                   onClick={() => toggleMember(r.uid)}
                 />
               );
@@ -1326,8 +1308,13 @@ export function CompareRhythmTab({
             const selfBadge = getIndoorStyleBadge(selfIndoorPct, selfTotalKm);
 
             const sortedIoRiders = [...activeRiders].sort((a, b) => {
-              if (a.uid === currentUserUid) return -1;
-              if (b.uid === currentUserUid) return 1;
+              const aIo = getRiderIndoorOutdoor(a).io;
+              const bIo = getRiderIndoorOutdoor(b).io;
+              const aTot = aIo.outdoor.distanceKm + aIo.indoor.distanceKm;
+              const bTot = bIo.outdoor.distanceKm + bIo.indoor.distanceKm;
+              const aOutPct = aTot > 0 ? aIo.outdoor.distanceKm / aTot : -1;
+              const bOutPct = bTot > 0 ? bIo.outdoor.distanceKm / bTot : -1;
+              if (bOutPct !== aOutPct) return bOutPct - aOutPct;
               return (b.totals.distanceKm || 0) - (a.totals.distanceKm || 0);
             });
 
@@ -1726,21 +1713,10 @@ export function CompareRhythmTab({
       {/* SUB-TAB B: RHYTHM & PATTERNS */}
       {subTab === 'rhythm' && (
         <div className="space-y-4">
-          {/* Chart 8: Season Calendar Heatmap */}
-          <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                    {seasonYear} 시즌 라이딩 잔디 캘린더
-                  </h3>
-                  <MetricInfoButton metricId="consistency" onSelect={onSelectMetricInfo} />
-                </div>
-                <p className="text-xs text-[var(--text-muted)]">
-                  크루 합산 보기에서 색이 진한 날은 크루원 다수가 함께 달린 정모·대회일입니다
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
+          {/* Wrapper so calendarScope chips stay sticky through Calendar + GoldenTime matrices */}
+          <div className="space-y-4">
+            <div className="sticky top-[calc(7.35rem+env(safe-area-inset-top))] sm:top-[calc(8.15rem+env(safe-area-inset-top))] z-20 -mx-3 px-3 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-page)]/95 backdrop-blur-sm border-b border-[var(--border-color)]/60">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
                 {activeRiders
                   .filter((r) => r.uid === currentUserUid)
                   .map((r) => (
@@ -1750,6 +1726,17 @@ export function CompareRhythmTab({
                       color={r.color}
                       selected={calendarScope === r.uid}
                       isSelf
+                      onClick={() => setCalendarScope(r.uid)}
+                    />
+                  ))}
+                {activeRiders
+                  .filter((r) => r.uid !== currentUserUid)
+                  .map((r) => (
+                    <RiderChip
+                      key={r.uid}
+                      label={r.name}
+                      color={r.color}
+                      selected={calendarScope === r.uid}
                       onClick={() => setCalendarScope(r.uid)}
                     />
                   ))}
@@ -1764,51 +1751,55 @@ export function CompareRhythmTab({
                 >
                   크루 합산 (정모)
                 </button>
-                {activeRiders
-                  .filter((r) => r.uid !== currentUserUid)
-                  .map((r) => (
-                    <RiderChip
-                      key={r.uid}
-                      label={r.name}
-                      color={r.color}
-                      selected={calendarScope === r.uid}
-                      onClick={() => setCalendarScope(r.uid)}
-                    />
-                  ))}
               </div>
             </div>
-            <div>
-              <EChartBox option={calendarOption} height={isCompactViewport ? 248 : 168} />
+
+            {/* Chart 8: Season Calendar Heatmap */}
+            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                    {seasonYear} 시즌 라이딩 잔디 캘린더
+                  </h3>
+                  <MetricInfoButton metricId="consistency" onSelect={onSelectMetricInfo} />
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  크루 합산 보기에서 색이 진한 날은 크루원 다수가 함께 달린 정모·대회일입니다
+                </p>
+              </div>
+              <div>
+                <EChartBox option={calendarOption} height={isCompactViewport ? 248 : 168} />
+              </div>
+            </section>
+
+            {/* Chart 9A & 9B: Weekday x GoldenTime + Monthly x GoldenTime */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    요일 × 시간대 골든타임 매트릭스
+                  </h3>
+                  <MetricInfoButton metricId="goldenTime" onSelect={onSelectMetricInfo} />
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  월별 실제 일출·일몰 시각 기준으로 새벽(04시~일출)과 야라(일몰 1시간 전~04시)를 자동 분류합니다.
+                </p>
+                <EChartBox option={goldenTimeOption} height={210} />
+              </section>
+
+              <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    월별 × 시간대 골든타임 매트릭스
+                  </h3>
+                  <MetricInfoButton metricId="goldenTime" onSelect={onSelectMetricInfo} />
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  1월~12월 월별 새벽·주간·야라 라이딩 빈도 분포를 한눈에 비교합니다.
+                </p>
+                <EChartBox option={monthlyGoldenTimeOption} height={210} />
+              </section>
             </div>
-          </section>
-
-          {/* Chart 9A & 9B: Weekday x GoldenTime + Monthly x GoldenTime */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                  요일 × 시간대 골든타임 매트릭스
-                </h3>
-                <MetricInfoButton metricId="goldenTime" onSelect={onSelectMetricInfo} />
-              </div>
-              <p className="text-xs text-[var(--text-muted)]">
-                월별 실제 일출·일몰 시각 기준으로 새벽(04시~일출)과 야라(일몰 1시간 전~04시)를 자동 분류합니다.
-              </p>
-              <EChartBox option={goldenTimeOption} height={210} />
-            </section>
-
-            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                  월별 × 시간대 골든타임 매트릭스
-                </h3>
-                <MetricInfoButton metricId="goldenTime" onSelect={onSelectMetricInfo} />
-              </div>
-              <p className="text-xs text-[var(--text-muted)]">
-                1월~12월 월별 새벽·주간·야라 라이딩 빈도 분포를 한눈에 비교합니다.
-              </p>
-              <EChartBox option={monthlyGoldenTimeOption} height={210} />
-            </section>
           </div>
 
           {/* Chart 9C: Monthly Outdoor vs Indoor Seasonal Transition Stacked Bar */}
@@ -1848,42 +1839,44 @@ export function CompareRhythmTab({
               </div>
             </div>
 
-            {/* Scope Selector Chips (Self ALWAYS first, Crew total, other riders) */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
-              {activeRiders
-                .filter((r) => r.uid === currentUserUid)
-                .map((r) => (
-                  <RiderChip
-                    key={r.uid}
-                    label={r.name}
-                    color={r.color}
-                    selected={ioRhythmScope === r.uid}
-                    isSelf
-                    onClick={() => setIoRhythmScope(r.uid)}
-                  />
-                ))}
-              <button
-                type="button"
-                onClick={() => setIoRhythmScope('crew')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  ioRhythmScope === 'crew'
-                    ? 'border-transparent bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 shadow-xs'
-                    : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--brand)]/50'
-                }`}
-              >
-                크루 합산
-              </button>
-              {activeRiders
-                .filter((r) => r.uid !== currentUserUid)
-                .map((r) => (
-                  <RiderChip
-                    key={r.uid}
-                    label={r.name}
-                    color={r.color}
-                    selected={ioRhythmScope === r.uid}
-                    onClick={() => setIoRhythmScope(r.uid)}
-                  />
-                ))}
+            {/* Sticky Scope Selector Chips (Self first, other riders, Crew total rightmost) */}
+            <div className="sticky top-[calc(7.35rem+env(safe-area-inset-top))] sm:top-[calc(8.15rem+env(safe-area-inset-top))] z-20 -mx-4 px-4 sm:-mx-5 sm:px-5 py-2 bg-[var(--bg-card)]/95 backdrop-blur-sm border-y border-[var(--border-color)]/60">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
+                {activeRiders
+                  .filter((r) => r.uid === currentUserUid)
+                  .map((r) => (
+                    <RiderChip
+                      key={r.uid}
+                      label={r.name}
+                      color={r.color}
+                      selected={ioRhythmScope === r.uid}
+                      isSelf
+                      onClick={() => setIoRhythmScope(r.uid)}
+                    />
+                  ))}
+                {activeRiders
+                  .filter((r) => r.uid !== currentUserUid)
+                  .map((r) => (
+                    <RiderChip
+                      key={r.uid}
+                      label={r.name}
+                      color={r.color}
+                      selected={ioRhythmScope === r.uid}
+                      onClick={() => setIoRhythmScope(r.uid)}
+                    />
+                  ))}
+                <button
+                  type="button"
+                  onClick={() => setIoRhythmScope('crew')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    ioRhythmScope === 'crew'
+                      ? 'border-transparent bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 shadow-xs'
+                      : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--brand)]/50'
+                  }`}
+                >
+                  크루 합산
+                </button>
+              </div>
             </div>
 
             {/* Annual Outdoor vs Indoor Summary Strip */}
@@ -1971,7 +1964,13 @@ export function CompareRhythmTab({
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {activeRiders.map((r) => {
+              {[...activeRiders]
+                .sort(
+                  (a, b) =>
+                    (b.rhythm.longestWeeklyStreak || 0) - (a.rhythm.longestWeeklyStreak || 0) ||
+                    (b.rhythm.activeDays || 0) - (a.rhythm.activeDays || 0)
+                )
+                .map((r) => {
                 const mom = Number.isFinite(r.rhythm.momentum4W) ? r.rhythm.momentum4W : 0;
                 const momBadge =
                   mom >= 1.2
@@ -2200,7 +2199,13 @@ export function CompareRhythmTab({
                     </div>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {activeRiders.map((r) => {
+                    {[...activeRiders]
+                      .sort((a, b) => {
+                        const aGoal = Math.max(1, (a.goalsByYear?.[seasonYear] ?? a.goals2027).distanceKm || 6000);
+                        const bGoal = Math.max(1, (b.goalsByYear?.[seasonYear] ?? b.goals2027).distanceKm || 6000);
+                        return b.totals.distanceKm / bGoal - a.totals.distanceKm / aGoal;
+                      })
+                      .map((r) => {
                       const yrGoal = r.goalsByYear?.[seasonYear] ?? r.goals2027;
                       const distGoal = Math.max(1, yrGoal.distanceKm || 6000);
                       const elevGoal = Math.max(1, yrGoal.elevationM || 70000);
@@ -2344,7 +2349,9 @@ export function CompareRhythmTab({
                   </div>
                 </div>
                 <div className="space-y-3">
-                  {activeRiders.map((r) => {
+                  {[...activeRiders]
+                    .sort((a, b) => (b.totals.packRideRatioPct || 0) - (a.totals.packRideRatioPct || 0))
+                    .map((r) => {
                     const packPct = Math.max(0, Math.min(100, Math.round(r.totals.packRideRatioPct || 0)));
                     const soloPct = 100 - packPct;
                     return (

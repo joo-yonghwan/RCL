@@ -1409,7 +1409,7 @@ export function MyRideTab({
                       </p>
                     ))}
                     <div className="pt-2 border-t border-dashed border-[var(--border-color)] text-right text-[11px] font-bold text-[var(--text-primary)]">
-                      — {notice.signature}
+                      {notice.signature}
                     </div>
                   </div>
                 )}
