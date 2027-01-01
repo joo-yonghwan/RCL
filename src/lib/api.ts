@@ -32,6 +32,7 @@ export const api = {
       needsInvite: boolean;
       bootstrappedAsAdmin?: boolean;
       needsStravaReauth?: boolean;
+      stravaReauthReason?: 'token_missing' | 'token_revoked' | 'scope_upgrade' | '';
       stravaConfigured: boolean;
       mailConfigured?: boolean;
     }>('/api/auth/bootstrap', { method: 'POST' }),

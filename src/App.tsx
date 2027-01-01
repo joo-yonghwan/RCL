@@ -28,9 +28,11 @@ import {
   CURRENT_USER_UID,
   INITIAL_FEEDBACK,
   INITIAL_GRAN_FONDOS,
+  INITIAL_GRAN_FONDOS_2025,
   INITIAL_GRAN_FONDOS_2026,
   INITIAL_INVITES,
   INITIAL_RIDERS,
+  INITIAL_RIDERS_2025,
   INITIAL_RIDERS_2026,
 } from './data/mock2027Data';
 import { api } from './lib/api';
@@ -60,7 +62,7 @@ import type {
 import { CompareRhythmTab } from './views/CompareRhythmTab';
 import { EngineTab } from './views/EngineTab';
 import { GranFondoTab } from './views/GranFondoTab';
-import { computeDefaultTop5Crew, MyCrewTab } from './views/MyCrewTab';
+import { computeDefaultTop5Crew, MAX_CREW_SELECTION, MyCrewTab } from './views/MyCrewTab';
 import { MyRideTab } from './views/MyRideTab';
 import { OverviewTab } from './views/OverviewTab';
 
@@ -265,6 +267,10 @@ export function App() {
   const [liveRole, setLiveRole] = useState<UserRole>('member');
   const [stravaConfigured, setStravaConfigured] = useState(false);
   const [needsStravaReauth, setNeedsStravaReauth] = useState(false);
+  const [stravaReauthReason, setStravaReauthReason] = useState<
+    'token_missing' | 'token_revoked' | 'scope_upgrade' | ''
+  >('');
+  const [stravaReauthPromptDismissed, setStravaReauthPromptDismissed] = useState(false);
   const [overviewSyncNoticeDismissed, setOverviewSyncNoticeDismissed] = useState(false);
   const [overviewSyncing, setOverviewSyncing] = useState(false);
   const [stravaPromptDismissed, setStravaPromptDismissed] = useState(false);
@@ -322,7 +328,7 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const st = params.get('strava');
     if (st === 'connected') {
-      setAuthBanner({ message: 'Strava 계정 연동 및 2026~2027 기록 동기화가 완료되었습니다!' });
+      setAuthBanner({ message: 'Strava 계정 연동 및 2025~2027 기록 동기화가 완료되었습니다!' });
     } else if (st === 'denied') {
       setAuthBanner({ message: 'Strava 권한 동의가 취소되었습니다.' });
     } else if (st === 'error' || st === 'invalid_state') {
@@ -340,6 +346,7 @@ export function App() {
     const res = await api.bootstrap();
     setStravaConfigured(Boolean(res.stravaConfigured));
     setNeedsStravaReauth(Boolean(res.needsStravaReauth));
+    setStravaReauthReason(res.stravaReauthReason || '');
     const st: ApprovalStatus = res.approvalStatus || (res.needsInvite ? 'code_required' : 'approved');
     setApprovalStatus(st);
     setNeedsInvite(st !== 'approved');
@@ -386,6 +393,9 @@ export function App() {
             setLiveFeedback([]);
             setPendingUsers([]);
             setStravaPromptDismissed(false);
+            setStravaReauthPromptDismissed(false);
+            setNeedsStravaReauth(false);
+            setStravaReauthReason('');
             setAuthReady(true);
             return;
           }
@@ -394,8 +404,12 @@ export function App() {
           try {
             const dismissed = sessionStorage.getItem(`rcl.welcomeConfirmed.${user.uid}`) === '1';
             setStravaPromptDismissed(dismissed);
+            const reauthDismissed =
+              sessionStorage.getItem(`rcl.reauthDismissed.${user.uid}`) === '1';
+            setStravaReauthPromptDismissed(reauthDismissed);
           } catch {
             setStravaPromptDismissed(false);
+            setStravaReauthPromptDismissed(false);
           }
           setAuthReady(false);
           try {
@@ -444,13 +458,17 @@ export function App() {
           snap.docs.forEach((d) => {
             const data = d.data();
             if (data.uid) {
-              const yr = d.id.startsWith('2026_')
-                ? 2026
-                : d.id.startsWith('2027_')
-                  ? 2027
-                  : Number(data.season) === 2026
-                    ? 2026
-                    : 2027;
+              const yr = d.id.startsWith('2025_')
+                ? 2025
+                : d.id.startsWith('2026_')
+                  ? 2026
+                  : d.id.startsWith('2027_')
+                    ? 2027
+                    : Number(data.season) === 2025
+                      ? 2025
+                      : Number(data.season) === 2026
+                        ? 2026
+                        : 2027;
               next[`${yr}_${String(data.uid)}`] = data;
             }
           });
@@ -589,13 +607,17 @@ export function App() {
         summariesRes.value.docs.forEach((d) => {
           const data = d.data();
           if (data.uid) {
-            const yr = d.id.startsWith('2026_')
-              ? 2026
-              : d.id.startsWith('2027_')
-                ? 2027
-                : Number(data.season) === 2026
-                  ? 2026
-                  : 2027;
+            const yr = d.id.startsWith('2025_')
+              ? 2025
+              : d.id.startsWith('2026_')
+                ? 2026
+                : d.id.startsWith('2027_')
+                  ? 2027
+                  : Number(data.season) === 2025
+                    ? 2025
+                    : Number(data.season) === 2026
+                      ? 2026
+                      : 2027;
             next[`${yr}_${String(data.uid)}`] = data;
           }
         });
@@ -697,9 +719,18 @@ export function App() {
     }
   }, []);
 
-  const sampleRidersForSeason = seasonYear === 2026 ? INITIAL_RIDERS_2026 : INITIAL_RIDERS;
+  const sampleRidersForSeason =
+    seasonYear === 2025
+      ? INITIAL_RIDERS_2025
+      : seasonYear === 2026
+        ? INITIAL_RIDERS_2026
+        : INITIAL_RIDERS;
   const sampleGranFondosForSeason =
-    seasonYear === 2026 ? INITIAL_GRAN_FONDOS_2026 : INITIAL_GRAN_FONDOS;
+    seasonYear === 2025
+      ? INITIAL_GRAN_FONDOS_2025
+      : seasonYear === 2026
+        ? INITIAL_GRAN_FONDOS_2026
+        : INITIAL_GRAN_FONDOS;
 
   // Keep selectedEventId in sync when switching seasonYear
   useEffect(() => {
@@ -747,7 +778,7 @@ export function App() {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.selectedUids)) {
           return {
-            selectedUids: parsed.selectedUids.slice(0, 5),
+            selectedUids: parsed.selectedUids.slice(0, MAX_CREW_SELECTION),
             hasSaved: Boolean(parsed.hasSaved),
           };
         }
@@ -768,7 +799,9 @@ export function App() {
   const effectiveSelectedCrewUids = useMemo<string[]>(() => {
     if (effectiveHasSavedCrewSelection) {
       const raw = isLiveMode ? currentUser.selectedCrewUids ?? [] : previewCrewState.selectedUids;
-      return raw.filter((id) => id !== currentUser.uid && effectiveRiders.some((r) => r.uid === id)).slice(0, 5);
+      return raw
+        .filter((id) => id !== currentUser.uid && effectiveRiders.some((r) => r.uid === id))
+        .slice(0, MAX_CREW_SELECTION);
     }
     return computeDefaultTop5Crew(effectiveRiders, currentUser.uid).selectedUids;
   }, [
@@ -780,7 +813,7 @@ export function App() {
     previewCrewState.selectedUids,
   ]);
 
-  // Global filtered crew list: always includes currentUser + up to 5 selected crew members
+  // Global filtered crew list: always includes currentUser + up to 9 selected crew members (max 10 total)
   const visibleCrewRiders = useMemo<RiderProfile[]>(() => {
     const allowed = new Set<string>([currentUser.uid, ...effectiveSelectedCrewUids]);
     const filtered = effectiveRiders.filter((r) => allowed.has(r.uid));
@@ -791,7 +824,9 @@ export function App() {
   }, [currentUser, effectiveRiders, effectiveSelectedCrewUids]);
 
   const handleSaveCrewSelection = async (selectedUids: string[]) => {
-    const cleanSelected = selectedUids.filter((id) => id !== currentUser.uid).slice(0, 5);
+    const cleanSelected = selectedUids
+      .filter((id) => id !== currentUser.uid)
+      .slice(0, MAX_CREW_SELECTION);
     if (isLiveMode) {
       if (!(await ensureSignedInForWrite())) return;
       await api.updateProfile({
@@ -811,7 +846,7 @@ export function App() {
   const effectiveGranFondos = useMemo<GranFondoEvent[]>(() => {
     const prefix = `${seasonYear}-`;
     if (!isLiveMode) {
-      return INITIAL_GRAN_FONDOS.filter((ev) => ev.eventDate.startsWith(prefix));
+      return sampleGranFondosForSeason.filter((ev) => ev.eventDate.startsWith(prefix));
     }
     const seasonLive = liveGfDocs.filter((ev) => ev.eventDate.startsWith(prefix));
     if (seasonLive.length === 0) {
@@ -826,7 +861,7 @@ export function App() {
       rsvps: liveRsvps.filter((r) => r.eventId === ev.id),
       results: liveResults.filter((r) => r.eventId === ev.id),
     }));
-  }, [isLiveMode, liveGfDocs, liveResults, liveRsvps, seasonYear]);
+  }, [isLiveMode, liveGfDocs, liveResults, liveRsvps, sampleGranFondosForSeason, seasonYear]);
 
   const effectiveFeedback = isLiveMode ? liveFeedback : INITIAL_FEEDBACK;
 
@@ -1044,7 +1079,27 @@ export function App() {
     setPendingUsers((prev) => prev.filter((p) => p.uid !== uid));
   };
 
+  const showStravaReauthPrompt = Boolean(
+    isLiveMode &&
+      fbUser &&
+      liveUsersLoaded &&
+      currentUser.stravaConnected &&
+      needsStravaReauth &&
+      !stravaReauthPromptDismissed
+  );
+
   const dismissStravaPrompt = () => {
+    if (showStravaReauthPrompt) {
+      setStravaReauthPromptDismissed(true);
+      if (fbUser) {
+        try {
+          sessionStorage.setItem(`rcl.reauthDismissed.${fbUser.uid}`, '1');
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
     setStravaPromptDismissed(true);
     if (fbUser) {
       try {
@@ -1056,11 +1111,12 @@ export function App() {
   };
 
   const showStravaPrompt = Boolean(
-    isLiveMode &&
+    (isLiveMode &&
       fbUser &&
       liveUsersLoaded &&
       !currentUser.stravaConnected &&
-      !stravaPromptDismissed
+      !stravaPromptDismissed) ||
+      showStravaReauthPrompt
   );
 
   const needsStravaSync = useMemo(() => {
@@ -1289,7 +1345,7 @@ export function App() {
                             try {
                               await handleManualSync();
                               setAuthBanner({
-                                message: '2026~2027년 Strava 기록 동기화가 완료되었습니다!',
+                                message: '2025~2027년 Strava 기록 동기화가 완료되었습니다!',
                               });
                               setOverviewSyncNoticeDismissed(true);
                             } catch (err) {
@@ -1320,9 +1376,11 @@ export function App() {
               <OverviewTab
                 key={`overview-${tabReloadKey}`}
                 riders={visibleCrewRiders}
+                allRiders={effectiveRiders}
                 currentUser={currentUser}
                 granFondos={effectiveGranFondos.filter((ev) => ev.approvalStatus !== 'pending')}
                 seasonYear={seasonYear}
+                onChangeSeasonYear={setSeasonYear}
                 theme={theme}
                 onSelectMetricInfo={setActiveMetricInfoId}
                 onToggleRsvp={handleToggleRsvp}
@@ -1341,6 +1399,7 @@ export function App() {
               selectedEventId={selectedEventId}
               onSelectEventId={setSelectedEventId}
               riders={visibleCrewRiders}
+              allRiders={effectiveRiders}
               currentUser={currentUser}
               currentRole={effectiveRole}
               seasonYear={seasonYear}
@@ -1509,11 +1568,14 @@ export function App() {
         open={showStravaPrompt}
         userName={currentUser.name}
         stravaConnected={currentUser.stravaConnected}
+        needsStravaReauth={needsStravaReauth}
+        reauthReason={stravaReauthReason}
         onConfirm={dismissStravaPrompt}
         onGoToMyRide={() => {
           dismissStravaPrompt();
           setActiveTab('myride');
         }}
+        onConnectStrava={handleConnectStrava}
         onPreview={() => {
           dismissStravaPrompt();
           setPreviewMode(true);

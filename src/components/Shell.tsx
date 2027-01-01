@@ -1,9 +1,12 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatLocalSyncTime } from '../utils/formatTime';
 import {
   Activity,
   BarChart3,
   BookOpen,
+  Calendar,
+  Check,
+  ChevronDown,
   Flag,
   LayoutDashboard,
   LogIn,
@@ -13,13 +16,15 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import type { TabId, ThemeMode } from '../types';
+import type { SeasonYear, TabId, ThemeMode } from '../types';
+
+const SEASON_OPTIONS: SeasonYear[] = [2027, 2026, 2025];
 
 interface ShellProps {
   activeTab: TabId;
   onChangeTab: (tab: TabId) => void;
-  seasonYear: 2026 | 2027;
-  onChangeSeasonYear: (year: 2026 | 2027) => void;
+  seasonYear: SeasonYear;
+  onChangeSeasonYear: (year: SeasonYear) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenGlossary: () => void;
@@ -55,13 +60,36 @@ export function Shell({
   onSignIn,
   children,
 }: ShellProps) {
+  const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
+  const seasonMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!seasonMenuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (seasonMenuRef.current && !seasonMenuRef.current.contains(e.target as Node)) {
+        setSeasonMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSeasonMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [seasonMenuOpen]);
+
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-page)] text-[var(--text-primary)]">
       {/* Sticky GNB */}
       <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] border-b border-[var(--border-color)] bg-[var(--bg-card)]">
         <div className="max-w-7xl mx-auto h-14 px-3 sm:px-5 flex items-center justify-between gap-2">
-          {/* Left: Boxed RCL + Full Name (RideCrew League) + Clickable Season Year Badge */}
-          <div className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0">
+          {/* Left: Boxed RCL + Full Name (RideCrew League) + High-Contrast Slow-Blinking Season Switcher */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
             <button
               type="button"
               onClick={() => onChangeTab('overview')}
@@ -81,16 +109,58 @@ export function Shell({
                 </div>
               </div>
             </button>
-            <button
-              type="button"
-              onClick={() => onChangeSeasonYear(seasonYear === 2027 ? 2026 : 2027)}
-              title="클릭하여 2026 / 2027 시즌 전환"
-              aria-label={`현재 ${seasonYear} 시즌, 클릭하여 ${seasonYear === 2027 ? 2026 : 2027} 시즌으로 전환`}
-              className="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-extrabold px-1.5 sm:px-2 py-0.5 rounded-md bg-[var(--brand-soft)] hover:bg-[#FC4C02] text-[var(--brand)] hover:text-white border border-[#FC4C02]/30 transition-colors shrink-0 cursor-pointer num whitespace-nowrap"
-            >
-              <span>{seasonYear}</span>
-              <span className="text-[9px] opacity-80">⇄</span>
-            </button>
+            <div ref={seasonMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setSeasonMenuOpen((v) => !v)}
+                aria-haspopup="listbox"
+                aria-expanded={seasonMenuOpen}
+                title="클릭하여 2025 / 2026 / 2027 시즌 전환"
+                aria-label={`현재 ${seasonYear} 시즌, 클릭하여 연도 전환`}
+                className="rcl-slow-blink inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-extrabold px-2 sm:px-2.5 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54400] text-white border border-white/25 shadow-sm transition-colors shrink-0 cursor-pointer num whitespace-nowrap"
+              >
+                <Calendar className="w-3 h-3 hidden sm:inline shrink-0" />
+                <span>{seasonYear}</span>
+                <ChevronDown
+                  className={`w-3 h-3 shrink-0 transition-transform ${
+                    seasonMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {seasonMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="시즌 연도 선택"
+                  className="absolute left-0 top-full mt-1.5 z-50 w-36 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-xl p-1 space-y-0.5"
+                >
+                  {SEASON_OPTIONS.map((yr) => {
+                    const active = yr === seasonYear;
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          onChangeSeasonYear(yr);
+                          setSeasonMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer num ${
+                          active
+                            ? 'bg-[#FC4C02] text-white'
+                            : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                        }`}
+                      >
+                        <span>
+                          {yr}년{yr === 2027 ? ' (현재)' : ''}
+                        </span>
+                        {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Center: Desktop 5-Tab GNB */}

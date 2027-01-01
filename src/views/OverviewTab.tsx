@@ -3,6 +3,7 @@ import type * as echarts from 'echarts';
 import {
   ArrowRight,
   Award,
+  Calendar,
   CheckCircle2,
   Clock,
   Flame,
@@ -21,11 +22,15 @@ import {
 } from '../data/mock2027Data';
 import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
+const OVERVIEW_SEASONS: SeasonYear[] = [2025, 2026, 2027];
+
 interface OverviewTabProps {
   riders: RiderProfile[];
+  allRiders?: RiderProfile[];
   currentUser: RiderProfile;
   granFondos: GranFondoEvent[];
   seasonYear: SeasonYear;
+  onChangeSeasonYear: (year: SeasonYear) => void;
   theme: ThemeMode;
   onSelectMetricInfo: (metricId: string) => void;
   onToggleRsvp: (eventId: string, courseId: string) => void;
@@ -34,15 +39,18 @@ interface OverviewTabProps {
 
 export function OverviewTab({
   riders,
+  allRiders,
   currentUser,
   granFondos,
   seasonYear,
+  onChangeSeasonYear,
   theme,
   onSelectMetricInfo,
   onToggleRsvp,
   onGoToGranFondo,
 }: OverviewTabProps) {
   const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  const attendancePool = useMemo(() => (allRiders && allRiders.length > 0 ? allRiders : riders), [allRiders, riders]);
   const [raceMetric, setRaceMetric] = useState<'distance' | 'elevation' | 'adjusted'>('distance');
   const [raceGranularity, setRaceGranularity] = useState<'weekly' | 'monthly'>('weekly');
   const [hiddenUids, setHiddenUids] = useState<string[]>([]);
@@ -62,9 +70,9 @@ export function OverviewTab({
 
   const featuredDDay = featuredEvent ? daysBetween(todayIso, featuredEvent.eventDate) : 0;
   const featuredMyRsvp = featuredEvent?.rsvps.find((r) => r.uid === currentUser.uid);
-  const riderIdSet = useMemo(() => new Set(riders.map((r) => r.uid)), [riders]);
+  const attendancePoolIds = useMemo(() => new Set(attendancePool.map((r) => r.uid)), [attendancePool]);
   const featuredAttendees = featuredEvent
-    ? featuredEvent.rsvps.filter((r) => r.attending && riderIdSet.has(r.uid))
+    ? featuredEvent.rsvps.filter((r) => r.attending && attendancePoolIds.has(r.uid))
     : [];
 
   // Team aggregate KPIs
@@ -219,7 +227,7 @@ export function OverviewTab({
         title: '거리왕',
         subtitle: `${seasonYear} 누적 주행거리`,
         badge: 'KM',
-        entries: sortBy((r) => r.totals.distanceKm).slice(0, 6).map((r) => ({
+        entries: sortBy((r) => r.totals.distanceKm).slice(0, 10).map((r) => ({
           rider: r,
           value: `${r.totals.distanceKm.toLocaleString()} km`,
         })),
@@ -230,7 +238,7 @@ export function OverviewTab({
         title: '업힐왕',
         subtitle: `${seasonYear} 누적 획득고도`,
         badge: 'ELEV',
-        entries: sortBy((r) => r.totals.elevationM).slice(0, 6).map((r) => ({
+        entries: sortBy((r) => r.totals.elevationM).slice(0, 10).map((r) => ({
           rider: r,
           value: `${r.totals.elevationM.toLocaleString()} m`,
         })),
@@ -241,7 +249,7 @@ export function OverviewTab({
         title: '종합볼륨왕',
         subtitle: '업힐 보정 거리 순위',
         badge: 'EQ',
-        entries: sortBy((r) => r.totals.adjustedDistanceKm).slice(0, 6).map((r) => ({
+        entries: sortBy((r) => r.totals.adjustedDistanceKm).slice(0, 10).map((r) => ({
           rider: r,
           value: `${r.totals.adjustedDistanceKm.toLocaleString()} km`,
         })),
@@ -252,7 +260,7 @@ export function OverviewTab({
         title: '에딩턴(E)왕',
         subtitle: 'E km 이상을 E일 달성',
         badge: 'E-NUM',
-        entries: sortBy((r) => r.rhythm.eddingtonE).slice(0, 6).map((r) => ({
+        entries: sortBy((r) => r.rhythm.eddingtonE).slice(0, 10).map((r) => ({
           rider: r,
           value: `E = ${r.rhythm.eddingtonE}`,
         })),
@@ -263,7 +271,7 @@ export function OverviewTab({
         title: '꾸준함왕',
         subtitle: `${seasonYear} 라이딩 출석일수`,
         badge: 'DAYS',
-        entries: sortBy((r) => r.rhythm.activeDays).slice(0, 6).map((r) => ({
+        entries: sortBy((r) => r.rhythm.activeDays).slice(0, 10).map((r) => ({
           rider: r,
           value: `${r.rhythm.activeDays}일 (${r.rhythm.longestWeeklyStreak}주 연속)`,
         })),
@@ -277,7 +285,7 @@ export function OverviewTab({
         entries: sortBy(
           (r) => r.totals.centuryRideCount * 1000 + r.totals.longestRideKm
         )
-          .slice(0, 6)
+          .slice(0, 10)
           .map((r) => ({
             rider: r,
             value: `${r.totals.centuryRideCount}회 (최장 ${r.totals.longestRideKm}km)`,
@@ -291,7 +299,7 @@ export function OverviewTab({
         badge: 'MIP',
         entries: [...efRiders]
           .sort((a, b) => (b.sensor.efGrowthPct ?? -99) - (a.sensor.efGrowthPct ?? -99))
-          .slice(0, 6)
+          .slice(0, 10)
           .map((r) => {
             const g = r.sensor.efGrowthPct ?? 0;
             return {
@@ -305,6 +313,58 @@ export function OverviewTab({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* 0. Season Year Switcher Bar (Overview Top — 2025 / 2026 / 2027) */}
+      <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] flex items-center justify-center shrink-0">
+            <Calendar className="w-4 h-4" />
+          </div>
+          <p className="text-xs text-[var(--text-secondary)] leading-snug">
+            {seasonYear === 2027 ? (
+              <>
+                지금은 <strong className="text-[var(--text-primary)]">2027년</strong>입니다.{' '}
+                <strong className="text-[var(--brand)]">2025년·2026년</strong> 기록도 확인해 보세요!{' '}
+                <span className="text-[var(--text-muted)]">
+                  (다른 메뉴에서는 상단 헤더의 연도 버튼을 눌러 전환할 수 있어요)
+                </span>
+              </>
+            ) : (
+              <>
+                지금은 <strong className="text-[var(--brand)]">{seasonYear}년</strong> 기록을 보고 있습니다.{' '}
+                <span className="text-[var(--text-muted)]">
+                  (다른 메뉴에서도 상단 헤더의 연도 버튼을 눌러 전환할 수 있어요)
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+        <div
+          role="tablist"
+          aria-label="시즌 연도 전환"
+          className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-color)] self-stretch sm:self-auto shrink-0"
+        >
+          {OVERVIEW_SEASONS.map((yr) => {
+            const active = yr === seasonYear;
+            return (
+              <button
+                key={yr}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onChangeSeasonYear(yr)}
+                className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-extrabold num whitespace-nowrap transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#FC4C02] text-white shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {yr}년
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* 1. Upcoming Gran Fondo D-Day & One-Tap RSVP Banner */}
       {featuredEvent && (
         <section className="rounded-2xl border border-[#FC4C02]/30 bg-gradient-to-br from-[#FC4C02]/10 via-[var(--bg-card)] to-[var(--bg-card)] p-4 sm:p-5 shadow-sm">
@@ -341,7 +401,7 @@ export function OverviewTab({
               <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
                 <div className="flex items-center gap-1">
                   {featuredAttendees.slice(0, 5).map((rsvp) => {
-                    const rider = riders.find((r) => r.uid === rsvp.uid);
+                    const rider = attendancePool.find((r) => r.uid === rsvp.uid);
                     if (!rider) return null;
                     return (
                       <span
@@ -360,7 +420,7 @@ export function OverviewTab({
                     {featuredAttendees.length}명 참석 확정
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    전체 {riders.length}명 중
+                    전체 {attendancePool.length}명 중
                   </div>
                 </div>
               </div>
@@ -377,7 +437,7 @@ export function OverviewTab({
                   className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                     featuredMyRsvp?.attending
                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
-                      : 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-sm'
+                      : 'bg-[var(--text-primary)] hover:opacity-90 text-[var(--bg-card)] shadow-sm'
                   }`}
                 >
                   <CheckCircle2 className="w-4 h-4" />
@@ -386,9 +446,9 @@ export function OverviewTab({
                 <button
                   type="button"
                   onClick={() => onGoToGranFondo(featuredEvent.id)}
-                  className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-[var(--brand)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-extrabold shadow-md shadow-[#FC4C02]/30 transition-all cursor-pointer whitespace-nowrap"
                 >
-                  준비도
+                  <span>준비도 보기</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -731,8 +791,18 @@ export function OverviewTab({
                     }`}
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="num w-4 text-center font-extrabold text-[var(--text-muted)] shrink-0">
-                        {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1}
+                      <span
+                        className={`num inline-flex items-center justify-center w-5 h-5 rounded-md text-[11px] font-extrabold shrink-0 ${
+                          idx === 0
+                            ? 'bg-[#FC4C02] text-white'
+                            : idx === 1
+                              ? 'bg-slate-600 text-white dark:bg-slate-300 dark:text-slate-900'
+                              : idx === 2
+                                ? 'bg-amber-600/85 text-white'
+                                : 'bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-color)]'
+                        }`}
+                      >
+                        {idx + 1}
                       </span>
                       <span
                         className="w-2 h-2 rounded-full shrink-0"

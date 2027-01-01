@@ -205,6 +205,20 @@ async function refreshStravaTokenIfNeeded(uid, tokenData) {
     }),
   });
   if (!resp.ok) {
+    if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+      await db
+        .collection('stravaTokens')
+        .doc(uid)
+        .set(
+          {
+            needsReauth: true,
+            lastAuthError: `token_refresh_${resp.status}`,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        )
+        .catch(() => {});
+    }
     throw new Error(`Strava 토큰 갱신 실패 (${resp.status})`);
   }
   const data = await resp.json();
@@ -213,6 +227,8 @@ async function refreshStravaTokenIfNeeded(uid, tokenData) {
       accessToken: data.access_token,
       refreshToken: data.refresh_token,
       expiresAt: Number(data.expires_at),
+      needsReauth: false,
+      lastAuthError: '',
       updatedAt: new Date().toISOString(),
     },
     { merge: true }
@@ -227,15 +243,29 @@ async function syncStravaForUid(uid) {
   }
   const accessToken = await refreshStravaTokenIfNeeded(uid, tokenSnap.data());
 
-  // Paginated fetch of 2026~2027 activities (200 per page)
-  const after2026Epoch = Math.floor(Date.UTC(2026, 0, 1, 0, 0, 0) / 1000);
+  // Paginated fetch of 2025~2027 activities (200 per page)
+  const after2025Epoch = Math.floor(Date.UTC(2025, 0, 1, 0, 0, 0) / 1000);
   const allActivities = [];
-  for (let page = 1; page <= 8; page++) {
-    const url = `https://www.strava.com/api/v3/athlete/activities?after=${after2026Epoch}&per_page=200&page=${page}`;
+  for (let page = 1; page <= 12; page++) {
+    const url = `https://www.strava.com/api/v3/athlete/activities?after=${after2025Epoch}&per_page=200&page=${page}`;
     const resp = await fetch(url, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!resp.ok) {
+      if (resp.status === 401 || resp.status === 403) {
+        await db
+          .collection('stravaTokens')
+          .doc(uid)
+          .set(
+            {
+              needsReauth: true,
+              lastAuthError: `activities_${resp.status}`,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          )
+          .catch(() => {});
+      }
       throw new Error(`Strava 활동 조회 실패 (${resp.status})`);
     }
     const batch = await resp.json();
@@ -255,7 +285,13 @@ async function syncStravaForUid(uid) {
   const privData = privSnap.exists ? privSnap.data() : {};
   const nowDate = new Date();
 
-  // Aggregate strictly in memory for both 2026 and 2027; discard raw activities/GPS!
+  // Aggregate strictly in memory for 2025, 2026, and 2027; discard raw activities/GPS!
+  const summary2025 = aggregate2027Activities(allActivities, {
+    seasonYear: 2025,
+    privateSettings: privData,
+    shareWkg: Boolean(userData.shareWkg),
+    nowDate,
+  });
   const summary2026 = aggregate2027Activities(allActivities, {
     seasonYear: 2026,
     privateSettings: privData,
@@ -270,6 +306,11 @@ async function syncStravaForUid(uid) {
   });
 
   await Promise.all([
+    db.collection('seasonSummaries').doc(`2025_${uid}`).set({
+      ...summary2025,
+      uid,
+      season: 2025,
+    }),
     db.collection('seasonSummaries').doc(`2026_${uid}`).set({
       ...summary2026,
       uid,
@@ -427,7 +468,11 @@ async function purgeUserStravaData(uid) {
     }
     await db.collection('stravaTokens').doc(uid).delete();
   }
-  await db.collection('seasonSummaries').doc(`2027_${uid}`).delete().catch(() => {});
+  await Promise.all([
+    db.collection('seasonSummaries').doc(`2025_${uid}`).delete().catch(() => {}),
+    db.collection('seasonSummaries').doc(`2026_${uid}`).delete().catch(() => {}),
+    db.collection('seasonSummaries').doc(`2027_${uid}`).delete().catch(() => {}),
+  ]);
   const resSnap = await db.collection('granFondoResults').where('uid', '==', uid).get();
   if (!resSnap.empty) {
     const batch = db.batch();
@@ -488,11 +533,22 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
         await ensureDefaultGranFondos(uid);
       }
       let needsStravaReauth = false;
+      let stravaReauthReason = '';
       if (existing.stravaConnected) {
         try {
           const tokSnap = await db.collection('stravaTokens').doc(uid).get();
-          const tokScope = String(tokSnap.data()?.scope || '');
-          needsStravaReauth = !tokScope.includes('profile:read_all');
+          const tokData = tokSnap.exists ? tokSnap.data() : null;
+          const tokScope = String(tokData?.scope || '');
+          if (!tokData || !tokData.refreshToken) {
+            needsStravaReauth = true;
+            stravaReauthReason = 'token_missing';
+          } else if (tokData.needsReauth) {
+            needsStravaReauth = true;
+            stravaReauthReason = 'token_revoked';
+          } else if (!tokScope.includes('profile:read_all') || !tokScope.includes('activity:read')) {
+            needsStravaReauth = true;
+            stravaReauthReason = 'scope_upgrade';
+          }
         } catch {
           needsStravaReauth = false;
         }
@@ -504,6 +560,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
         needsInvite: approvalStatus !== 'approved',
         bootstrappedAsAdmin: promoted,
         needsStravaReauth,
+        stravaReauthReason,
         stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
         mailConfigured: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
       });
@@ -800,7 +857,7 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
             .filter((v) => typeof v === 'string' && v.trim() && v !== uid)
             .map((v) => v.trim())
         )
-      ).slice(0, 5);
+      ).slice(0, 9);
       updates.selectedCrewUids = cleaned;
       updates.hasSavedCrewSelection = true;
     }
@@ -824,10 +881,9 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
   }
 });
 
-// ---------- Gran Fondo (Crew Submission + Admin Approval) ----------
-app.post('/api/granfondos', requireAuth, requireCrew, async (req, res) => {
+// ---------- Gran Fondo (Admin Only Creation) ----------
+app.post('/api/granfondos', requireAuth, requireCrew, requireAdmin, async (req, res) => {
   try {
-    const isAdmin = req.crewUser?.role === 'admin';
     const title = String(req.body?.title || '').trim().slice(0, 100);
     const eventDate = String(req.body?.eventDate || '').trim();
     const location = String(req.body?.location || '').trim().slice(0, 100);
@@ -835,7 +891,7 @@ app.post('/api/granfondos', requireAuth, requireCrew, async (req, res) => {
     const distanceKm = Number(req.body?.distanceKm);
     const elevationM = Number(req.body?.elevationM);
     const cutoffHours = Number(req.body?.cutoffHours);
-    const isFeatured = isAdmin ? Boolean(req.body?.isFeatured) : false;
+    const isFeatured = Boolean(req.body?.isFeatured);
 
     if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || !location || !Number.isFinite(distanceKm)) {
       return res.status(400).json({ error: '대회 필수 항목을 확인해 주세요.' });
@@ -856,7 +912,7 @@ app.post('/api/granfondos', requireAuth, requireCrew, async (req, res) => {
       eventDate,
       location,
       isFeatured,
-      approvalStatus: isAdmin ? 'approved' : 'pending',
+      approvalStatus: 'approved',
       courses: [
         {
           id: courseId,
@@ -1071,6 +1127,8 @@ app.get('/api/strava/callback', async (req, res) => {
       refreshToken: tokenRes.refresh_token,
       expiresAt: Number(tokenRes.expires_at),
       scope: String(req.query.scope || 'read,profile:read_all,activity:read'),
+      needsReauth: false,
+      lastAuthError: '',
       updatedAt: new Date().toISOString(),
     });
     const callbackUserUpdates = {

@@ -16,7 +16,7 @@ import {
 } from '../utils/riderClass';
 import type { RiderProfile, SeasonYear } from '../types';
 
-export const MAX_CREW_SELECTION = 5;
+export const MAX_CREW_SELECTION = 9; // 나 포함 최대 10명
 
 /**
  * Computes how many days `selfRider` and `peer` rode on the same date.
@@ -77,7 +77,7 @@ function formatAllTimeRecordLine(rider: RiderProfile): string {
 }
 
 /**
- * Computes the default Top 5 crew selection when the user has not saved a custom selection yet:
+ * Computes the default crew selection (up to 9 peers = 10 including self) when the user has not saved a custom selection yet:
  * Sorted by same-day co-riding count with me, then pack ride count, then season distance.
  */
 export function computeDefaultTop5Crew(
@@ -99,14 +99,14 @@ export function computeDefaultTop5Crew(
     return (b.peer.totals.distanceKm || 0) - (a.peer.totals.distanceKm || 0);
   });
 
-  const top5 = scored.slice(0, MAX_CREW_SELECTION).map((s) => s.peer.uid);
+  const topPeers = scored.slice(0, MAX_CREW_SELECTION).map((s) => s.peer.uid);
 
   const reasonText =
     peers.length === 0
-      ? '아직 다른 크루원이 없습니다. 크루원이 합류하면 여기에서 최대 5명을 선택할 수 있습니다.'
-      : `초기 기본 선택 근거: 나와 함께 달린 합동·팩 라이딩 횟수가 가장 많은 순서로 TOP ${top5.length}명이 자동 선택되었습니다. 원하는 크루원(최대 5명)을 선택 후 저장하세요.`;
+      ? '아직 다른 크루원이 없습니다. 크루원이 합류하면 여기에서 본인을 포함해 최대 10명까지 선택할 수 있습니다.'
+      : `초기 기본 선택 근거: 나와 함께 달린 합동·팩 라이딩 횟수가 가장 많은 순서로 TOP ${topPeers.length}명이 자동 선택되었습니다. 원하는 크루원(본인 포함 최대 10명)을 선택 후 저장하세요.`;
 
-  return { selectedUids: top5, reasonText };
+  return { selectedUids: topPeers, reasonText };
 }
 
 interface MyCrewTabProps {
@@ -207,7 +207,7 @@ export function MyCrewTab({
         return prev.filter((id) => id !== uid);
       }
       if (prev.length >= MAX_CREW_SELECTION) {
-        showToast(`비교 크루원은 최대 ${MAX_CREW_SELECTION}명까지만 선택할 수 있습니다.`);
+        showToast(`본인 포함 최대 ${MAX_CREW_SELECTION + 1}명(크루원 ${MAX_CREW_SELECTION}명)까지만 선택할 수 있습니다.`);
         return prev;
       }
       return [...prev, uid];
@@ -218,7 +218,7 @@ export function MyCrewTab({
     setSaving(true);
     try {
       await onSaveCrewSelection(draftSelected);
-      showToast(`내 크루 선택(${draftSelected.length}명)이 저장되었습니다.`);
+      showToast(`내 크루 선택(나 포함 ${draftSelected.length + 1}명)이 저장되었습니다.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '저장에 실패했습니다.');
     } finally {
@@ -246,11 +246,11 @@ export function MyCrewTab({
               <Users className="w-4 h-4 text-[#FC4C02]" />
               <h2 className="text-base font-extrabold text-[var(--text-primary)]">내 크루 관리</h2>
               <span className="num whitespace-nowrap text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
-                선택 {draftSelected.length} / {MAX_CREW_SELECTION}명
+                나 포함 {draftSelected.length + 1} / {MAX_CREW_SELECTION + 1}명
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              여기서 선택한 <strong className="text-[var(--text-primary)]">최대 5명(본인 포함 최대 6명)</strong>만 오버뷰 · 그란폰도 · 비교·리듬 · 엔진 모든 메뉴에 표시됩니다.
+              여기서 선택한 <strong className="text-[var(--text-primary)]">본인 포함 최대 10명(다른 크루원 최대 9명)</strong>이 오버뷰 · 비교·리듬 · 엔진 메뉴에 표시됩니다.
             </p>
           </div>
 
@@ -474,7 +474,7 @@ export function MyCrewTab({
             <Users className="w-7 h-7 text-[var(--text-muted)] opacity-60" />
             <p className="text-sm font-bold text-[var(--text-primary)]">아직 다른 크루원이 없습니다</p>
             <p className="text-xs text-[var(--text-muted)]">
-              크루원이 RCL에 가입하고 승인되면 이곳에서 비교할 크루원(최대 5명)을 선택할 수 있습니다.
+              크루원이 RCL에 가입하고 승인되면 이곳에서 비교할 크루원(본인 포함 최대 10명)을 선택할 수 있습니다.
             </p>
           </section>
         ) : (

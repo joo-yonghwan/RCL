@@ -9,10 +9,12 @@ import {
   Plus,
   Trash2,
   Trophy,
+  Users,
   X,
   Zap,
 } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
+import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import {
   computeGranFondoReadiness,
@@ -26,6 +28,7 @@ interface GranFondoTabProps {
   selectedEventId: string;
   onSelectEventId: (id: string) => void;
   riders: RiderProfile[];
+  allRiders?: RiderProfile[];
   currentUser: RiderProfile;
   currentRole: UserRole;
   seasonYear: SeasonYear;
@@ -53,6 +56,7 @@ export function GranFondoTab({
   selectedEventId,
   onSelectEventId,
   riders,
+  allRiders,
   currentUser,
   currentRole,
   seasonYear,
@@ -74,11 +78,8 @@ export function GranFondoTab({
     [events]
   );
   const visiblePendingEvents = useMemo(
-    () =>
-      currentRole === 'admin'
-        ? pendingEvents
-        : pendingEvents.filter((e) => e.createdBy === currentUser.uid),
-    [currentRole, currentUser.uid, pendingEvents]
+    () => (currentRole === 'admin' ? pendingEvents : []),
+    [currentRole, pendingEvents]
   );
 
   const event = useMemo(
@@ -96,6 +97,7 @@ export function GranFondoTab({
   const [viewMode, setViewMode] = useState<'readiness' | 'results'>(
     isCompleted ? 'results' : 'readiness'
   );
+  const [attendanceScope, setAttendanceScope] = useState<'all' | 'crew'>('all');
   const [showAddModal, setShowAddModal] = useState(false);
 
   // Sync default mode when switching event
@@ -108,23 +110,45 @@ export function GranFondoTab({
   const [newDate, setNewDate] = useState('2027-09-18');
   const [newLocation, setNewLocation] = useState('');
   const [newCourseName, setNewCourseName] = useState('그란폰도 (135km)');
-  const [newDist, setNewDist] = useState(135);
-  const [newElev, setNewElev] = useState(2400);
-  const [newCutoff, setNewCutoff] = useState(7.5);
+  const [newDist, setNewDist] = useState('135');
+  const [newElev, setNewElev] = useState('2400');
+  const [newCutoff, setNewCutoff] = useState('7.5');
   const [newFeatured, setNewFeatured] = useState(false);
 
   const myRsvp = event?.rsvps.find((r) => r.uid === currentUser.uid);
-  const riderIdSet = useMemo(() => new Set(riders.map((r) => r.uid)), [riders]);
-  const attendingRsvps = event
-    ? event.rsvps.filter((r) => r.attending && riderIdSet.has(r.uid))
-    : [];
+  const [targetTimeDraft, setTargetTimeDraft] = useState<string>(
+    String(myRsvp?.targetTimeMin ?? 300)
+  );
+  useEffect(() => {
+    setTargetTimeDraft(String(myRsvp?.targetTimeMin ?? 300));
+  }, [event?.id, myRsvp?.targetTimeMin]);
 
-  // Compute readiness for each attending rider
+  const fullRiderPool = useMemo(
+    () => (allRiders && allRiders.length > 0 ? allRiders : riders).filter((r) => r.shareInCrew),
+    [allRiders, riders]
+  );
+  const crewRiderPool = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  const activePool = attendanceScope === 'all' ? fullRiderPool : crewRiderPool;
+
+  const fullPoolIdSet = useMemo(() => new Set(fullRiderPool.map((r) => r.uid)), [fullRiderPool]);
+  const crewPoolIdSet = useMemo(() => new Set(crewRiderPool.map((r) => r.uid)), [crewRiderPool]);
+
+  const allAttendingRsvps = useMemo(
+    () => (event ? event.rsvps.filter((r) => r.attending && fullPoolIdSet.has(r.uid)) : []),
+    [event, fullPoolIdSet]
+  );
+  const crewAttendingRsvps = useMemo(
+    () => (event ? event.rsvps.filter((r) => r.attending && crewPoolIdSet.has(r.uid)) : []),
+    [event, crewPoolIdSet]
+  );
+  const attendingRsvps = attendanceScope === 'all' ? allAttendingRsvps : crewAttendingRsvps;
+
+  // Compute readiness for each attending rider in active scope
   const readinessRows = useMemo(() => {
     if (!event) return [];
     return attendingRsvps
       .map((rsvp) => {
-        const rider = riders.find((r) => r.uid === rsvp.uid);
+        const rider = activePool.find((r) => r.uid === rsvp.uid);
         const course =
           event.courses.find((c) => c.id === rsvp.courseId) ?? event.courses[0];
         if (!rider || !course) return null;
@@ -137,7 +161,7 @@ export function GranFondoTab({
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => b.breakdown.totalScore - a.breakdown.totalScore);
-  }, [attendingRsvps, event, riders]);
+  }, [activePool, attendingRsvps, event]);
 
   const myReadiness = readinessRows.find((r) => r.rider.uid === currentUser.uid);
 
@@ -247,12 +271,12 @@ export function GranFondoTab({
       .sort((a, b) => a.movingTimeMin - b.movingTimeMin)
       .map((res) => ({
         res,
-        rider: riders.find((r) => r.uid === res.uid),
+        rider: activePool.find((r) => r.uid === res.uid),
       }))
       .filter((x): x is { res: GranFondoEvent['results'][number]; rider: RiderProfile } =>
         Boolean(x.rider)
       );
-  }, [event, riders]);
+  }, [activePool, event]);
 
   // Chart 4: Post-Race Stacked Time (Moving + Rest/Aid) & Avg Speed
   const resultChartOption = useMemo<echarts.EChartsOption>(() => {
@@ -445,25 +469,25 @@ export function GranFondoTab({
               대회 삭제
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold shadow-xs cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            {currentRole === 'admin' ? '새 대회 추가' : '새 대회 등록 요청'}
-          </button>
+          {currentRole === 'admin' && (
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold shadow-xs cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              새 대회 추가
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Pending Approval Gran Fondos (Admin sees all to approve/reject; Member sees own pending) */}
+      {/* Pending Approval Gran Fondos (Admin only cleanup for any legacy pending requests) */}
       {visiblePendingEvents.length > 0 && (
         <section className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs sm:text-sm font-extrabold text-amber-800 dark:text-amber-200">
-              {currentRole === 'admin'
-                ? `승인 대기 그란폰도 요청 (${visiblePendingEvents.length}건)`
-                : `내가 등록 요청한 그란폰도 (${visiblePendingEvents.length}건 · 크루장 승인 대기)`}
+              승인 대기 그란폰도 요청 ({visiblePendingEvents.length}건)
             </h3>
           </div>
           <div className="space-y-2">
@@ -491,24 +515,22 @@ export function GranFondoTab({
                       {c ? ` · ${c.name} (${c.distanceKm}km / ↑${c.elevationM.toLocaleString()}m)` : ''}
                     </div>
                   </div>
-                  {currentRole === 'admin' && (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onApproveEvent?.(pe.id)}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                      >
-                        승인
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRejectEvent?.(pe.id)}
-                        className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-bold cursor-pointer"
-                      >
-                        거절
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onApproveEvent?.(pe.id)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      승인
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRejectEvent?.(pe.id)}
+                      className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-bold cursor-pointer"
+                    >
+                      거절
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -526,17 +548,17 @@ export function GranFondoTab({
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
             {seasonYear}년에 등록된 그란폰도 대회가 없습니다.{' '}
-            {seasonYear === 2026
-              ? '상단 연도 뱃지를 2027로 전환하거나 새 대회를 추가해 보세요.'
-              : '우측 상단 버튼으로 새 대회를 추가하거나 등록 요청해 보세요.'}
+            {currentRole === 'admin'
+              ? '상단 연도 버튼을 전환하거나 우측 상단 [새 대회 추가] 버튼으로 대회를 등록해 보세요.'
+              : '상단 헤더의 연도 버튼을 전환해 다른 시즌 대회를 확인해 보세요.'}
           </p>
         </section>
       ) : (
         <>
-      {/* 2. Selected Event Header + RSVP Controls */}
+      {/* 2. Selected Event Header + Aligned RSVP Controls + Attendees Roster */}
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-          <div className="space-y-1.5">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span
                 className={`num px-2.5 py-0.5 rounded-full font-extrabold ${
@@ -570,61 +592,176 @@ export function GranFondoTab({
             </div>
           </div>
 
-          {/* RSVP Control Box */}
-          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/70 p-3 space-y-2.5 md:min-w-[260px]">
+          {/* Aligned My Attendance Control Box */}
+          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/70 p-3.5 space-y-3 lg:w-[320px] shrink-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[var(--text-primary)]">
-                내 참석 상태 ({attendingRsvps.length}명 참석)
-              </span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-bold text-[var(--text-secondary)] whitespace-nowrap">
+                  내 참석 상태
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold whitespace-nowrap ${
+                    myRsvp?.attending
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : myRsvp
+                        ? 'bg-slate-500/15 text-[var(--text-muted)]'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {myRsvp?.attending ? '✓ 참석 확정' : myRsvp ? '미참석' : '미응답'}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() =>
                   onToggleRsvp(event.id, myRsvp?.courseId ?? event.courses[0].id)
                 }
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
                   myRsvp?.attending
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-[#FC4C02] text-white'
+                    ? 'border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400'
+                    : 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-xs'
                 }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                {myRsvp?.attending ? '참석 확정' : '참석 신청'}
+                {myRsvp?.attending ? '참석 취소' : '참석 신청'}
               </button>
             </div>
+
             {myRsvp?.attending && (
-              <div className="flex items-center gap-2 text-xs">
-                <select
-                  aria-label="참가 코스 선택"
-                  value={myRsvp.courseId}
-                  onChange={(e) =>
-                    onUpdateRsvpCourse(event.id, e.target.value, myRsvp.targetTimeMin)
-                  }
-                  className="flex-1 px-2 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] text-xs"
-                >
-                  {event.courses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[11px] text-[var(--text-muted)]">목표</span>
-                  <input
-                    type="number"
-                    min={60}
-                    max={900}
-                    step={10}
-                    value={myRsvp.targetTimeMin}
+              <div className="grid grid-cols-[1fr_110px] gap-2 pt-2.5 border-t border-[var(--border-color)]/80 text-xs">
+                <div className="min-w-0">
+                  <label className="block text-[10px] font-semibold text-[var(--text-muted)] mb-1">
+                    참가 코스
+                  </label>
+                  <select
+                    aria-label="참가 코스 선택"
+                    value={myRsvp.courseId}
                     onChange={(e) =>
-                      onUpdateRsvpCourse(event.id, myRsvp.courseId, Number(e.target.value) || 300)
+                      onUpdateRsvpCourse(event.id, e.target.value, myRsvp.targetTimeMin)
                     }
-                    className="num w-14 px-1.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-xs text-right text-[var(--text-primary)]"
-                  />
-                  <span className="text-[11px] text-[var(--text-muted)]">분</span>
+                    className="w-full h-8 px-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)] text-xs font-semibold"
+                  >
+                    {event.courses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-[var(--text-muted)] mb-1">
+                    목표 시간 (분)
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      min={60}
+                      max={900}
+                      step={10}
+                      value={targetTimeDraft}
+                      onChange={(e) => {
+                        setTargetTimeDraft(e.target.value);
+                        const parsed = Number(e.target.value);
+                        if (Number.isFinite(parsed) && parsed >= 60 && parsed <= 900) {
+                          onUpdateRsvpCourse(event.id, myRsvp.courseId, parsed);
+                        }
+                      }}
+                      onBlur={() => {
+                        const clamped = Math.min(900, Math.max(60, Number(targetTimeDraft) || 300));
+                        setTargetTimeDraft(String(clamped));
+                        if (clamped !== myRsvp.targetTimeMin) {
+                          onUpdateRsvpCourse(event.id, myRsvp.courseId, clamped);
+                        }
+                      }}
+                      className="num w-full h-8 pl-2 pr-6 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-xs font-bold text-right text-[var(--text-primary)]"
+                    />
+                    <span className="absolute right-2 text-[11px] text-[var(--text-muted)] pointer-events-none">
+                      분
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
           </div>
+        </div>
+
+        {/* Attending Crew Roster Strip with Scope Switcher (전체 RCL vs 내 비교 크루) */}
+        <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)]/55 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+              <Users className="w-3.5 h-3.5 text-[#FC4C02]" />
+              <span>참석 크루원</span>
+              <span className="num px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] text-[11px] font-extrabold">
+                {attendingRsvps.length}명 / {activePool.length}명
+              </span>
+            </div>
+            <div className="inline-flex rounded-lg bg-[var(--bg-card)] p-0.5 border border-[var(--border-color)] text-[11px]">
+              <button
+                type="button"
+                onClick={() => setAttendanceScope('all')}
+                className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  attendanceScope === 'all'
+                    ? 'bg-[#FC4C02] text-white'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                전체 RCL ({allAttendingRsvps.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAttendanceScope('crew')}
+                className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  attendanceScope === 'crew'
+                    ? 'bg-[#FC4C02] text-white'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                내 비교 크루 ({crewAttendingRsvps.length})
+              </button>
+            </div>
+          </div>
+
+          {attendingRsvps.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)]">
+              {attendanceScope === 'crew' && allAttendingRsvps.length > 0
+                ? `내 비교 크루 중 참석자는 없지만, 전체 RCL에서는 ${allAttendingRsvps.length}명이 참석 예정입니다.`
+                : '아직 참석 신청한 크루원이 없습니다. 위 [참석 신청] 버튼으로 첫 참가자가 되어보세요!'}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {attendingRsvps.map((rv) => {
+                const rider = activePool.find((r) => r.uid === rv.uid);
+                if (!rider) return null;
+                const course = event.courses.find((c) => c.id === rv.courseId) ?? event.courses[0];
+                const courseShort = course ? course.name.split(' ')[0] : '';
+                const isSelf = rider.uid === currentUser.uid;
+                return (
+                  <span
+                    key={rider.uid}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border ${
+                      isSelf
+                        ? 'border-[#FC4C02]/50 bg-[var(--brand-soft)] font-bold text-[var(--text-primary)]'
+                        : 'border-[var(--border-color)] bg-[var(--bg-card)] font-semibold text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: rider.color }}
+                    />
+                    {isSelf && <MeBadge />}
+                    <span>{rider.name}</span>
+                    {courseShort && (
+                      <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                        · {courseShort}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Mode Switcher: Pre-Race Readiness vs Post-Race Results */}
@@ -877,10 +1014,10 @@ export function GranFondoTab({
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
-                  {currentRole === 'admin' ? '크루장 즉시 등록' : '크루원 등록 요청 · 승인 후 공개'}
+                  크루장 전용
                 </span>
                 <h3 className="text-base font-bold text-[var(--text-primary)] mt-1">
-                  {currentRole === 'admin' ? '새 그란폰도 대회 추가' : '새 그란폰도 등록 요청'}
+                  새 그란폰도 대회 추가
                 </h3>
               </div>
               <button
@@ -942,10 +1079,12 @@ export function GranFondoTab({
                   <label className="block font-semibold text-[var(--text-secondary)] mb-1">거리(km)</label>
                   <input
                     type="number"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     min={20}
                     max={400}
                     value={newDist}
-                    onChange={(e) => setNewDist(Number(e.target.value))}
+                    onChange={(e) => setNewDist(e.target.value)}
                     className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
                   />
                 </div>
@@ -953,10 +1092,12 @@ export function GranFondoTab({
                   <label className="block font-semibold text-[var(--text-secondary)] mb-1">고도(m)</label>
                   <input
                     type="number"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     min={100}
                     max={8000}
                     value={newElev}
-                    onChange={(e) => setNewElev(Number(e.target.value))}
+                    onChange={(e) => setNewElev(e.target.value)}
                     className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
                   />
                 </div>
@@ -964,35 +1105,34 @@ export function GranFondoTab({
                   <label className="block font-semibold text-[var(--text-secondary)] mb-1">컷오프(h)</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step={0.5}
                     min={2}
                     max={24}
                     value={newCutoff}
-                    onChange={(e) => setNewCutoff(Number(e.target.value))}
+                    onChange={(e) => setNewCutoff(e.target.value)}
                     className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
                   />
                 </div>
               </div>
-              {currentRole === 'admin' && (
-                <label className="flex items-center gap-2 pt-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newFeatured}
-                    onChange={(e) => setNewFeatured(e.target.checked)}
-                    className="rounded accent-[#FC4C02]"
-                  />
-                  <span className="text-[var(--text-secondary)]">
-                    오버뷰 상단 대표 D-Day 대회로 설정
-                  </span>
-                </label>
-              )}
+              <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newFeatured}
+                  onChange={(e) => setNewFeatured(e.target.checked)}
+                  className="rounded accent-[#FC4C02]"
+                />
+                <span className="text-[var(--text-secondary)]">
+                  오버뷰 상단 대표 D-Day 대회로 설정
+                </span>
+              </label>
             </div>
 
             <button
               type="submit"
               className="w-full py-2.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-sm font-bold cursor-pointer"
             >
-              {currentRole === 'admin' ? '그란폰도 등록하기' : '그란폰도 승인 요청하기'}
+              그란폰도 등록하기
             </button>
           </form>
         </div>

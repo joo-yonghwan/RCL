@@ -129,14 +129,14 @@ export function InviteOnboardingModal({ open, onClose, validCodes }: InviteOnboa
           <div className="space-y-3">
             <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>크루 초대 승인이 완료되었습니다! 이제 Strava를 연결해 2026·2027 시즌 기록을 불러오세요.</span>
+              <span>크루 초대 승인이 완료되었습니다! 이제 Strava를 연결해 2025·2026·2027 시즌 기록을 불러오세요.</span>
             </div>
             <div className="rounded-xl bg-[var(--bg-subtle)] p-3 space-y-1.5 text-[11px] text-[var(--text-secondary)]">
               <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                 <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)]" />
                 프라이버시 & Strava 정책 준수 안내
               </div>
-              <p>• 공개/팔로워 활동(read, profile:read_all, activity:read)만 2026·2027 시즌 요약 집계에 사용합니다.</p>
+              <p>• 공개/팔로워 활동(read, profile:read_all, activity:read)만 2025·2026·2027 시즌 요약 집계에 사용합니다.</p>
               <p>• 개별 GPS 경로 원본은 저장하지 않으며, 연동 해제 시 데이터가 즉시 삭제됩니다.</p>
               <p>• Strava 데이터는 AI 학습/추론에 일절 사용하지 않습니다.</p>
             </div>

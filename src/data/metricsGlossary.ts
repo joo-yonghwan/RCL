@@ -8,7 +8,7 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
     category: 'basic',
     categoryLabel: '기본 지표',
     unit: 'km',
-    meaning: '선택한 시즌(2026·2027)의 1월 1일부터 로드(Ride)와 실내(VirtualRide)를 통합 집계한 총 라이딩 거리입니다.',
+    meaning: '선택한 시즌(2025·2026·2027)의 1월 1일부터 로드(Ride)와 실내(VirtualRide)를 통합 집계한 총 라이딩 거리입니다.',
     formula: 'Σ(activity.distance / 1000)',
     interpretation: [
       '연간 3,000km 이상: 꾸준한 동호인 주력 볼륨',

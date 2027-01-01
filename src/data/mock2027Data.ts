@@ -1120,3 +1120,112 @@ export const INITIAL_GRAN_FONDOS_2026: GranFondoEvent[] = INITIAL_GRAN_FONDOS.ma
           }),
 }));
 
+// ---------- 2025 Completed Season Sample Data (for 2025 / 2026 / 2027 season switcher) ----------
+const MONTH_WEIGHTS_2025 = [0.03, 0.04, 0.09, 0.12, 0.14, 0.1, 0.08, 0.07, 0.13, 0.11, 0.06, 0.03];
+
+export const INITIAL_RIDERS_2025: RiderProfile[] = INITIAL_RIDERS_2026.map((r, idx) => {
+  const factor2025 = [0.91, 0.96, 0.87, 0.94, 0.89, 0.93][idx % 6];
+  const totalDist = Math.round(r.totals.distanceKm * factor2025);
+  const totalElev = Math.round(r.totals.elevationM * (factor2025 * 0.95));
+  const totalAdj = Math.round(totalDist + totalElev / 100);
+  const totalMovingH = Math.round(r.totals.movingTimeH * factor2025 * 10) / 10;
+  const totalElapsedH = Math.round(r.totals.elapsedTimeH * factor2025 * 10) / 10;
+  const totalRides = Math.max(12, Math.round(r.totals.rides * factor2025));
+
+  const monthly = MONTH_WEIGHTS_2025.map((w, mIdx) => {
+    const dist = Math.round(totalDist * w);
+    const elev = Math.round(totalElev * w);
+    return {
+      month: mIdx + 1,
+      label: `${mIdx + 1}월`,
+      distanceKm: dist,
+      elevationM: elev,
+      adjustedDistanceKm: Math.round(dist + elev / 100),
+      movingTimeH: Math.round(totalMovingH * w * 10) / 10,
+      rides: Math.max(1, Math.round(totalRides * w)),
+    };
+  });
+
+  let cumD = 0;
+  let cumE = 0;
+  let cumA = 0;
+  const weekly = r.weekly.map((wk, wIdx) => {
+    const scale = factor2025 * (0.92 + ((wIdx + idx) % 3) * 0.06);
+    const d = Math.round(wk.distanceKm * scale);
+    const e = Math.round(wk.elevationM * scale);
+    const a = Math.round(d + e / 100);
+    cumD += d;
+    cumE += e;
+    cumA += a;
+    return {
+      ...wk,
+      distanceKm: d,
+      elevationM: e,
+      adjustedDistanceKm: a,
+      cumDistanceKm: cumD,
+      cumElevationM: cumE,
+      cumAdjustedDistanceKm: cumA,
+    };
+  });
+
+  const daily = r.daily.map((d) => ({
+    ...d,
+    date: d.date.replace(/^2026-/, '2025-'),
+    km: Math.round(d.km * factor2025 * 10) / 10,
+  }));
+
+  return {
+    ...r,
+    lastSyncedAt: '2025-12-31 23:59',
+    totals: {
+      ...r.totals,
+      distanceKm: totalDist,
+      elevationM: totalElev,
+      adjustedDistanceKm: totalAdj,
+      movingTimeH: totalMovingH,
+      elapsedTimeH: totalElapsedH,
+      rides: totalRides,
+      centuryRideCount: Math.max(1, Math.round(r.totals.centuryRideCount * factor2025)),
+      projectedYearEndKm: totalDist,
+      projectedYearEndElevM: totalElev,
+    },
+    rhythm: {
+      ...r.rhythm,
+      eddingtonE: Math.max(30, r.rhythm.eddingtonE - 6),
+      activeDays: Math.max(20, Math.round(r.rhythm.activeDays * factor2025)),
+      activeWeeks: Math.max(12, Math.min(52, Math.round(r.rhythm.activeWeeks * factor2025))),
+      longestWeeklyStreak: Math.max(3, Math.round(r.rhythm.longestWeeklyStreak * factor2025)),
+      monthlyHourMatrix: monthly.flatMap((mObj, mIdx) => {
+        const tot = mObj.rides || 0;
+        const dawnShare = mIdx >= 5 && mIdx <= 7 ? 0.39 : mIdx >= 2 && mIdx <= 4 ? 0.26 : 0.16;
+        const nightShare = mIdx <= 1 || mIdx === 11 ? 0.38 : 0.25;
+        const dawn = Math.round(tot * dawnShare);
+        const night = Math.round(tot * nightShare);
+        const day = Math.max(0, tot - dawn - night);
+        return [
+          [mIdx, 0, dawn] as [number, number, number],
+          [mIdx, 1, day] as [number, number, number],
+          [mIdx, 2, night] as [number, number, number],
+        ];
+      }),
+    },
+    monthly,
+    weekly,
+    daily,
+  };
+});
+
+export const INITIAL_GRAN_FONDOS_2025: GranFondoEvent[] = INITIAL_GRAN_FONDOS_2026.map((ev) => ({
+  ...ev,
+  id: ev.id.replace('2026', '2025'),
+  title: ev.title.replace('2026', '2025'),
+  eventDate: ev.eventDate.replace(/^2026-/, '2025-'),
+  results: ev.results.map((res) => ({
+    ...res,
+    movingTimeMin: res.movingTimeMin + 9,
+    elapsedTimeMin: res.elapsedTimeMin + 12,
+    avgSpeedKmh: Math.round((res.distanceKm / ((res.movingTimeMin + 9) / 60)) * 10) / 10,
+    readinessSnapshot: Math.max(60, res.readinessSnapshot - 4),
+  })),
+}));
+

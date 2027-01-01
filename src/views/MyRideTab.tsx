@@ -106,8 +106,8 @@ export function MyRideTab({
   onEnterPreview,
   used2026GoalDefault,
 }: MyRideTabProps) {
-  const [goalKm, setGoalKm] = useState(currentUser.goals2027.distanceKm);
-  const [goalElev, setGoalElev] = useState(currentUser.goals2027.elevationM);
+  const [goalKm, setGoalKm] = useState<string>(String(currentUser.goals2027.distanceKm));
+  const [goalElev, setGoalElev] = useState<string>(String(currentUser.goals2027.elevationM));
   const [weightKg, setWeightKg] = useState<string>(
     currentUser.privateSettings.weightKg?.toString() ?? ''
   );
@@ -126,8 +126,8 @@ export function MyRideTab({
   const [refreshingPending, setRefreshingPending] = useState(false);
 
   useEffect(() => {
-    setGoalKm(currentUser.goals2027.distanceKm);
-    setGoalElev(currentUser.goals2027.elevationM);
+    setGoalKm(String(currentUser.goals2027.distanceKm));
+    setGoalElev(String(currentUser.goals2027.elevationM));
     setWeightKg(currentUser.privateSettings.weightKg?.toString() ?? '');
     setFtpWatts(currentUser.privateSettings.ftpWatts?.toString() ?? '');
     setMaxHr(currentUser.privateSettings.maxHr?.toString() ?? '');
@@ -144,8 +144,10 @@ export function MyRideTab({
     currentUser.shareWkg,
   ]);
 
-  const distPct = Math.round((currentUser.totals.distanceKm / Math.max(1, goalKm)) * 100);
-  const elevPct = Math.round((currentUser.totals.elevationM / Math.max(1, goalElev)) * 100);
+  const parsedGoalKm = Number(goalKm) || 0;
+  const parsedGoalElev = Number(goalElev) || 0;
+  const distPct = Math.round((currentUser.totals.distanceKm / Math.max(1, parsedGoalKm)) * 100);
+  const elevPct = Math.round((currentUser.totals.elevationM / Math.max(1, parsedGoalElev)) * 100);
 
   const showNotice = (msg: string) => {
     setErrorNotice('');
@@ -320,7 +322,7 @@ export function MyRideTab({
         </div>
       </section>
 
-      {/* 1. My 2027 Annual Goals + Pace Projection */}
+      {/* 1. My Annual Goals + Pace Projection */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <form
           onSubmit={handleSaveGoals}
@@ -344,7 +346,7 @@ export function MyRideTab({
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-[var(--text-secondary)]">목표 거리 (km)</span>
                 <span className="num font-bold text-[var(--text-primary)]">
-                  {currentUser.totals.distanceKm.toLocaleString()} / {goalKm.toLocaleString()} km ({distPct}%)
+                  {currentUser.totals.distanceKm.toLocaleString()} / {parsedGoalKm.toLocaleString()} km ({distPct}%)
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
@@ -359,10 +361,12 @@ export function MyRideTab({
                 </span>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   min={500}
                   step={500}
                   value={goalKm}
-                  onChange={(e) => setGoalKm(Number(e.target.value))}
+                  onChange={(e) => setGoalKm(e.target.value)}
                   aria-label="연간 목표 거리"
                   className="num w-24 px-2 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-right text-xs text-[var(--text-primary)]"
                 />
@@ -373,7 +377,7 @@ export function MyRideTab({
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-[var(--text-secondary)]">목표 획득고도 (m)</span>
                 <span className="num font-bold text-[var(--text-primary)]">
-                  {currentUser.totals.elevationM.toLocaleString()} / {goalElev.toLocaleString()} m ({elevPct}%)
+                  {currentUser.totals.elevationM.toLocaleString()} / {parsedGoalElev.toLocaleString()} m ({elevPct}%)
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
@@ -388,10 +392,12 @@ export function MyRideTab({
                 </span>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   min={5000}
                   step={5000}
                   value={goalElev}
-                  onChange={(e) => setGoalElev(Number(e.target.value))}
+                  onChange={(e) => setGoalElev(e.target.value)}
                   aria-label="연간 목표 획득고도"
                   className="num w-24 px-2 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-right text-xs text-[var(--text-primary)]"
                 />
@@ -448,6 +454,8 @@ export function MyRideTab({
               </label>
               <input
                 type="number"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 min={80}
                 max={550}
                 value={ftpWatts}
@@ -462,6 +470,8 @@ export function MyRideTab({
               </label>
               <input
                 type="number"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 min={120}
                 max={230}
                 value={maxHr}
@@ -476,6 +486,7 @@ export function MyRideTab({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.1"
                 min={35}
                 max={150}
@@ -549,7 +560,7 @@ export function MyRideTab({
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              2026~2027년 로드+실내 활동 요약만 집계하며 GPS 경로 원본은 저장하지 않습니다 · 캐시 TTL 7일{' '}
+              2025~2027년 로드+실내 활동 요약만 집계하며 GPS 경로 원본은 저장하지 않습니다 · 캐시 TTL 7일{' '}
               {currentUser.cacheExpiresAt ? `(만료: ${currentUser.cacheExpiresAt})` : ''}
             </p>
             {isLiveAuthenticated && !stravaConfigured && (
@@ -569,7 +580,7 @@ export function MyRideTab({
                     setSyncing(true);
                     try {
                       await onManualSync();
-                      showNotice('2026~2027년 Strava 요약 집계를 최신화했습니다.');
+                      showNotice('2025~2027년 Strava 요약 집계를 최신화했습니다.');
                     } catch (err) {
                       showError(err);
                     } finally {
@@ -912,7 +923,7 @@ export function MyRideTab({
             href={APP_DEVELOPER_INSTAGRAM_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] hover:border-[#FC4C02] hover:text-[#FC4C02] text-[11px] font-bold text-[var(--text-primary)] transition-colors"
+            className="rcl-slow-blink inline-flex items-center justify-center px-2.5 py-0.5 rounded-lg bg-[#FC4C02] hover:bg-[#e54400] border border-white/25 shadow-sm text-[11px] font-extrabold text-white transition-colors"
           >
             {APP_DEVELOPER}
           </a>

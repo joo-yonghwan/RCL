@@ -79,3 +79,33 @@ body {
 .safe-bottom {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
+
+@keyframes rclSlowBlink {
+  0%,
+  100% {
+    opacity: 1;
+    filter: brightness(1);
+    box-shadow: 0 0 0 0 rgba(252, 76, 2, 0.52);
+  }
+  50% {
+    opacity: 0.72;
+    filter: brightness(1.18);
+    box-shadow: 0 0 0 6px rgba(252, 76, 2, 0);
+  }
+}
+
+.rcl-slow-blink {
+  animation: rclSlowBlink 2.2s ease-in-out infinite;
+}
+
+.rcl-slow-blink:hover,
+.rcl-slow-blink:focus-visible {
+  animation: none;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rcl-slow-blink {
+    animation: none;
+  }
+}
