@@ -575,7 +575,7 @@ export function MyCrewTab({
                     >
                       {coRides > 0
                         ? `나와 ${seasonYear}년에 함께 탄 횟수 : ${coRides}회`
-                        : `나와 ${seasonYear}년에 함께 탄 적 없음`}
+                        : `나와 ${seasonYear}년에 라이딩 한 적 없음`}
                     </span>
                   ) : (
                     <span />
