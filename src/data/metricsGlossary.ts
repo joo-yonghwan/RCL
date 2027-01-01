@@ -32,16 +32,16 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
   },
   movingTime: {
     id: 'movingTime',
-    name: '총 안장위 앉은시간 (이동시간)',
-    shortLabel: '총 안장위 앉은시간',
+    name: '안장시간 (순수 주행시간)',
+    shortLabel: '안장시간',
     category: 'basic',
     categoryLabel: '기본 지표',
     unit: '시간',
     meaning: '신호 대기·카페 보급 등 정차 시간을 제외하고 실제로 페달을 밟아 움직인 순수 주행 시간(moving_time)의 합계입니다.',
     formula: 'Σ(activity.moving_time ÷ 3600)',
     interpretation: [
-      '전체 경과시간(elapsed_time)에서 정차·휴식 시간을 뺀 순수 안장 시간',
-      '오버뷰에서 내 안장위 앉은시간을 먼저 보여주고, 하단에 크루 합산 시간과 내 비중(%)을 함께 표시',
+      '전체 경과시간(elapsed_time)에서 정차·휴식 시간을 뺀 순수 안장시간',
+      '오버뷰에서 내 총 안장시간을 먼저 보여주고, 하단에 크루 합산 시간과 내 비중(%)을 함께 표시',
     ],
   },
   goalProbability: {
@@ -127,7 +127,7 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
     categoryLabel: '라이딩 스타일',
     unit: '%',
     meaning: '전체 경과시간 중 페달을 멈추고 보급·카페·신호 대기로 보낸 시간의 비율입니다.',
-    formula: '(경과시간 - 이동시간) ÷ 경과시간 × 100%',
+    formula: '(경과시간 - 안장시간) ÷ 경과시간 × 100%',
     interpretation: [
       '10% 미만: 논스톱 훈련·강도 높은 팩 라이딩형',
       '10 ~ 22%: 밸런스 잡힌 일반적인 동호회 라이딩',
@@ -296,7 +296,7 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
     formula: '연말 예상 = 시즌 일평균 페이스 × 365일 · 추월 예상 = 거리차 ÷ 최근 4주 주간 페이스차',
     interpretation: [
       '종료된 과거 시즌(2025·2026)은 예측 대신 최종 확정 누적 기록으로 결산 표시',
-      '상위 크루원보다 최근 4주 주간 페이스가 빠를 때 추월 예상일이 표시됨 (크루 시너지 탭은 최대 52주 이내, 오버뷰는 16주 이내 추월 예정만 표시)',
+      '상위 크루원보다 최근 4주 주간 페이스가 1km/주 이상 빠르고 26주 이내 추월 가능할 때 예상 소요 주차와 시기(M월 W주차)를 오버뷰·크루 시너지에 동일 기준으로 표시',
       '크루 시너지·설정의 단순 선형 「연말 예상」과 오버뷰의 14일 베이지안 「보정 연말 예상」은 연초 변동성 보정 여부에 따라 다를 수 있음',
     ],
   },
@@ -322,7 +322,7 @@ export const METRICS_GLOSSARY: Record<string, MetricGuide> = {
     categoryLabel: '파워 엔진',
     unit: 'W/kg',
     meaning: '실측 파워미터(device_watts: true) 기준 체중 1kg당 출력하는 파워입니다. 설정에 저장한 날짜별 체중·FTP 변화 이력을 각 활동 날짜에 자동 매칭해 과거 시즌 기록 왜곡을 방지합니다.',
-    formula: '활동별 [NP ÷ 해당 시점 체중(kg)] 이동시간 가중평균 · 시즌 기준 FTP ÷ 체중(kg)',
+    formula: '활동별 [NP ÷ 해당 시점 체중(kg)] 안장시간 가중평균 · 시즌 기준 FTP ÷ 체중(kg)',
     interpretation: [
       '체중 원본 및 날짜별 이력은 본인 비공개 저장, W/kg 결과값만 공유 동의(Opt-in) 시 표시',
       'FTP 기준 3.0 W/kg 중급 · 3.5+ 상위 동호인 · 4.0+ 최상급 엔진',

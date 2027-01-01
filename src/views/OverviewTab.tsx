@@ -55,7 +55,7 @@ export function OverviewTab({
   // Overview shows only Strava-connected crew members (always keeping self first)
   const activeRiders = useMemo(() => {
     const filtered = riders.filter(
-      (r) => r.shareInCrew && (r.stravaConnected || r.uid === currentUser.uid)
+      (r) => (r.shareInCrew && r.stravaConnected) || r.uid === currentUser.uid
     );
     return [...filtered].sort((a, b) =>
       a.uid === currentUser.uid ? -1 : b.uid === currentUser.uid ? 1 : 0
@@ -144,7 +144,7 @@ export function OverviewTab({
   }, [currentUser, teamTotals]);
 
   const overtakeAlerts = useMemo(
-    () => (isCompletedSeason ? [] : computePaceOvertakeAlerts(activeRiders, todayIso)),
+    () => (isCompletedSeason ? [] : computePaceOvertakeAlerts(activeRiders, todayIso, currentUser.uid)),
     [activeRiders, isCompletedSeason, todayIso]
   );
 
@@ -768,7 +768,7 @@ export function OverviewTab({
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5 min-w-0">
                 <Clock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span className="truncate">총 안장위 앉은시간</span>
+                <span className="truncate">총 안장시간</span>
               </span>
               <MetricInfoButton metricId="movingTime" onSelect={onSelectMetricInfo} />
             </div>
@@ -941,7 +941,7 @@ export function OverviewTab({
             </p>
           ) : overtakeAlerts.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] py-3">
-              현재 4주 페이스 기준 16주 내 순위 변동 예정이 없습니다.
+              현재 4주 페이스 기준 26주 내 순위 변동 예정이 없습니다.
             </p>
           ) : (
             <div className="space-y-2">
@@ -952,7 +952,9 @@ export function OverviewTab({
                 >
                   <div className="leading-relaxed">
                     <strong style={{ color: a.chaser.color }}>{a.chaser.name}</strong>님이 현재 페이스 유지 시{' '}
-                    <strong className="text-[var(--text-primary)]">{a.estDateLabel}</strong>에{' '}
+                    <strong className="text-[var(--text-primary)]">
+                      약 {a.weeksToOvertake.toFixed(1)}주 후 ({a.estDateLabel})
+                    </strong>에{' '}
                     <strong style={{ color: a.target.color }}>{a.target.name}</strong>님 추월 예상
                   </div>
                   <span className="num px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)] shrink-0">

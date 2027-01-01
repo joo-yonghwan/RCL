@@ -17,12 +17,24 @@ interface EngineTabProps {
 }
 
 export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetricInfo }: EngineTabProps) {
-  const activeRiders = useMemo(
+  const sharedRiders = useMemo(
     () =>
       riders
-        .filter((r) => r.shareInCrew)
+        .filter((r) => r.uid === currentUser.uid || r.shareInCrew)
         .sort((a, b) => (a.uid === currentUser.uid ? -1 : b.uid === currentUser.uid ? 1 : 0)),
     [riders, currentUser.uid]
+  );
+  const unconnectedPeerCount = useMemo(
+    () => sharedRiders.filter((r) => r.uid !== currentUser.uid && !r.stravaConnected).length,
+    [sharedRiders, currentUser.uid]
+  );
+  const [showUnconnected, setShowUnconnected] = useState(false);
+  const activeRiders = useMemo(
+    () =>
+      sharedRiders.filter(
+        (r) => r.uid === currentUser.uid || showUnconnected || r.stravaConnected
+      ),
+    [sharedRiders, currentUser.uid, showUnconnected]
   );
   const powerRiders = useMemo(
     () => activeRiders.filter((r) => r.sensor.hasPower),
@@ -399,6 +411,20 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
           })}
         </div>
       </div>
+
+      {unconnectedPeerCount > 0 && (
+        <div className="flex justify-end -mt-2">
+          <button
+            type="button"
+            onClick={() => setShowUnconnected((v) => !v)}
+            className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--brand)]/50 transition-colors cursor-pointer"
+          >
+            {showUnconnected
+              ? `Strava 미연동 ${unconnectedPeerCount}명 숨기기`
+              : `Strava 미연동 ${unconnectedPeerCount}명 숨김 중 · 보기`}
+          </button>
+        </div>
+      )}
 
       {/* Chart 10: Aerobic Efficiency (EF) Growth Curve */}
       {group === 'growth' && (

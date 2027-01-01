@@ -931,7 +931,7 @@ export function MyRideTab({
               <div>
                 <div className="font-semibold text-[var(--text-primary)]">크루 대시보드 통계 공유</div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  끄면 내 기록이 크루 비교·리더보드에서 즉시 숨겨집니다
+                  끄면 다른 크루원의 비교·리더보드에서 내 기록이 숨겨집니다 (내 화면에서는 그대로 확인 가능)
                 </div>
               </div>
               <input
@@ -1550,7 +1550,6 @@ export function MyRideTab({
             alt="RCL"
             className="w-6 h-6 rounded-md shrink-0 object-contain"
           />
-          <span className="font-semibold text-[var(--text-secondary)]">RideCrew League</span>
           <span className="num px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-primary)]">
             {APP_VERSION}
           </span>

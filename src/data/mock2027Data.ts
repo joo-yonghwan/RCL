@@ -1139,44 +1139,90 @@ export interface PaceOvertakeAlert {
   estDateLabel: string;
 }
 
+export const OVERTAKE_MIN_PACE_DIFF_KM = 1;
+export const OVERTAKE_MAX_WEEKS = 26;
+
+export interface PairwiseOvertakeForecast {
+  gapKm: number;
+  leaderPace: number;
+  chaserPace: number;
+  paceDiff: number;
+  weeksToOvertake: number | null;
+  estDateLabel: string | null;
+}
+
+export function computePairwiseOvertake(
+  leader: RiderProfile,
+  chaser: RiderProfile,
+  baseDateIso?: string
+): PairwiseOvertakeForecast {
+  const leaderLast4 = leader.weekly.slice(-4);
+  const chaserLast4 = chaser.weekly.slice(-4);
+  const leaderPace =
+    leaderLast4.reduce((s, w) => s + (w.distanceKm || 0), 0) / Math.max(1, leaderLast4.length);
+  const chaserPace =
+    chaserLast4.reduce((s, w) => s + (w.distanceKm || 0), 0) / Math.max(1, chaserLast4.length);
+  const gap = Math.max(0, leader.totals.distanceKm - chaser.totals.distanceKm);
+  const paceDiff = chaserPace - leaderPace;
+
+  if (paceDiff >= OVERTAKE_MIN_PACE_DIFF_KM && gap > 0) {
+    const rawWeeks = gap / paceDiff;
+    if (rawWeeks <= OVERTAKE_MAX_WEEKS) {
+      const anchorIso =
+        baseDateIso || new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+      const anchorMs = new Date(`${anchorIso}T00:00:00Z`).getTime();
+      const anchorYear = new Date(anchorMs).getUTCFullYear();
+      const est = new Date(anchorMs + Math.round(rawWeeks * 7) * 86400000);
+      const estYear = est.getUTCFullYear();
+      const estMonth = est.getUTCMonth() + 1;
+      const estWeekOfMonth = Math.ceil(est.getUTCDate() / 7);
+      const estDateLabel =
+        estYear > anchorYear
+          ? `${estYear}년 ${estMonth}월 ${estWeekOfMonth}주차`
+          : `${estMonth}월 ${estWeekOfMonth}주차`;
+      return {
+        gapKm: Math.round(gap),
+        leaderPace,
+        chaserPace,
+        paceDiff,
+        weeksToOvertake: Math.max(0.1, Math.round(rawWeeks * 10) / 10),
+        estDateLabel,
+      };
+    }
+  }
+
+  return {
+    gapKm: Math.round(gap),
+    leaderPace,
+    chaserPace,
+    paceDiff,
+    weeksToOvertake: null,
+    estDateLabel: null,
+  };
+}
+
 export function computePaceOvertakeAlerts(
   riders: RiderProfile[],
-  baseDateIso?: string
+  baseDateIso?: string,
+  currentUserUid?: string
 ): PaceOvertakeAlert[] {
   const active = riders
-    .filter((r) => r.shareInCrew)
+    .filter((r) => r.shareInCrew || (currentUserUid ? r.uid === currentUserUid : false))
     .sort((a, b) => b.totals.distanceKm - a.totals.distanceKm);
-
-  const anchorIso =
-    baseDateIso || new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
-  const anchorMs = new Date(`${anchorIso}T00:00:00Z`).getTime();
 
   const alerts: PaceOvertakeAlert[] = [];
   for (let i = 1; i < active.length; i++) {
     const chaser = active[i];
     const target = active[i - 1];
-    const chaserLast4 = chaser.weekly.slice(-4);
-    const targetLast4 = target.weekly.slice(-4);
-    const chaserPace =
-      chaserLast4.reduce((s, w) => s + w.distanceKm, 0) / Math.max(1, chaserLast4.length);
-    const targetPace =
-      targetLast4.reduce((s, w) => s + w.distanceKm, 0) / Math.max(1, targetLast4.length);
-    const diff = chaserPace - targetPace;
-    const gap = target.totals.distanceKm - chaser.totals.distanceKm;
-    if (diff > 5 && gap > 0) {
-      const weeks = Math.max(1, Math.ceil(gap / diff));
-      if (weeks <= 16) {
-        const est = new Date(anchorMs + weeks * 7 * 86400000);
-        const estMonth = est.getUTCMonth() + 1;
-        const estWeekOfMonth = Math.ceil(est.getUTCDate() / 7);
-        alerts.push({
-          chaser,
-          target,
-          gapKm: Math.round(gap),
-          weeksToOvertake: weeks,
-          estDateLabel: `${estMonth}월 ${estWeekOfMonth}주차`,
-        });
-      }
+    const fc = computePairwiseOvertake(target, chaser, baseDateIso);
+    if (fc.weeksToOvertake !== null && fc.estDateLabel !== null) {
+      alerts.push({
+        chaser,
+        target,
+        gapKm: fc.gapKm,
+        weeksToOvertake: fc.weeksToOvertake,
+        estDateLabel: fc.estDateLabel,
+      });
     }
   }
   return alerts;

@@ -6,7 +6,11 @@ import express from 'express';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { sendAdminInviteNoticeEmail, sendCrewInviteEmail } from './server/emailInvite.js';
+import {
+  sendAdminApprovalRequestEmail,
+  sendAdminInviteNoticeEmail,
+  sendCrewInviteEmail,
+} from './server/emailInvite.js';
 import {
   aggregate2027Activities,
   computeContinuousCyclingTenure,
@@ -922,6 +926,22 @@ app.post('/api/invites/redeem', requireAuth, async (req, res) => {
       { merge: true }
     );
     await batch.commit();
+
+    // Notify crew admin(s) that code verification completed and approval is pending
+    try {
+      await sendAdminApprovalRequestEmail({
+        adminEmails: [...ADMIN_EMAILS],
+        applicantEmail: userEmail,
+        applicantName: displayName,
+        code: rawCode,
+        appUrl: getPublicOrigin(req),
+      });
+    } catch (notifyErr) {
+      console.warn(
+        'admin approval request notice skipped:',
+        notifyErr instanceof Error ? notifyErr.message : notifyErr
+      );
+    }
 
     const updated = (await db.collection('users').doc(uid).get()).data();
     return res.json({ ok: true, approvalStatus: 'pending_approval', user: updated });

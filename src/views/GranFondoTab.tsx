@@ -128,10 +128,16 @@ export function GranFondoTab({
   }, [event?.id, myRsvp?.targetTimeMin]);
 
   const fullRiderPool = useMemo(
-    () => (allRiders && allRiders.length > 0 ? allRiders : riders).filter((r) => r.shareInCrew),
-    [allRiders, riders]
+    () =>
+      (allRiders && allRiders.length > 0 ? allRiders : riders).filter(
+        (r) => r.shareInCrew || r.uid === currentUser.uid
+      ),
+    [allRiders, riders, currentUser.uid]
   );
-  const crewRiderPool = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  const crewRiderPool = useMemo(
+    () => riders.filter((r) => r.shareInCrew || r.uid === currentUser.uid),
+    [riders, currentUser.uid]
+  );
   const activePool = attendanceScope === 'all' ? fullRiderPool : crewRiderPool;
 
   const fullPoolIdSet = useMemo(() => new Set(fullRiderPool.map((r) => r.uid)), [fullRiderPool]);
@@ -330,7 +336,7 @@ export function GranFondoTab({
       ],
       series: [
         {
-          name: '순수 이동시간(분)',
+          name: '순수 안장시간(분)',
           type: 'bar',
           stack: 'time',
           barWidth: 24,
@@ -934,7 +940,7 @@ export function GranFondoTab({
                   <MetricInfoButton metricId="coffeeRatio" onSelect={onSelectMetricInfo} />
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
-                  이동시간이 비슷해도 보급소 체류시간에 따라 전체 경과시간이 달라집니다
+                  안장시간이 비슷해도 보급소 체류시간에 따라 전체 경과시간이 달라집니다
                 </p>
                 <EChartBox option={resultChartOption} height={280} />
               </section>
@@ -953,7 +959,7 @@ export function GranFondoTab({
                       <tr>
                         <th className="py-2.5 px-3 font-semibold">순위</th>
                         <th className="py-2.5 px-3 font-semibold">라이더</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">이동시간</th>
+                        <th className="py-2.5 px-3 font-semibold text-right">안장시간</th>
                         <th className="py-2.5 px-3 font-semibold text-right">경과(보급)</th>
                         <th className="py-2.5 px-3 font-semibold text-right">평속</th>
                         <th className="py-2.5 px-3 font-semibold text-right">NP / IF</th>

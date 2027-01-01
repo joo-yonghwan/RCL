@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Clock,
+  Eye,
   KeyRound,
   LogOut,
   Mail,
@@ -17,6 +18,7 @@ interface InviteRedeemModalProps {
   onRequestCode: () => Promise<void>;
   onSubmitCode: (code: string) => Promise<void>;
   onRefreshStatus: () => Promise<void>;
+  onPreview?: () => void;
   onSignOut: () => void;
 }
 
@@ -27,6 +29,7 @@ export function InviteRedeemModal({
   onRequestCode,
   onSubmitCode,
   onRefreshStatus,
+  onPreview,
   onSignOut,
 }: InviteRedeemModalProps) {
   const [code, setCode] = useState('');
@@ -215,6 +218,21 @@ export function InviteRedeemModal({
               </button>
             </form>
           </>
+        )}
+
+        {onPreview && (
+          <button
+            type="button"
+            onClick={onPreview}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)] text-[var(--text-primary)] text-xs font-bold transition-colors cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5 text-[var(--brand)]" />
+            <span>
+              {approvalStatus === 'pending_approval'
+                ? '승인 기다리는 동안 대시보드 미리보기'
+                : '먼저 샘플 데이터로 대시보드 미리보기'}
+            </span>
+          </button>
         )}
 
         <div className="pt-2 border-t border-[var(--border-color)] flex items-center justify-between text-xs text-[var(--text-muted)]">

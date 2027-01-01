@@ -5,6 +5,7 @@ import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import { RiderChip } from '../components/RiderChip';
+import { computePairwiseOvertake } from '../data/mock2027Data';
 import { computeCrewCoRidingSummary } from '../utils/coRiding';
 import { computeRiderClassProfiles, RIDER_CLASS_META } from '../utils/riderClass';
 import { scrollToPageTop } from '../utils/scrollTop';
@@ -93,12 +94,24 @@ export function CompareRhythmTab({
   theme,
   onSelectMetricInfo,
 }: CompareRhythmTabProps) {
-  const activeRiders = useMemo(
+  const sharedRiders = useMemo(
     () =>
       riders
-        .filter((r) => r.shareInCrew)
+        .filter((r) => r.uid === currentUserUid || r.shareInCrew)
         .sort((a, b) => (a.uid === currentUserUid ? -1 : b.uid === currentUserUid ? 1 : 0)),
     [riders, currentUserUid]
+  );
+  const unconnectedPeerCount = useMemo(
+    () => sharedRiders.filter((r) => r.uid !== currentUserUid && !r.stravaConnected).length,
+    [sharedRiders, currentUserUid]
+  );
+  const [showUnconnected, setShowUnconnected] = useState(false);
+  const activeRiders = useMemo(
+    () =>
+      sharedRiders.filter(
+        (r) => r.uid === currentUserUid || showUnconnected || r.stravaConnected
+      ),
+    [sharedRiders, currentUserUid, showUnconnected]
   );
   const storageKey = `rcl.compare.selectedUids.${currentUserUid}`;
   const [subTab, setSubTab] = useState<CompareSubTab>('style');
@@ -163,6 +176,13 @@ export function CompareRhythmTab({
       setIoRhythmScope(activeRiders.some((r) => r.uid === currentUserUid) ? currentUserUid : 'crew');
     }
   }, [activeRiders, currentUserUid, ioRhythmScope]);
+
+  // Keep calendarScope valid when activeRiders changes
+  useEffect(() => {
+    if (calendarScope !== 'crew' && !activeRiders.some((r) => r.uid === calendarScope)) {
+      setCalendarScope(activeRiders.some((r) => r.uid === currentUserUid) ? currentUserUid : 'crew');
+    }
+  }, [activeRiders, currentUserUid, calendarScope]);
 
   const selectedRiders = useMemo(
     () => activeRiders.filter((r) => selectedUids.includes(r.uid)),
@@ -1080,6 +1100,20 @@ export function CompareRhythmTab({
         )}
       </div>
 
+      {unconnectedPeerCount > 0 && (
+        <div className="flex justify-end -mt-2">
+          <button
+            type="button"
+            onClick={() => setShowUnconnected((v) => !v)}
+            className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--brand)]/50 transition-colors cursor-pointer"
+          >
+            {showUnconnected
+              ? `Strava 미연동 ${unconnectedPeerCount}명 숨기기`
+              : `Strava 미연동 ${unconnectedPeerCount}명 숨김 중 · 보기`}
+          </button>
+        </div>
+      )}
+
       {/* GROUP: RIDING STYLE */}
       {subTab === 'style' && (
         <div className="space-y-4">
@@ -1480,7 +1514,7 @@ export function CompareRhythmTab({
                             inNum: selfIo.indoor.elevationM,
                           },
                           {
-                            label: '이동시간',
+                            label: '안장시간',
                             outVal: `${selfIo.outdoor.movingTimeH.toFixed(1)} h`,
                             inVal: `${selfIo.indoor.movingTimeH.toFixed(1)} h`,
                             outNum: selfIo.outdoor.movingTimeH,
@@ -2106,11 +2140,7 @@ export function CompareRhythmTab({
         const crewTotalKm = activeRiders.reduce((s, r) => s + (r.totals.distanceKm || 0), 0);
         const crewTotalElevM = activeRiders.reduce((s, r) => s + (r.totals.elevationM || 0), 0);
         const sortedByDist = [...activeRiders].sort((a, b) => b.totals.distanceKm - a.totals.distanceKm);
-        const avgWeekly4W = (r: RiderProfile) => {
-          const last4 = r.weekly.slice(-4);
-          if (last4.length === 0) return 0;
-          return last4.reduce((sum, w) => sum + (w.distanceKm || 0), 0) / last4.length;
-        };
+        const todayIso = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 
         // Verified co-riding stats (spacetime overlap + coarse start location + athlete_count, fallback to same-day if unsynced)
         const selfRider = activeRiders.find((r) => r.uid === currentUserUid) ?? activeRiders[0];
@@ -2368,12 +2398,7 @@ export function CompareRhythmTab({
                   <div className="space-y-2.5">
                     {sortedByDist.slice(0, -1).map((leader, idx) => {
                       const chaser = sortedByDist[idx + 1];
-                      const gap = Math.max(0, leader.totals.distanceKm - chaser.totals.distanceKm);
-                      const leaderPace = avgWeekly4W(leader);
-                      const chaserPace = avgWeekly4W(chaser);
-                      const paceDiff = chaserPace - leaderPace;
-                      const rawWeeks = paceDiff > 0.5 && gap > 0 ? gap / paceDiff : null;
-                      const weeksToOvertake = rawWeeks !== null && rawWeeks <= 52 ? rawWeeks : null;
+                      const fc = computePairwiseOvertake(leader, chaser, todayIso);
                       return (
                         <div
                           key={`${leader.uid}-${chaser.uid}`}
@@ -2387,16 +2412,16 @@ export function CompareRhythmTab({
                               <span>{chaser.name}</span>
                             </div>
                             <span className="num whitespace-nowrap font-bold text-[var(--text-secondary)]">
-                              격차 {Math.round(gap).toLocaleString()} km
+                              격차 {fc.gapKm.toLocaleString()} km
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                             <span className="num text-[var(--text-muted)]">
-                              4주 평균: {leader.name} {Math.round(leaderPace)}km/주 · {chaser.name} {Math.round(chaserPace)}km/주
+                              4주 평균: {leader.name} {Math.round(fc.leaderPace)}km/주 · {chaser.name} {Math.round(fc.chaserPace)}km/주
                             </span>
-                            {weeksToOvertake !== null ? (
+                            {fc.weeksToOvertake !== null && fc.estDateLabel !== null ? (
                               <span className="num whitespace-nowrap font-bold text-[var(--brand)]">
-                                ⚡ 약 {weeksToOvertake.toFixed(1)}주 후 추월 예상
+                                ⚡ 약 {fc.weeksToOvertake.toFixed(1)}주 후 ({fc.estDateLabel}) 추월 예상
                               </span>
                             ) : (
                               <span className="num whitespace-nowrap text-[var(--text-muted)]">

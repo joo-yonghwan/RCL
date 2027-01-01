@@ -34,6 +34,7 @@ interface ShellProps {
   onOpenFeedback: () => void;
   onPullRefresh?: () => Promise<void> | void;
   openFeedbackCount: number;
+  pendingApprovalCount?: number;
   lastSyncedLabel: string;
   signedInUser: { displayName: string; email: string; isAdmin: boolean } | null;
   onSignIn: () => void;
@@ -60,6 +61,7 @@ export function Shell({
   onOpenFeedback,
   onPullRefresh,
   openFeedbackCount,
+  pendingApprovalCount = 0,
   lastSyncedLabel,
   signedInUser,
   onSignIn,
@@ -387,9 +389,13 @@ export function Shell({
             <button
               type="button"
               onClick={() => onChangeTab('myride')}
-              aria-label="설정"
-              title="설정"
-              className={`inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              aria-label={
+                pendingApprovalCount > 0 ? `설정 (가입 승인 대기 ${pendingApprovalCount}명)` : '설정'
+              }
+              title={
+                pendingApprovalCount > 0 ? `설정 · 가입 승인 대기 ${pendingApprovalCount}명` : '설정'
+              }
+              className={`relative inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'myride'
                   ? 'border-[#FC4C02] bg-[#FC4C02] text-white'
                   : 'border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)]'
@@ -397,6 +403,18 @@ export function Shell({
             >
               <Settings className="w-4 h-4" />
               <span className="hidden xl:inline">설정</span>
+              {pendingApprovalCount > 0 && (
+                <span
+                  data-pending-approval-badge
+                  className={`num absolute -top-1 -right-1 sm:static inline-flex items-center justify-center min-w-[15px] h-[15px] sm:min-w-[16px] sm:h-[16px] px-1 rounded-full text-[9px] sm:text-[10px] font-bold ${
+                    activeTab === 'myride'
+                      ? 'bg-white text-[#FC4C02]'
+                      : 'bg-amber-500 text-white'
+                  }`}
+                >
+                  {pendingApprovalCount}
+                </span>
+              )}
             </button>
 
             {!signedInUser && (

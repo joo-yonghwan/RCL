@@ -186,7 +186,7 @@ export function MyCrewTab({
   const selectedSet = useMemo(() => new Set(draftSelected), [draftSelected]);
 
   const riderClassMap = useMemo(() => {
-    const cohort = allRiders.filter((r) => r.shareInCrew);
+    const cohort = allRiders.filter((r) => r.shareInCrew || r.uid === currentUser.uid);
     const profiles = computeRiderClassProfiles(
       cohort.length > 0 ? cohort : [currentUser],
       cohort.length > 0 ? cohort : [currentUser]
@@ -470,7 +470,7 @@ export function MyCrewTab({
               </div>
             </div>
             <div className="rounded-lg bg-[var(--bg-card)]/80 px-2 py-1.5">
-              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 이동시간</div>
+              <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 안장시간</div>
               <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
                 {Math.round(currentUser.totals.movingTimeH).toLocaleString()}시간
               </div>
@@ -707,7 +707,7 @@ export function MyCrewTab({
                     </div>
                   </div>
                   <div className="rounded-lg bg-[var(--bg-page)]/70 px-2 py-1.5">
-                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 이동시간</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 안장시간</div>
                     <div className="num whitespace-nowrap text-xs sm:text-sm font-extrabold text-[var(--text-primary)]">
                       {Math.round(peer.totals.movingTimeH).toLocaleString()}시간
                     </div>

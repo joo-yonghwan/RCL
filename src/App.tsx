@@ -424,7 +424,7 @@ export function App() {
 
   const isLiveMode = !IS_PREVIEW_HOST && Boolean(fbUser && isCrewApproved) && !previewMode;
   const showLandingGate = !IS_PREVIEW_HOST && authReady && !fbUser && !previewMode;
-  const showInviteGate = Boolean(!IS_PREVIEW_HOST && fbUser && needsInvite);
+  const showInviteGate = Boolean(!IS_PREVIEW_HOST && fbUser && needsInvite && !previewMode);
   const isGateLocked = showLandingGate || showInviteGate;
 
   useEffect(() => {
@@ -1521,6 +1521,7 @@ export function App() {
           onOpenFeedback={() => setFeedbackOpen(true)}
           onPullRefresh={handlePullRefresh}
           openFeedbackCount={openFeedbackCount}
+          pendingApprovalCount={isLiveMode && liveRole === 'admin' ? pendingUsers.length : 0}
           lastSyncedLabel={currentUser.lastSyncedAt}
           signedInUser={
             !IS_PREVIEW_HOST && fbUser
@@ -1601,6 +1602,22 @@ export function App() {
                 className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap cursor-pointer transition-colors"
               >
                 실제 RCL로 전환하기
+              </button>
+            </div>
+          ) : previewMode && fbUser && needsInvite ? (
+            <div className="mb-3 rounded-xl border border-amber-500/45 bg-[var(--bg-card)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+              <span className="text-[var(--text-secondary)]">
+                <strong className="text-amber-600 dark:text-amber-400">
+                  {approvalStatus === 'pending_approval' ? '승인 대기 중 · 미리보기' : '초대 인증 전 · 미리보기'}
+                </strong>{' '}
+                · {seasonYear} 시즌 샘플 데이터로 둘러보는 중입니다.
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewMode(false)}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54502] text-white font-bold whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {approvalStatus === 'pending_approval' ? '승인 상태 확인하기' : '초대 코드 입력으로 돌아가기'}
               </button>
             </div>
           ) : !fbUser && previewMode ? (
@@ -1958,6 +1975,10 @@ export function App() {
         onSubmitCode={handleRedeemInvite}
         onRefreshStatus={async () => {
           await runBootstrap();
+        }}
+        onPreview={() => {
+          setPreviewMode(true);
+          setActiveTab('overview');
         }}
         onSignOut={() => {
           signOutUser().catch(() => {});

@@ -195,3 +195,82 @@ export async function sendAdminInviteNoticeEmail({
     return { delivered: false, reason: err instanceof Error ? err.message : String(err) };
   }
 }
+
+/**
+ * Sends a notification email to crew admin(s) when a user completes invite code
+ * verification and enters `pending_approval`.
+ */
+export async function sendAdminApprovalRequestEmail({
+  adminEmails,
+  applicantEmail,
+  applicantName,
+  code,
+  appUrl,
+}) {
+  const { ok, gmailUser, transporter } = createGmailTransporter();
+  if (!ok || !transporter) return { delivered: false, reason: 'mail_not_configured' };
+
+  const recipients = Array.from(
+    new Set(
+      (Array.isArray(adminEmails) ? adminEmails : [])
+        .map((e) => String(e || '').trim().toLowerCase())
+        .filter((e) => e && e.includes('@'))
+    )
+  );
+  if (recipients.length === 0) return { delivered: false, reason: 'no_admin_recipients' };
+
+  const verifiedKst = new Date(Date.now() + 9 * 3600 * 1000)
+    .toISOString()
+    .slice(0, 16)
+    .replace('T', ' ');
+  const safeName = String(applicantName || applicantEmail.split('@')[0] || '신규 신청자');
+  const subject = `[RCL 승인 요청] 초대 코드 인증 완료 · ${safeName} (${applicantEmail})`;
+  const textBody = [
+    `신규 가입 신청자가 초대 코드 인증을 완료했습니다. 승인 대기 목록에서 확인해 주세요.`,
+    ``,
+    `■ 신청자 이름: ${safeName}`,
+    `■ 신청자 이메일: ${applicantEmail}`,
+    `■ 인증한 초대 코드: ${code}`,
+    `■ 인증 완료 시각 (KST): ${verifiedKst}`,
+    `■ 승인 페이지: ${appUrl}/?tab=myride`,
+    ``,
+    `설정 > 크루장 전용 관리 > 가입 승인 대기 목록에서 승인 또는 보류를 처리하실 수 있습니다.`,
+  ].join('\n');
+
+  const safeNameHtml = escapeHtml(safeName);
+  const safeEmailHtml = escapeHtml(applicantEmail);
+  const safeCodeHtml = escapeHtml(code);
+  const safeAppUrlHtml = escapeHtml(appUrl);
+  const htmlBody = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; color: #0f172a;">
+      <div style="display: inline-block; background: #FC4C02; color: #ffffff; font-weight: 800; font-size: 12px; padding: 5px 10px; border-radius: 8px;">RCL 승인 요청</div>
+      <h2 style="margin: 14px 0 8px; font-size: 18px; font-weight: 800;">초대 코드 인증이 완료되었습니다</h2>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; font-size: 13px; line-height: 1.7; margin-bottom: 16px;">
+        <div><strong>신청자:</strong> ${safeNameHtml}</div>
+        <div><strong>이메일:</strong> ${safeEmailHtml}</div>
+        <div><strong>인증 코드:</strong> <span style="font-family: monospace; font-weight: 900; color: #FC4C02;">${safeCodeHtml}</span></div>
+        <div><strong>인증 완료 시각:</strong> ${verifiedKst} (KST)</div>
+      </div>
+      <p style="margin: 0; font-size: 12px; color: #64748b; line-height: 1.5;">
+        <a href="${safeAppUrlHtml}/?tab=myride" style="color: #FC4C02; font-weight: 700;">설정 &gt; 크루장 전용 관리 &gt; 가입 승인 대기 목록</a>에서 바로 승인해 주세요.
+      </p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: `RideCrew League <${gmailUser}>`,
+      to: recipients.join(', '),
+      subject,
+      text: textBody,
+      html: htmlBody,
+    });
+    return { delivered: true, recipients };
+  } catch (err) {
+    console.error('sendAdminApprovalRequestEmail failed:', {
+      recipients,
+      message: err instanceof Error ? err.message : String(err),
+    });
+    return { delivered: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
