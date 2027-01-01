@@ -699,10 +699,49 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
       distanceKm: cfg.goalKm,
       elevationM: cfg.goalElevM,
     },
+    goalsByYear: {
+      2025: {
+        distanceKm: Math.round((cfg.goalKm * 0.85) / 100) * 100,
+        elevationM: Math.round((cfg.goalElevM * 0.85) / 1000) * 1000,
+      },
+      2026: {
+        distanceKm: Math.round((cfg.goalKm * 0.92) / 100) * 100,
+        elevationM: Math.round((cfg.goalElevM * 0.92) / 1000) * 1000,
+      },
+      2027: {
+        distanceKm: cfg.goalKm,
+        elevationM: cfg.goalElevM,
+      },
+    },
+    hasSavedGoals: true,
+    hasSavedGoalsByYear: { 2025: true, 2026: true, 2027: true },
     privateSettings: {
       weightKg: cfg.weightKg,
       ftpWatts: cfg.ftpWatts,
       maxHr: cfg.maxHr,
+      history:
+        cfg.weightKg || cfg.ftpWatts || cfg.maxHr
+          ? [
+              {
+                effectiveDate: '2025-03-01',
+                weightKg: cfg.weightKg ? Math.round((cfg.weightKg + 2.5) * 10) / 10 : null,
+                ftpWatts: cfg.ftpWatts ? Math.max(120, cfg.ftpWatts - 16) : null,
+                maxHr: cfg.maxHr ? cfg.maxHr + 1 : null,
+              },
+              {
+                effectiveDate: '2026-06-01',
+                weightKg: cfg.weightKg ? Math.round((cfg.weightKg + 1.0) * 10) / 10 : null,
+                ftpWatts: cfg.ftpWatts ? Math.max(120, cfg.ftpWatts - 7) : null,
+                maxHr: cfg.maxHr,
+              },
+              {
+                effectiveDate: '2027-01-01',
+                weightKg: cfg.weightKg,
+                ftpWatts: cfg.ftpWatts,
+                maxHr: cfg.maxHr,
+              },
+            ]
+          : [],
     },
     totals: {
       distanceKm: Math.round(totalDist),
@@ -1067,10 +1106,17 @@ export interface PaceOvertakeAlert {
   estDateLabel: string;
 }
 
-export function computePaceOvertakeAlerts(riders: RiderProfile[]): PaceOvertakeAlert[] {
+export function computePaceOvertakeAlerts(
+  riders: RiderProfile[],
+  baseDateIso?: string
+): PaceOvertakeAlert[] {
   const active = riders
     .filter((r) => r.shareInCrew)
     .sort((a, b) => b.totals.distanceKm - a.totals.distanceKm);
+
+  const anchorIso =
+    baseDateIso || new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const anchorMs = new Date(`${anchorIso}T00:00:00Z`).getTime();
 
   const alerts: PaceOvertakeAlert[] = [];
   for (let i = 1; i < active.length; i++) {
@@ -1083,7 +1129,7 @@ export function computePaceOvertakeAlerts(riders: RiderProfile[]): PaceOvertakeA
     if (diff > 5 && gap > 0) {
       const weeks = Math.max(1, Math.ceil(gap / diff));
       if (weeks <= 16) {
-        const est = new Date(new Date(`${SIMULATED_TODAY}T00:00:00Z`).getTime() + weeks * 7 * 86400000);
+        const est = new Date(anchorMs + weeks * 7 * 86400000);
         const estMonth = est.getUTCMonth() + 1;
         const estWeekOfMonth = Math.ceil(est.getUTCDate() / 7);
         alerts.push({

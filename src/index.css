@@ -83,29 +83,62 @@ body {
 @keyframes rclSlowBlink {
   0%,
   100% {
-    opacity: 1;
-    filter: brightness(1);
-    box-shadow: 0 0 0 0 rgba(252, 76, 2, 0.52);
+    background-color: #fc4c02;
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.35);
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(252, 76, 2, 0.7);
   }
   50% {
-    opacity: 0.72;
-    filter: brightness(1.18);
-    box-shadow: 0 0 0 6px rgba(252, 76, 2, 0);
+    background-color: #fff2e8;
+    color: #d93800;
+    border-color: #fc4c02;
+    transform: scale(1.06);
+    box-shadow:
+      0 0 0 7px rgba(252, 76, 2, 0),
+      0 0 14px rgba(252, 76, 2, 0.55);
+  }
+}
+
+@keyframes rclSlowBlinkDark {
+  0%,
+  100% {
+    background-color: #fc4c02;
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.3);
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(255, 90, 31, 0.75);
+  }
+  50% {
+    background-color: #ffdac4;
+    color: #a82b00;
+    border-color: #ff6a2b;
+    transform: scale(1.06);
+    box-shadow:
+      0 0 0 7px rgba(255, 90, 31, 0),
+      0 0 16px rgba(255, 90, 31, 0.65);
   }
 }
 
 .rcl-slow-blink {
-  animation: rclSlowBlink 2.2s ease-in-out infinite;
+  animation: rclSlowBlink 1.6s ease-in-out infinite;
+  will-change: transform, background-color, box-shadow;
+}
+
+.dark .rcl-slow-blink {
+  animation: rclSlowBlinkDark 1.6s ease-in-out infinite;
 }
 
 .rcl-slow-blink:hover,
 .rcl-slow-blink:focus-visible {
   animation: none;
-  opacity: 1;
+  transform: scale(1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rcl-slow-blink {
+  .rcl-slow-blink,
+  .dark .rcl-slow-blink {
     animation: none;
+    box-shadow: 0 0 0 2px rgba(252, 76, 2, 0.35);
   }
 }

@@ -379,7 +379,7 @@ export function GranFondoTab({
         color: 'text-amber-500',
         title: '보급소 VIP',
         rider: mostAid.rider.name,
-        detail: `보급·휴식 ${mostAid.res.elapsedTimeMin - mostAid.res.movingTimeMin}분`,
+        detail: `보급·휴식 ${Math.max(0, mostAid.res.elapsedTimeMin - mostAid.res.movingTimeMin)}분`,
       },
       ...(highestKj
         ? [

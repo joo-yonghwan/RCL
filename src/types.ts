@@ -113,6 +113,13 @@ export interface IndoorOutdoorSummary {
   weekly: IndoorOutdoorWeeklyBucket[];
 }
 
+export interface BiometricHistoryEntry {
+  effectiveDate: string; // YYYY-MM-DD
+  weightKg: number | null;
+  ftpWatts: number | null;
+  maxHr: number | null;
+}
+
 export interface RiderProfile {
   uid: string;
   name: string;
@@ -125,6 +132,8 @@ export interface RiderProfile {
   stravaLocation?: string;
   stravaBike?: string;
   stravaFirstRideAt?: string;
+  stravaLastRideAt?: string;
+  stravaTenureRestarted?: boolean;
   stravaAllTimeRides?: number;
   stravaAllTimeDistanceKm?: number;
   stravaAllTimeElevationM?: number;
@@ -133,6 +142,7 @@ export interface RiderProfile {
   stravaFriendUids?: string[];
   hasSavedCrewSelection?: boolean;
   hasSavedGoals?: boolean;
+  hasSavedGoalsByYear?: Partial<Record<SeasonYear, boolean>>;
   shareInCrew: boolean;
   shareWkg: boolean;
   lastSyncedAt: string;
@@ -141,10 +151,13 @@ export interface RiderProfile {
     distanceKm: number;
     elevationM: number;
   };
+  goalsByYear?: Partial<Record<SeasonYear, { distanceKm: number; elevationM: number }>>;
   privateSettings: {
     weightKg: number | null;
     ftpWatts: number | null;
     maxHr: number | null;
+    history?: BiometricHistoryEntry[];
+    stravaProfileWeightKg?: number | null;
   };
   totals: {
     distanceKm: number;

@@ -1,10 +1,12 @@
 export function MeBadge() {
   return (
     <span
+      role="img"
       title="나 (본인)"
-      className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FC4C02] text-white text-[9px] font-black leading-none shrink-0"
+      aria-label="나"
+      className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-full bg-white/95 dark:bg-slate-900/90 border border-[#FC4C02]/55 shadow-2xs text-[11px] leading-none shrink-0 select-none"
     >
-      나
+      🙋
     </span>
   );
 }

@@ -7,7 +7,11 @@ import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendCrewInviteEmail } from './server/emailInvite.js';
-import { aggregate2027Activities, matchGranFondoRaceResults } from './server/stravaAggregator.js';
+import {
+  aggregate2027Activities,
+  computeContinuousCyclingTenure,
+  matchGranFondoRaceResults,
+} from './server/stravaAggregator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -331,6 +335,7 @@ async function syncStravaForUid(uid) {
   let stravaBike = '';
   let stravaFirstRideAt = '';
   let stravaAthleteId = null;
+  let stravaProfileWeightKg = null;
   let stravaAllTimeRides = null;
   let stravaAllTimeDistanceKm = null;
   let stravaAllTimeElevationM = null;
@@ -342,6 +347,9 @@ async function syncStravaForUid(uid) {
     if (athResp.ok) {
       const athData = await athResp.json();
       if (athData?.id) stravaAthleteId = athData.id;
+      if (typeof athData?.weight === 'number' && athData.weight >= 20 && athData.weight <= 250) {
+        stravaProfileWeightKg = Math.round(athData.weight * 10) / 10;
+      }
       stravaDisplayName = formatStravaName(athData);
       const rawAvatar = String(athData.profile || athData.profile_medium || '').trim();
       if (rawAvatar.startsWith('http://') || rawAvatar.startsWith('https://')) {
@@ -357,12 +365,25 @@ async function syncStravaForUid(uid) {
           stravaBike = String(primaryBike.name).trim();
         }
       }
-      if (typeof athData.created_at === 'string' && athData.created_at.length >= 10) {
-        stravaFirstRideAt = athData.created_at.slice(0, 10);
-      }
     }
   } catch {
     // non-fatal; keep existing profile fields
+  }
+
+  // Store Strava profile weight strictly inside owner-only userPrivateSettings (never public users doc)
+  if (typeof stravaProfileWeightKg === 'number') {
+    await db
+      .collection('userPrivateSettings')
+      .doc(uid)
+      .set(
+        {
+          ownerId: uid,
+          stravaProfileWeightKg,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      )
+      .catch(() => {});
   }
 
   // Fetch all-time Strava ride stats (1 lightweight API call)
@@ -393,22 +414,63 @@ async function syncStravaForUid(uid) {
     }
   }
 
-  // Fetch very first recorded Strava activity (1 lightweight API call) for accurate cycling tenure
+  // Compute accurate cycling tenure: walk newest-first Ride/VirtualRide activities and stop at any >=365 day gap
+  let stravaLastRideAt = '';
+  let stravaTenureRestarted = false;
+  let stravaTenureComputedAt = '';
   try {
-    const oldestResp = await fetch(
-      'https://www.strava.com/api/v3/athlete/activities?after=1&per_page=1&page=1',
-      { headers: { Authorization: `Bearer ${accessToken}` } }
-    );
-    if (oldestResp.ok) {
-      const oldestArr = await oldestResp.json();
-      const firstAct = Array.isArray(oldestArr) ? oldestArr[0] : null;
-      const firstRaw = String(firstAct?.start_date_local || firstAct?.start_date || '').trim();
-      if (firstRaw.length >= 10) {
-        stravaFirstRideAt = firstRaw.slice(0, 10);
+    const prevVersion = Number(userData.stravaTenureVersion) || 0;
+    const prevComputedMs = Date.parse(String(userData.stravaTenureComputedAt || ''));
+    const needsFullTenureScan =
+      prevVersion < 2 ||
+      !userData.stravaFirstRideAt ||
+      !Number.isFinite(prevComputedMs) ||
+      Date.now() - prevComputedMs > 30 * 86400000;
+
+    if (needsFullTenureScan) {
+      const tenurePool = [];
+      for (let page = 1; page <= 15; page++) {
+        const resp = await fetch(
+          `https://www.strava.com/api/v3/athlete/activities?per_page=200&page=${page}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!resp.ok) break;
+        const batch = await resp.json();
+        if (!Array.isArray(batch) || batch.length === 0) break;
+        tenurePool.push(...batch);
+        const partial = computeContinuousCyclingTenure(tenurePool, { gapDays: 365 });
+        if (partial.stoppedAtGap) break;
+        if (batch.length < 200) break;
+      }
+      const computed = computeContinuousCyclingTenure(tenurePool, { gapDays: 365 });
+      if (computed.effectiveStartIso) {
+        stravaFirstRideAt = computed.effectiveStartIso;
+        stravaLastRideAt = computed.lastRideIso;
+        stravaTenureRestarted = computed.hasGapRestart;
+        stravaTenureComputedAt = new Date().toISOString();
+      }
+    } else {
+      // Lightweight incremental check against 2025~2027 activities already fetched
+      const recentTenure = computeContinuousCyclingTenure(allActivities, { gapDays: 365 });
+      const prevLastRide = String(userData.stravaLastRideAt || '');
+      stravaFirstRideAt = String(userData.stravaFirstRideAt || '');
+      stravaLastRideAt = recentTenure.lastRideIso || prevLastRide;
+      stravaTenureRestarted = Boolean(userData.stravaTenureRestarted);
+      if (recentTenure.hasGapRestart && recentTenure.effectiveStartIso) {
+        stravaFirstRideAt = recentTenure.effectiveStartIso;
+        stravaTenureRestarted = true;
+      } else if (recentTenure.effectiveStartIso && prevLastRide) {
+        const gapMs =
+          Date.parse(`${recentTenure.effectiveStartIso}T00:00:00Z`) -
+          Date.parse(`${prevLastRide}T00:00:00Z`);
+        if (Number.isFinite(gapMs) && gapMs >= 365 * 86400000) {
+          stravaFirstRideAt = recentTenure.effectiveStartIso;
+          stravaTenureRestarted = true;
+        }
       }
     }
   } catch {
-    // non-fatal; fallback to athlete.created_at if available
+    // non-fatal; keep fallback
   }
 
   const userUpdates = {
@@ -424,6 +486,12 @@ async function syncStravaForUid(uid) {
   if (stravaLocation) userUpdates.stravaLocation = stravaLocation;
   if (stravaBike) userUpdates.stravaBike = stravaBike;
   if (stravaFirstRideAt) userUpdates.stravaFirstRideAt = stravaFirstRideAt;
+  if (stravaLastRideAt) userUpdates.stravaLastRideAt = stravaLastRideAt;
+  userUpdates.stravaTenureRestarted = stravaTenureRestarted;
+  if (stravaTenureComputedAt) {
+    userUpdates.stravaTenureComputedAt = stravaTenureComputedAt;
+    userUpdates.stravaTenureVersion = 2;
+  }
   if (typeof stravaAllTimeRides === 'number') userUpdates.stravaAllTimeRides = stravaAllTimeRides;
   if (typeof stravaAllTimeDistanceKm === 'number') {
     userUpdates.stravaAllTimeDistanceKm = stravaAllTimeDistanceKm;
@@ -436,15 +504,10 @@ async function syncStravaForUid(uid) {
   }
   await db.collection('users').doc(uid).set(userUpdates, { merge: true });
 
-  // Match race-day Gran Fondo summaries
+  // Match race-day Gran Fondo summaries (uses race-date FTP from biometric history)
   const events = gfSnap.docs.map((d) => d.data());
   const userRsvps = rsvpSnap.docs.map((d) => d.data());
-  const matchedResults = matchGranFondoRaceResults(
-    allActivities,
-    events,
-    userRsvps,
-    privData.ftpWatts || null
-  );
+  const matchedResults = matchGranFondoRaceResults(allActivities, events, userRsvps, privData);
   for (const resObj of matchedResults) {
     await db.collection('granFondoResults').doc(`${resObj.eventId}_${uid}`).set({
       uid,
@@ -834,19 +897,69 @@ app.delete('/api/admin/users/:uid', requireAuth, requireCrew, requireAdmin, asyn
   }
 });
 
-// ---------- User Profile & Goals ----------
+// ---------- User Profile, Yearly Goals & Private Biometrics ----------
 app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
   try {
     const uid = req.authUser.uid;
+    const userRef = db.collection('users').doc(uid);
+    const existingSnap = await userRef.get();
+    const existingData = existingSnap.exists ? existingSnap.data() : {};
     const updates = {};
+
+    const nextGoalsByYear = { ...(existingData.goalsByYear || {}) };
+    const nextSavedByYear = { ...(existingData.hasSavedGoalsByYear || {}) };
+    let goalsTouched = false;
+
+    if (req.body.goalsByYear && typeof req.body.goalsByYear === 'object') {
+      for (const yrKey of ['2025', '2026', '2027']) {
+        const g = req.body.goalsByYear[yrKey];
+        if (!g || typeof g !== 'object') continue;
+        const dist = Number(g.distanceKm);
+        const elev = Number(g.elevationM);
+        if (
+          Number.isFinite(dist) &&
+          dist >= 100 &&
+          dist <= 100000 &&
+          Number.isFinite(elev) &&
+          elev >= 100 &&
+          elev <= 1000000
+        ) {
+          nextGoalsByYear[yrKey] = { distanceKm: Math.round(dist), elevationM: Math.round(elev) };
+          nextSavedByYear[yrKey] = true;
+          goalsTouched = true;
+          if (yrKey === '2027') {
+            updates.goals2027 = nextGoalsByYear[yrKey];
+            updates.hasSavedGoals = true;
+          }
+        }
+      }
+    }
+
     if (req.body.goals2027) {
       const dist = Number(req.body.goals2027.distanceKm);
       const elev = Number(req.body.goals2027.elevationM);
-      if (Number.isFinite(dist) && dist >= 100 && dist <= 100000 && Number.isFinite(elev) && elev >= 100 && elev <= 1000000) {
-        updates.goals2027 = { distanceKm: Math.round(dist), elevationM: Math.round(elev) };
+      if (
+        Number.isFinite(dist) &&
+        dist >= 100 &&
+        dist <= 100000 &&
+        Number.isFinite(elev) &&
+        elev >= 100 &&
+        elev <= 1000000
+      ) {
+        const clean = { distanceKm: Math.round(dist), elevationM: Math.round(elev) };
+        updates.goals2027 = clean;
         updates.hasSavedGoals = true;
+        nextGoalsByYear['2027'] = clean;
+        nextSavedByYear['2027'] = true;
+        goalsTouched = true;
       }
     }
+
+    if (goalsTouched) {
+      updates.goalsByYear = nextGoalsByYear;
+      updates.hasSavedGoalsByYear = nextSavedByYear;
+    }
+
     if (typeof req.body.shareInCrew === 'boolean') updates.shareInCrew = req.body.shareInCrew;
     if (typeof req.body.shareWkg === 'boolean') updates.shareWkg = req.body.shareWkg;
     if (typeof req.body.tagline === 'string') updates.tagline = req.body.tagline.trim().slice(0, 100);
@@ -872,12 +985,124 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
       updates.stravaFriendUids = cleanedFriends;
     }
 
-    await db.collection('users').doc(uid).set(updates, { merge: true });
-    const updated = (await db.collection('users').doc(uid).get()).data();
+    await userRef.set(updates, { merge: true });
+    const updated = (await userRef.get()).data();
     return res.json({ user: updated });
   } catch (err) {
     console.error('update profile error:', err);
     return res.status(500).json({ error: '프로필 저장 실패' });
+  }
+});
+
+function sanitizeBiometricNum(val, min, max, decimals = 0) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return decimals > 0 ? Math.round(n * 10 ** decimals) / 10 ** decimals : Math.round(n);
+}
+
+app.put('/api/me/private-settings', requireAuth, requireCrew, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const privRef = db.collection('userPrivateSettings').doc(uid);
+    const [privSnap, userSnap] = await Promise.all([
+      privRef.get(),
+      db.collection('users').doc(uid).get(),
+    ]);
+    const existingPriv = privSnap.exists ? privSnap.data() : {};
+    const userData = userSnap.exists ? userSnap.data() : {};
+
+    const todayKst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    const rawEffDate = String(req.body?.effectiveDate || '').slice(0, 10);
+    const effDate = /^\d{4}-\d{2}-\d{2}$/.test(rawEffDate) ? rawEffDate : todayKst;
+
+    const cleanWeight = sanitizeBiometricNum(req.body?.weightKg, 20, 250, 1);
+    const cleanFtp = sanitizeBiometricNum(req.body?.ftpWatts, 50, 600, 0);
+    const cleanMaxHr = sanitizeBiometricNum(req.body?.maxHr, 100, 240, 0);
+
+    const byDate = new Map();
+    const incomingHistory = Array.isArray(req.body?.history)
+      ? req.body.history
+      : Array.isArray(existingPriv.history)
+        ? existingPriv.history
+        : [];
+
+    for (const item of incomingHistory) {
+      if (!item || typeof item !== 'object') continue;
+      const d = String(item.effectiveDate || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+      const w = sanitizeBiometricNum(item.weightKg, 20, 250, 1);
+      const f = sanitizeBiometricNum(item.ftpWatts, 50, 600, 0);
+      const h = sanitizeBiometricNum(item.maxHr, 100, 240, 0);
+      if (w === null && f === null && h === null) continue;
+      byDate.set(d, { effectiveDate: d, weightKg: w, ftpWatts: f, maxHr: h });
+    }
+
+    // If caller didn't send an explicit full history array (or explicitly passed effectiveDate with values), upsert current values
+    if (!Array.isArray(req.body?.history)) {
+      if (cleanWeight !== null || cleanFtp !== null || cleanMaxHr !== null) {
+        byDate.set(effDate, {
+          effectiveDate: effDate,
+          weightKg: cleanWeight,
+          ftpWatts: cleanFtp,
+          maxHr: cleanMaxHr,
+        });
+      }
+    }
+
+    const sortedHistory = [...byDate.values()]
+      .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
+      .slice(-120);
+
+    const latestField = (key, fallback) => {
+      for (let i = sortedHistory.length - 1; i >= 0; i--) {
+        if (sortedHistory[i][key] !== null) return sortedHistory[i][key];
+      }
+      return fallback;
+    };
+
+    const nextPriv = {
+      ownerId: uid,
+      weightKg: Array.isArray(req.body?.history)
+        ? latestField('weightKg', cleanWeight)
+        : cleanWeight,
+      ftpWatts: Array.isArray(req.body?.history)
+        ? latestField('ftpWatts', cleanFtp)
+        : cleanFtp,
+      maxHr: Array.isArray(req.body?.history)
+        ? latestField('maxHr', cleanMaxHr)
+        : cleanMaxHr,
+      history: sortedHistory,
+      ...(typeof existingPriv.stravaProfileWeightKg === 'number'
+        ? { stravaProfileWeightKg: existingPriv.stravaProfileWeightKg }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await privRef.set(nextPriv);
+
+    const userPatch = {};
+    if (typeof req.body?.shareInCrew === 'boolean') userPatch.shareInCrew = req.body.shareInCrew;
+    if (typeof req.body?.shareWkg === 'boolean') userPatch.shareWkg = req.body.shareWkg;
+    if (Object.keys(userPatch).length > 0) {
+      await db.collection('users').doc(uid).set(userPatch, { merge: true });
+    }
+
+    // Automatically re-aggregate Strava summaries so W/kg, IF, CTL & HR zones reflect updated history immediately
+    let resynced = false;
+    if (userData?.stravaConnected && process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET) {
+      try {
+        await syncStravaForUid(uid);
+        resynced = true;
+      } catch (syncErr) {
+        console.warn('post-private-settings resync skipped:', syncErr instanceof Error ? syncErr.message : syncErr);
+      }
+    }
+
+    return res.json({ ok: true, privateSettings: nextPriv, resynced });
+  } catch (err) {
+    console.error('update private settings error:', err);
+    return res.status(500).json({ error: '신체·센서 설정 저장 실패' });
   }
 });
 

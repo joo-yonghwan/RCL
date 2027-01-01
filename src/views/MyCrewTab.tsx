@@ -14,6 +14,8 @@ import {
   computeRiderClassProfiles,
   computeRidingTimeStyleLabel,
 } from '../utils/riderClass';
+import { MeBadge } from '../components/MeBadge';
+import { MetricInfoButton } from '../components/MetricInfoModal';
 import type { RiderProfile, SeasonYear } from '../types';
 
 export const MAX_CREW_SELECTION = 9; // 나 포함 최대 10명
@@ -43,17 +45,31 @@ export function computePackRideCount(rider: RiderProfile): number {
   return Math.round((rides * pct) / 100);
 }
 
-function formatTenureYears(firstRideIso?: string): string {
-  if (!firstRideIso) return '—';
-  const ts = Date.parse(firstRideIso);
-  if (!Number.isFinite(ts)) return '—';
-  const diffYears = (Date.now() - ts) / (365.25 * 24 * 3600 * 1000);
-  if (diffYears < 0) return '0.1년';
-  return `${Math.max(0.1, diffYears).toFixed(1)}년`;
+function computeTenureYearsValue(firstRideIso?: string, lastRideIso?: string): number | null {
+  if (!firstRideIso) return null;
+  const startTs = Date.parse(firstRideIso);
+  if (!Number.isFinite(startTs)) return null;
+  const nowTs = Date.now();
+  let endTs = nowTs;
+  if (lastRideIso) {
+    const lastTs = Date.parse(lastRideIso);
+    if (Number.isFinite(lastTs) && nowTs - lastTs > 365 * 24 * 3600 * 1000) {
+      endTs = Math.max(startTs, lastTs);
+    }
+  }
+  const diffYears = (endTs - startTs) / (365.25 * 24 * 3600 * 1000);
+  if (diffYears < 0) return 0.1;
+  return Math.max(0.1, diffYears);
+}
+
+function formatTenureYears(firstRideIso?: string, lastRideIso?: string): string {
+  const years = computeTenureYearsValue(firstRideIso, lastRideIso);
+  if (years === null) return '—';
+  return `${years.toFixed(1)}년`;
 }
 
 function formatCareerLine(rider: RiderProfile): string {
-  const tenure = formatTenureYears(rider.stravaFirstRideAt);
+  const tenure = formatTenureYears(rider.stravaFirstRideAt, rider.stravaLastRideAt);
   if (tenure === '—') return '구력 정보 없음 (동기화 후 반영)';
   const parts: string[] = [];
   if (typeof rider.stravaAllTimeRides === 'number') {
@@ -116,6 +132,7 @@ interface MyCrewTabProps {
   savedSelectedUids: string[];
   hasSavedSelection: boolean;
   onSaveCrewSelection: (selectedUids: string[]) => Promise<void> | void;
+  onSelectMetricInfo?: (metricId: string) => void;
 }
 
 export function MyCrewTab({
@@ -125,6 +142,7 @@ export function MyCrewTab({
   savedSelectedUids,
   hasSavedSelection,
   onSaveCrewSelection,
+  onSelectMetricInfo,
 }: MyCrewTabProps) {
   const defaultTop5 = useMemo(
     () => computeDefaultTop5Crew(allRiders, currentUser.uid),
@@ -164,8 +182,8 @@ export function MyCrewTab({
       .map((peer) => {
         const coRides = computeCoRideCount(currentUser, peer);
         const packRides = computePackRideCount(peer);
-        const tenureTs = peer.stravaFirstRideAt ? Date.parse(peer.stravaFirstRideAt) : Number.POSITIVE_INFINITY;
-        return { peer, coRides, packRides, tenureTs: Number.isFinite(tenureTs) ? tenureTs : Number.POSITIVE_INFINITY };
+        const tenureYears = computeTenureYearsValue(peer.stravaFirstRideAt, peer.stravaLastRideAt) ?? -1;
+        return { peer, coRides, packRides, tenureYears };
       })
       .sort((a, b) => {
         if (sortBy === 'selected') {
@@ -179,7 +197,7 @@ export function MyCrewTab({
           const diff = (b.peer.totals.elevationM || 0) - (a.peer.totals.elevationM || 0);
           if (diff !== 0) return diff;
         } else if (sortBy === 'tenure') {
-          if (a.tenureTs !== b.tenureTs) return a.tenureTs - b.tenureTs;
+          if (b.tenureYears !== a.tenureYears) return b.tenureYears - a.tenureYears;
         } else if (sortBy === 'name') {
           const cmp = a.peer.name.localeCompare(b.peer.name, 'ko');
           if (cmp !== 0) return cmp;
@@ -314,8 +332,9 @@ export function MyCrewTab({
         {/* 0. My Card (Always included by default, non-interactive indicator) */}
         <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-subtle)]/45 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-[var(--text-primary)] text-[var(--bg-card)] whitespace-nowrap">
-              나 (본인)
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-[var(--text-primary)] text-[var(--bg-card)] whitespace-nowrap">
+              <MeBadge />
+              <span>본인</span>
             </span>
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-color)] whitespace-nowrap select-none">
               <Check className="w-3 h-3 text-[var(--text-muted)]" />
@@ -363,15 +382,23 @@ export function MyCrewTab({
               </div>
 
               <div
-                className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+                className="flex items-center gap-1 text-xs text-[var(--text-secondary)]"
                 title={
                   currentUser.stravaFirstRideAt
-                    ? `Strava 최초 기록일: ${currentUser.stravaFirstRideAt}`
+                    ? `연속 라이딩 기준 시작일: ${currentUser.stravaFirstRideAt}${currentUser.stravaTenureRestarted ? ' (1년 이상 공백 후 재시작 반영)' : ''}`
                     : undefined
                 }
               >
                 <Calendar className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
                 <span className="num truncate font-semibold">{formatCareerLine(currentUser)}</span>
+                {currentUser.stravaTenureRestarted && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0 whitespace-nowrap">
+                    재시작
+                  </span>
+                )}
+                {onSelectMetricInfo && (
+                  <MetricInfoButton metricId="cyclingTenure" onSelect={onSelectMetricInfo} />
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
@@ -556,15 +583,23 @@ export function MyCrewTab({
                     </div>
 
                     <div
-                      className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+                      className="flex items-center gap-1 text-xs text-[var(--text-secondary)]"
                       title={
                         peer.stravaFirstRideAt
-                          ? `Strava 최초 기록일: ${peer.stravaFirstRideAt}`
+                          ? `연속 라이딩 기준 시작일: ${peer.stravaFirstRideAt}${peer.stravaTenureRestarted ? ' (1년 이상 공백 후 재시작 반영)' : ''}`
                           : undefined
                       }
                     >
                       <Calendar className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
                       <span className="num truncate font-semibold">{formatCareerLine(peer)}</span>
+                      {peer.stravaTenureRestarted && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0 whitespace-nowrap">
+                          재시작
+                        </span>
+                      )}
+                      {onSelectMetricInfo && (
+                        <MetricInfoButton metricId="cyclingTenure" onSelect={onSelectMetricInfo} />
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">

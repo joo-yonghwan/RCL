@@ -48,6 +48,74 @@ const SEOUL_MONTHLY_SUN = [
   { sunrise: 7 * 60 + 38, sunset: 17 * 60 + 18 }, // Dec
 ];
 
+function normalizeBiometricHistory(privateSettings = {}) {
+  const raw = Array.isArray(privateSettings.history) ? privateSettings.history : [];
+  const byDate = new Map();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const d = String(item.effectiveDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const w = Number(item.weightKg);
+    const f = Number(item.ftpWatts);
+    const h = Number(item.maxHr);
+    byDate.set(d, {
+      effectiveDate: d,
+      weightKg: Number.isFinite(w) && w >= 20 && w <= 250 ? Math.round(w * 10) / 10 : null,
+      ftpWatts: Number.isFinite(f) && f >= 50 && f <= 600 ? Math.round(f) : null,
+      maxHr: Number.isFinite(h) && h >= 100 && h <= 240 ? Math.round(h) : null,
+    });
+  }
+  return [...byDate.values()].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+}
+
+export function resolveBiometricsForDate(isoDate, privateSettings = {}) {
+  const fallbackWeight =
+    Number(privateSettings.weightKg) >= 20 && Number(privateSettings.weightKg) <= 250
+      ? Number(privateSettings.weightKg)
+      : null;
+  const fallbackFtp =
+    Number(privateSettings.ftpWatts) >= 50 && Number(privateSettings.ftpWatts) <= 600
+      ? Number(privateSettings.ftpWatts)
+      : null;
+  const fallbackMaxHr =
+    Number(privateSettings.maxHr) >= 100 && Number(privateSettings.maxHr) <= 240
+      ? Number(privateSettings.maxHr)
+      : null;
+
+  const history = normalizeBiometricHistory(privateSettings);
+  if (history.length === 0) {
+    return { weightKg: fallbackWeight, ftpWatts: fallbackFtp, maxHr: fallbackMaxHr };
+  }
+
+  const targetDate = String(isoDate || '').slice(0, 10);
+  // Pick latest entry on or before targetDate; if activity predates all history entries, use earliest entry
+  let idx = -1;
+  for (let i = 0; i < history.length; i++) {
+    if (!targetDate || history[i].effectiveDate <= targetDate) {
+      idx = i;
+    } else {
+      break;
+    }
+  }
+  const anchor = idx >= 0 ? idx : 0;
+
+  const pickField = (key, fallbackVal) => {
+    for (let i = anchor; i >= 0; i--) {
+      if (history[i][key] !== null) return history[i][key];
+    }
+    for (let i = anchor + 1; i < history.length; i++) {
+      if (history[i][key] !== null) return history[i][key];
+    }
+    return fallbackVal;
+  };
+
+  return {
+    weightKg: pickField('weightKg', fallbackWeight),
+    ftpWatts: pickField('ftpWatts', fallbackFtp),
+    maxHr: pickField('maxHr', fallbackMaxHr),
+  };
+}
+
 export function aggregateSeasonActivities(rawActivities, options = {}) {
   const {
     seasonYear = 2027,
@@ -55,10 +123,6 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     shareWkg = false,
     nowDate = new Date(),
   } = options;
-
-  const weightKg = Number(privateSettings.weightKg) > 0 ? Number(privateSettings.weightKg) : null;
-  const ftpWatts = Number(privateSettings.ftpWatts) > 0 ? Number(privateSettings.ftpWatts) : null;
-  const maxHrSetting = Number(privateSettings.maxHr) > 0 ? Number(privateSettings.maxHr) : null;
 
   const yearPrefix = `${seasonYear}-`;
   const rides2027 = (Array.isArray(rawActivities) ? rawActivities : []).filter((a) => {
@@ -70,6 +134,8 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
 
   const yearStartMs = Date.UTC(seasonYear, 0, 1);
   const effectiveEndMs = Math.max(yearStartMs, Math.min(nowDate.getTime(), Date.UTC(seasonYear, 11, 31)));
+  const effectiveEndIso = new Date(effectiveEndMs).toISOString().slice(0, 10);
+  const isCompletedSeason = seasonYear < nowDate.getUTCFullYear();
   const elapsedDays = Math.max(1, Math.floor((effectiveEndMs - yearStartMs) / 86400000) + 1);
   const weekCount = Math.min(53, Math.max(1, Math.ceil(elapsedDays / 7)));
 
@@ -146,6 +212,10 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
   let npWeightedSum = 0;
   let npMovingHSum = 0;
   let avgWWeightedSum = 0;
+  let wkgWeightedSum = 0;
+  let wkgMovingHSum = 0;
+  let ifWeightedSum = 0;
+  let ifMovingHSum = 0;
   let peakRatioSum = 0;
   let peakRatioCnt = 0;
   let totalKj = 0;
@@ -191,6 +261,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
   for (const act of rides2027) {
     const iso = getIsoDate(act.start_date_local);
     if (!iso) continue;
+    const actBio = resolveBiometricsForDate(iso, privateSettings);
     const dt = new Date(`${iso}T00:00:00Z`);
     const dayMs = dt.getTime();
     const dayOffset = Math.max(0, Math.floor((dayMs - yearStartMs) / 86400000));
@@ -279,7 +350,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     weeklyAcc[weekIdx].adjustedDistanceKm += adjKm;
     weeklyAcc[weekIdx].rides += 1;
 
-    // Power meter metrics (real device_watts ONLY)
+    // Power meter metrics (real device_watts ONLY, matched to activity-date weight & FTP)
     const hasDeviceWatts = act.device_watts === true && Number(act.average_watts) > 0;
     const avgW = hasDeviceWatts ? Number(act.average_watts) : null;
     const npW = hasDeviceWatts
@@ -293,18 +364,26 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
       npWeightedSum += npW * movingH;
       avgWWeightedSum += avgW * movingH;
       npMovingHSum += movingH;
+      if (actBio.weightKg) {
+        wkgWeightedSum += (npW / actBio.weightKg) * movingH;
+        wkgMovingHSum += movingH;
+      }
+      if (actBio.ftpWatts) {
+        ifWeightedSum += (npW / actBio.ftpWatts) * movingH;
+        ifMovingHSum += movingH;
+      }
       if (kj) totalKj += kj;
       if (maxW) {
         peakRatioSum += maxW / avgW;
         peakRatioCnt += 1;
       }
-      const effFtp = ftpWatts || Math.max(150, Math.round(npW / 0.78));
+      const effFtp = actBio.ftpWatts || Math.max(150, Math.round(npW / 0.78));
       const ifVal = npW / effFtp;
       const tss = (movingS * npW * ifVal) / (effFtp * 3600) * 100;
       weeklyAcc[weekIdx].tss += tss;
     }
 
-    // Heart rate metrics
+    // Heart rate metrics (matched to activity-date HRmax)
     const hasHr = act.has_heartrate === true && Number(act.average_heartrate) > 0;
     if (hasHr) {
       hrRides += 1;
@@ -321,7 +400,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
         weeklyAcc[weekIdx].efCnt += 1;
       }
 
-      const refMaxHr = maxHrSetting || 185;
+      const refMaxHr = actBio.maxHr || 185;
       const hrPct = avgHr / refMaxHr;
       if (hrPct < 0.72) hrZ2 += 1;
       else if (hrPct < 0.82) hrZ3 += 1;
@@ -541,6 +620,20 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     })),
   };
 
+  const seasonEndBio = resolveBiometricsForDate(effectiveEndIso, privateSettings);
+  const wPerKg =
+    shareWkg && hasPower && wkgMovingHSum > 0
+      ? Math.round((wkgWeightedSum / wkgMovingHSum) * 100) / 100
+      : null;
+  const ftpWPerKg =
+    shareWkg && hasPower && seasonEndBio.weightKg && seasonEndBio.ftpWatts
+      ? Math.round((seasonEndBio.ftpWatts / seasonEndBio.weightKg) * 100) / 100
+      : null;
+  const avgIf =
+    hasPower && ifMovingHSum > 0
+      ? Math.round((ifWeightedSum / ifMovingHSum) * 100) / 100
+      : null;
+
   return {
     season: seasonYear,
     totals: {
@@ -562,8 +655,12 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
       coffeeRatioPct,
       gradeAdjustedSpeedKmh,
       packRideRatioPct: totalRides > 0 ? Math.round((packRides / totalRides) * 100) : 0,
-      projectedYearEndKm: Math.round((totalDist / elapsedDays) * 365),
-      projectedYearEndElevM: Math.round((totalElev / elapsedDays) * 365),
+      projectedYearEndKm: isCompletedSeason
+        ? Math.round(totalDist)
+        : Math.round((totalDist / elapsedDays) * 365),
+      projectedYearEndElevM: isCompletedSeason
+        ? Math.round(totalElev)
+        : Math.round((totalElev / elapsedDays) * 365),
     },
     rhythm: {
       eddingtonE,
@@ -587,15 +684,9 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
       vi,
       peakRatio,
       totalKj: hasPower ? Math.round(totalKj) : null,
-      wPerKg:
-        shareWkg && hasPower && weightKg && avgNpWatts
-          ? Math.round((avgNpWatts / weightKg) * 100) / 100
-          : null,
-      ftpWPerKg:
-        shareWkg && hasPower && weightKg && ftpWatts
-          ? Math.round((ftpWatts / weightKg) * 100) / 100
-          : null,
-      avgIf: hasPower && ftpWatts && avgNpWatts ? Math.round((avgNpWatts / ftpWatts) * 100) / 100 : null,
+      wPerKg,
+      ftpWPerKg,
+      avgIf,
       currentCtl: lastW.ctl ?? null,
       currentAtl: lastW.atl ?? null,
       currentTsb: lastW.tsb ?? null,
@@ -629,13 +720,17 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
 export const aggregate2027Activities = aggregateSeasonActivities;
 
 /**
- * Matches completed Gran Fondo race dates against 2027 Strava rides (no raw GPS stored).
+ * Matches completed Gran Fondo race dates against Strava rides (no raw GPS stored).
  */
-export function matchGranFondoRaceResults(rawActivities, events, userRsvps, ftpWatts) {
+export function matchGranFondoRaceResults(rawActivities, events, userRsvps, ftpOrPrivateSettings) {
   const rides = (Array.isArray(rawActivities) ? rawActivities : []).filter((a) =>
     ALLOWED_TYPES.has(a.sport_type || a.type)
   );
   const matched = [];
+  const privSettings =
+    ftpOrPrivateSettings && typeof ftpOrPrivateSettings === 'object'
+      ? ftpOrPrivateSettings
+      : { ftpWatts: Number(ftpOrPrivateSettings) || null };
 
   for (const ev of events) {
     const rsvp = userRsvps.find((r) => r.eventId === ev.id && r.attending);
@@ -662,6 +757,7 @@ export function matchGranFondoRaceResults(rawActivities, events, userRsvps, ftpW
     const avgHr = best.has_heartrate && Number(best.average_heartrate) > 0
       ? Math.round(Number(best.average_heartrate))
       : null;
+    const raceFtp = resolveBiometricsForDate(ev.eventDate, privSettings).ftpWatts;
 
     matched.push({
       eventId: ev.id,
@@ -672,7 +768,7 @@ export function matchGranFondoRaceResults(rawActivities, events, userRsvps, ftpW
       elapsedTimeMin: elapsedMin,
       avgSpeedKmh,
       npWatts,
-      ifVal: npWatts && ftpWatts ? Math.round((npWatts / ftpWatts) * 100) / 100 : null,
+      ifVal: npWatts && raceFtp ? Math.round((npWatts / raceFtp) * 100) / 100 : null,
       kj: hasPower && Number(best.kilojoules) > 0 ? Math.round(Number(best.kilojoules)) : null,
       avgHr,
       maxHr: best.has_heartrate && Number(best.max_heartrate) > 0
@@ -684,4 +780,57 @@ export function matchGranFondoRaceResults(rawActivities, events, userRsvps, ftpW
     });
   }
   return matched;
+}
+
+/**
+ * Computes effective cycling tenure start date from newest-first Strava activities.
+ * Filters strictly to Ride / VirtualRide and stops at the most recent gap >= 365 days.
+ */
+export function computeContinuousCyclingTenure(activitiesNewestFirst, options = {}) {
+  const gapDays = Number(options.gapDays) || 365;
+  const gapMs = gapDays * 86400000;
+  const dates = [];
+
+  for (const act of Array.isArray(activitiesNewestFirst) ? activitiesNewestFirst : []) {
+    const st = act?.sport_type || act?.type;
+    if (!ALLOWED_TYPES.has(st)) continue;
+    const iso = getIsoDate(act?.start_date_local || act?.start_date);
+    if (!iso) continue;
+    const ms = Date.parse(`${iso}T00:00:00Z`);
+    if (!Number.isFinite(ms)) continue;
+    dates.push({ iso, ms });
+  }
+
+  if (dates.length === 0) {
+    return {
+      effectiveStartIso: '',
+      lastRideIso: '',
+      hasGapRestart: false,
+      stoppedAtGap: false,
+    };
+  }
+
+  // Sort strictly descending (newest -> oldest)
+  dates.sort((a, b) => b.ms - a.ms);
+  const lastRideIso = dates[0].iso;
+  let effectiveStartIso = dates[0].iso;
+  let prevMs = dates[0].ms;
+  let hasGapRestart = false;
+
+  for (let i = 1; i < dates.length; i++) {
+    const cur = dates[i];
+    if (prevMs - cur.ms >= gapMs) {
+      hasGapRestart = true;
+      break;
+    }
+    effectiveStartIso = cur.iso;
+    prevMs = cur.ms;
+  }
+
+  return {
+    effectiveStartIso,
+    lastRideIso,
+    hasGapRestart,
+    stoppedAtGap: hasGapRestart,
+  };
 }

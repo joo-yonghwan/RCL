@@ -1865,8 +1865,8 @@ export function CompareRhythmTab({
                     }`}
                     style={ioRhythmScope === r.uid ? { backgroundColor: r.color } : undefined}
                   >
-                    {r.uid === currentUserUid && ioRhythmScope !== r.uid && <MeBadge />}
-                    <span>{r.uid === currentUserUid ? `${r.name} (나)` : r.name}</span>
+                    {r.uid === currentUserUid && <MeBadge />}
+                    <span>{r.name}</span>
                   </button>
                 ))}
             </div>
@@ -2166,12 +2166,11 @@ export function CompareRhythmTab({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {[
                   { emoji: '🚄', title: '서울 ↔ 부산 (400km)', val: `${(crewTotalKm / 400).toFixed(1)}회`, sub: '편도 기준' },
                   { emoji: '🗺️', title: '국토종주 (633km)', val: `${(crewTotalKm / 633).toFixed(1)}회`, sub: '인천~부산' },
                   { emoji: '🗼', title: '남산 업힐 (262m)', val: `${Math.round(crewTotalElevM / 262).toLocaleString()}회`, sub: '고도 환산' },
-                  { emoji: '⛰️', title: '삼막사 업힐 (300m)', val: `${Math.round(crewTotalElevM / 300).toLocaleString()}회`, sub: '고도 환산' },
                   { emoji: '🏔️', title: '에베레스트 (8,848m)', val: `${(crewTotalElevM / 8848).toFixed(1)}회`, sub: '에베레스팅' },
                 ].map((m) => (
                   <div
@@ -2192,84 +2191,89 @@ export function CompareRhythmTab({
             </section>
 
             {/* 2. 개인 목표 달성률 & 연말 페이스 예측 */}
-            <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                    {seasonYear} 목표 달성률 {seasonYear >= 2027 ? '& 연말 완주 페이스' : '(시즌 결산)'}
-                  </h3>
-                  <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {activeRiders.map((r) => {
-                  const distGoal = Math.max(1, r.goals2027.distanceKm || 6000);
-                  const elevGoal = Math.max(1, r.goals2027.elevationM || 70000);
-                  const distPct = Math.round((r.totals.distanceKm / distGoal) * 100);
-                  const elevPct = Math.round((r.totals.elevationM / elevGoal) * 100);
-                  const isPastSeason = seasonYear < 2027;
-                  const projKm = Math.round(r.totals.projectedYearEndKm || 0);
-                  const onTrack = isPastSeason ? r.totals.distanceKm >= distGoal : projKm >= distGoal;
-                  return (
-                    <div
-                      key={r.uid}
-                      className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
-                          {r.uid === currentUserUid && <MeBadge />}
-                          <span className="text-sm font-bold text-[var(--text-primary)]">{r.name}</span>
-                        </div>
-                        <span
-                          className={`num whitespace-nowrap text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                            onTrack
-                              ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
-                              : 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                          }`}
-                        >
-                          {isPastSeason
-                            ? `시즌 최종 ${Math.round(r.totals.distanceKm).toLocaleString()} km`
-                            : `연말 예상 ${projKm.toLocaleString()} km`}
-                        </span>
-                      </div>
-
-                      <div className="space-y-1.5 text-xs">
-                        <div>
-                          <div className="flex justify-between mb-1 num">
-                            <span className="text-[var(--text-secondary)]">거리 목표</span>
-                            <span className="font-bold text-[var(--text-primary)] whitespace-nowrap">
-                              {Math.round(r.totals.distanceKm).toLocaleString()} / {distGoal.toLocaleString()} km ({distPct}%)
-                            </span>
-                          </div>
-                          <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
-                            <div
-                              className="h-full rounded-full transition-all"
-                              style={{ width: `${Math.min(100, distPct)}%`, backgroundColor: r.color }}
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <div className="flex justify-between mb-1 num">
-                            <span className="text-[var(--text-secondary)]">고도 목표</span>
-                            <span className="font-bold text-[var(--text-primary)] whitespace-nowrap">
-                              {Math.round(r.totals.elevationM).toLocaleString()} / {elevGoal.toLocaleString()} m ({elevPct}%)
-                            </span>
-                          </div>
-                          <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-amber-500 transition-all"
-                              style={{ width: `${Math.min(100, elevPct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
+            {(() => {
+              const isPastSeason = seasonYear < new Date().getFullYear();
+              return (
+                <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                        {seasonYear} 목표 달성률 {isPastSeason ? '(시즌 결산)' : '& 연말 완주 페이스'}
+                      </h3>
+                      <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
                     </div>
-                  );
-                })}
-              </div>
-            </section>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {activeRiders.map((r) => {
+                      const yrGoal = r.goalsByYear?.[seasonYear] ?? r.goals2027;
+                      const distGoal = Math.max(1, yrGoal.distanceKm || 6000);
+                      const elevGoal = Math.max(1, yrGoal.elevationM || 70000);
+                      const distPct = Math.round((r.totals.distanceKm / distGoal) * 100);
+                      const elevPct = Math.round((r.totals.elevationM / elevGoal) * 100);
+                      const projKm = Math.round(r.totals.projectedYearEndKm || 0);
+                      const onTrack = isPastSeason ? r.totals.distanceKm >= distGoal : projKm >= distGoal;
+                      return (
+                        <div
+                          key={r.uid}
+                          className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
+                              {r.uid === currentUserUid && <MeBadge />}
+                              <span className="text-sm font-bold text-[var(--text-primary)]">{r.name}</span>
+                            </div>
+                            <span
+                              className={`num whitespace-nowrap text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                onTrack
+                                  ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
+                                  : 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                              }`}
+                            >
+                              {isPastSeason
+                                ? `시즌 최종 ${Math.round(r.totals.distanceKm).toLocaleString()} km`
+                                : `연말 예상 ${projKm.toLocaleString()} km`}
+                            </span>
+                          </div>
+
+                          <div className="space-y-1.5 text-xs">
+                            <div>
+                              <div className="flex justify-between mb-1 num">
+                                <span className="text-[var(--text-secondary)]">거리 목표</span>
+                                <span className="font-bold text-[var(--text-primary)] whitespace-nowrap">
+                                  {Math.round(r.totals.distanceKm).toLocaleString()} / {distGoal.toLocaleString()} km ({distPct}%)
+                                </span>
+                              </div>
+                              <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full transition-all"
+                                  style={{ width: `${Math.min(100, distPct)}%`, backgroundColor: r.color }}
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="flex justify-between mb-1 num">
+                                <span className="text-[var(--text-secondary)]">고도 목표</span>
+                                <span className="font-bold text-[var(--text-primary)] whitespace-nowrap">
+                                  {Math.round(r.totals.elevationM).toLocaleString()} / {elevGoal.toLocaleString()} m ({elevPct}%)
+                                </span>
+                              </div>
+                              <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-amber-500 transition-all"
+                                  style={{ width: `${Math.min(100, elevPct)}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })()}
 
             {/* 3. 추월 레이더 & 솔로 vs 팩 라이딩 비율 */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -2280,7 +2284,11 @@ export function CompareRhythmTab({
                   </h3>
                   <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
                 </div>
-                {sortedByDist.length < 2 ? (
+                {seasonYear < new Date().getFullYear() ? (
+                  <p className="text-xs text-[var(--text-muted)] py-2">
+                    {seasonYear}년은 종료된 시즌입니다. 최종 누적 거리 순위가 확정되었습니다.
+                  </p>
+                ) : sortedByDist.length < 2 ? (
                   <p className="text-xs text-[var(--text-muted)]">
                     크루원이 2명 이상이면 추월 예상 시점을 자동 계산합니다.
                   </p>

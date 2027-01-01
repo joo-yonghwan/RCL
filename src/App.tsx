@@ -46,6 +46,7 @@ import {
 } from './lib/firebase';
 import type {
   ApprovalStatus,
+  BiometricHistoryEntry,
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
@@ -88,23 +89,49 @@ function getInitialTheme(): ThemeMode {
 
 function buildEmptyRiderFromUserDoc(
   u: Record<string, unknown>,
-  priv?: { weightKg?: number | null; ftpWatts?: number | null; maxHr?: number | null },
+  priv?: {
+    weightKg?: number | null;
+    ftpWatts?: number | null;
+    maxHr?: number | null;
+    history?: BiometricHistoryEntry[];
+    stravaProfileWeightKg?: number | null;
+  },
   summary?: Record<string, unknown>,
   summary2026?: Record<string, unknown>
 ): RiderProfile {
   const uid = String(u.uid || '');
   const name = String(u.displayName || '크루원');
   const hasSavedGoals = Boolean(u.hasSavedGoals);
+  const rawGoalsByYear = (u.goalsByYear as Record<string, { distanceKm?: number; elevationM?: number }>) || {};
+  const rawSavedByYear = (u.hasSavedGoalsByYear as Record<string, boolean>) || {};
   const goals = (u.goals2027 as { distanceKm?: number; elevationM?: number }) || {};
   const s2026Totals = summary2026?.totals as { distanceKm?: number; elevationM?: number } | undefined;
   const fallbackDist =
-    !hasSavedGoals && s2026Totals && (s2026Totals.distanceKm || 0) >= 100
+    !hasSavedGoals && !rawSavedByYear['2027'] && s2026Totals && (s2026Totals.distanceKm || 0) >= 100
       ? Math.max(100, Math.round(Number(s2026Totals.distanceKm) / 100) * 100)
-      : Number(goals.distanceKm) || 6000;
+      : Number(rawGoalsByYear['2027']?.distanceKm ?? goals.distanceKm) || 6000;
   const fallbackElev =
-    !hasSavedGoals && s2026Totals && (s2026Totals.elevationM || 0) >= 100
+    !hasSavedGoals && !rawSavedByYear['2027'] && s2026Totals && (s2026Totals.elevationM || 0) >= 100
       ? Math.max(100, Math.round(Number(s2026Totals.elevationM) / 1000) * 1000)
-      : Number(goals.elevationM) || 70000;
+      : Number(rawGoalsByYear['2027']?.elevationM ?? goals.elevationM) || 70000;
+
+  const parsedGoalsByYear: Partial<Record<SeasonYear, { distanceKm: number; elevationM: number }>> = {
+    2027: { distanceKm: fallbackDist, elevationM: fallbackElev },
+  };
+  for (const yr of [2025, 2026] as const) {
+    const g = rawGoalsByYear[String(yr)];
+    if (g && (Number(g.distanceKm) > 0 || Number(g.elevationM) > 0)) {
+      parsedGoalsByYear[yr] = {
+        distanceKm: Number(g.distanceKm) || 6000,
+        elevationM: Number(g.elevationM) || 70000,
+      };
+    }
+  }
+  const hasSavedGoalsByYear: Partial<Record<SeasonYear, boolean>> = {
+    2025: Boolean(rawSavedByYear['2025']),
+    2026: Boolean(rawSavedByYear['2026']),
+    2027: Boolean(rawSavedByYear['2027'] || hasSavedGoals),
+  };
   const defaultMonthly = Array.from({ length: 12 }, (_, idx) => ({
     month: idx + 1,
     label: `${idx + 1}월`,
@@ -149,6 +176,8 @@ function buildEmptyRiderFromUserDoc(
     stravaLocation: typeof u.stravaLocation === 'string' ? u.stravaLocation : undefined,
     stravaBike: typeof u.stravaBike === 'string' ? u.stravaBike : undefined,
     stravaFirstRideAt: typeof u.stravaFirstRideAt === 'string' ? u.stravaFirstRideAt : undefined,
+    stravaLastRideAt: typeof u.stravaLastRideAt === 'string' ? u.stravaLastRideAt : undefined,
+    stravaTenureRestarted: Boolean(u.stravaTenureRestarted),
     stravaAllTimeRides: typeof u.stravaAllTimeRides === 'number' ? u.stravaAllTimeRides : undefined,
     stravaAllTimeDistanceKm:
       typeof u.stravaAllTimeDistanceKm === 'number' ? u.stravaAllTimeDistanceKm : undefined,
@@ -163,7 +192,8 @@ function buildEmptyRiderFromUserDoc(
       ? u.stravaFriendUids.filter((v): v is string => typeof v === 'string')
       : undefined,
     hasSavedCrewSelection: Boolean(u.hasSavedCrewSelection),
-    hasSavedGoals,
+    hasSavedGoals: Boolean(hasSavedGoalsByYear[2027]),
+    hasSavedGoalsByYear,
     shareInCrew: u.shareInCrew !== false,
     shareWkg: Boolean(u.shareWkg),
     lastSyncedAt: String(u.lastSyncedAt || '미연동'),
@@ -172,10 +202,13 @@ function buildEmptyRiderFromUserDoc(
       distanceKm: fallbackDist,
       elevationM: fallbackElev,
     },
+    goalsByYear: parsedGoalsByYear,
     privateSettings: {
       weightKg: priv?.weightKg ?? null,
       ftpWatts: priv?.ftpWatts ?? null,
       maxHr: priv?.maxHr ?? null,
+      history: priv?.history ?? [],
+      stravaProfileWeightKg: priv?.stravaProfileWeightKg ?? null,
     },
     totals: sTotals ?? {
       distanceKm: 0,
@@ -243,6 +276,39 @@ function buildEmptyRiderFromUserDoc(
   };
 }
 
+function parsePrivateSettingsDoc(d: Record<string, unknown>): {
+  weightKg?: number | null;
+  ftpWatts?: number | null;
+  maxHr?: number | null;
+  history?: BiometricHistoryEntry[];
+  stravaProfileWeightKg?: number | null;
+} {
+  const rawHist = Array.isArray(d.history) ? d.history : [];
+  const history: BiometricHistoryEntry[] = rawHist
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const rec = item as Record<string, unknown>;
+      const effectiveDate = typeof rec.effectiveDate === 'string' ? rec.effectiveDate.slice(0, 10) : '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) return null;
+      return {
+        effectiveDate,
+        weightKg: typeof rec.weightKg === 'number' ? rec.weightKg : null,
+        ftpWatts: typeof rec.ftpWatts === 'number' ? rec.ftpWatts : null,
+        maxHr: typeof rec.maxHr === 'number' ? rec.maxHr : null,
+      };
+    })
+    .filter((v): v is BiometricHistoryEntry => v !== null)
+    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+  return {
+    weightKg: typeof d.weightKg === 'number' ? d.weightKg : null,
+    ftpWatts: typeof d.ftpWatts === 'number' ? d.ftpWatts : null,
+    maxHr: typeof d.maxHr === 'number' ? d.maxHr : null,
+    history,
+    stravaProfileWeightKg:
+      typeof d.stravaProfileWeightKg === 'number' ? d.stravaProfileWeightKg : null,
+  };
+}
+
 function getDefaultSeasonYear(): SeasonYear {
   return new Date().getFullYear() >= 2027 ? 2027 : 2026;
 }
@@ -288,6 +354,8 @@ export function App() {
     weightKg?: number | null;
     ftpWatts?: number | null;
     maxHr?: number | null;
+    history?: BiometricHistoryEntry[];
+    stravaProfileWeightKg?: number | null;
   }>({});
   const [liveGfDocs, setLiveGfDocs] = useState<Omit<GranFondoEvent, 'rsvps' | 'results'>[]>([]);
   const [liveRsvps, setLiveRsvps] = useState<(GranFondoRsvp & { eventId: string })[]>([]);
@@ -484,12 +552,7 @@ export function App() {
         doc(db, 'userPrivateSettings', fbUser.uid),
         (snap) => {
           if (snap.exists()) {
-            const d = snap.data();
-            setLiveMyPrivate({
-              weightKg: typeof d.weightKg === 'number' ? d.weightKg : null,
-              ftpWatts: typeof d.ftpWatts === 'number' ? d.ftpWatts : null,
-              maxHr: typeof d.maxHr === 'number' ? d.maxHr : null,
-            });
+            setLiveMyPrivate(parsePrivateSettingsDoc(snap.data() as Record<string, unknown>));
           } else {
             setLiveMyPrivate({});
           }
@@ -627,12 +690,7 @@ export function App() {
 
       if (privRes.status === 'fulfilled') {
         if (privRes.value.exists()) {
-          const d = privRes.value.data();
-          setLiveMyPrivate({
-            weightKg: typeof d.weightKg === 'number' ? d.weightKg : null,
-            ftpWatts: typeof d.ftpWatts === 'number' ? d.ftpWatts : null,
-            maxHr: typeof d.maxHr === 'number' ? d.maxHr : null,
-          });
+          setLiveMyPrivate(parsePrivateSettingsDoc(privRes.value.data() as Record<string, unknown>));
         } else {
           setLiveMyPrivate({});
         }
@@ -767,6 +825,65 @@ export function App() {
     }
     return sampleRidersForSeason.find((r) => r.uid === CURRENT_USER_UID) ?? sampleRidersForSeason[0];
   }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole, sampleRidersForSeason]);
+
+  const myStatsByYear = useMemo<
+    Record<
+      SeasonYear,
+      {
+        distanceKm: number;
+        elevationM: number;
+        projectedYearEndKm: number;
+        projectedYearEndElevM: number;
+        eddingtonE: number;
+        eddingtonNextDaysNeeded: number;
+      }
+    >
+  >(() => {
+    const empty = {
+      distanceKm: 0,
+      elevationM: 0,
+      projectedYearEndKm: 0,
+      projectedYearEndElevM: 0,
+      eddingtonE: 0,
+      eddingtonNextDaysNeeded: 1,
+    };
+    const pick = (yr: SeasonYear) => {
+      if (isLiveMode && fbUser) {
+        const s = liveSummaryDocs[`${yr}_${fbUser.uid}`] as
+          | {
+              totals?: RiderProfile['totals'];
+              rhythm?: RiderProfile['rhythm'];
+            }
+          | undefined;
+        if (!s?.totals) return empty;
+        return {
+          distanceKm: Math.round(Number(s.totals.distanceKm) || 0),
+          elevationM: Math.round(Number(s.totals.elevationM) || 0),
+          projectedYearEndKm: Math.round(Number(s.totals.projectedYearEndKm) || 0),
+          projectedYearEndElevM: Math.round(Number(s.totals.projectedYearEndElevM) || 0),
+          eddingtonE: Number(s.rhythm?.eddingtonE) || 0,
+          eddingtonNextDaysNeeded: Number(s.rhythm?.eddingtonNextDaysNeeded) || 1,
+        };
+      }
+      const pool =
+        yr === 2025 ? INITIAL_RIDERS_2025 : yr === 2026 ? INITIAL_RIDERS_2026 : INITIAL_RIDERS;
+      const r = pool.find((x) => x.uid === CURRENT_USER_UID) ?? pool[0];
+      if (!r) return empty;
+      return {
+        distanceKm: Math.round(r.totals.distanceKm),
+        elevationM: Math.round(r.totals.elevationM),
+        projectedYearEndKm: Math.round(r.totals.projectedYearEndKm),
+        projectedYearEndElevM: Math.round(r.totals.projectedYearEndElevM),
+        eddingtonE: r.rhythm.eddingtonE,
+        eddingtonNextDaysNeeded: r.rhythm.eddingtonNextDaysNeeded,
+      };
+    };
+    return {
+      2025: pick(2025),
+      2026: pick(2026),
+      2027: pick(2027),
+    };
+  }, [fbUser, isLiveMode, liveSummaryDocs]);
 
   // Preview-mode local crew selection (live mode stores on Firestore users/{uid})
   const [previewCrewState, setPreviewCrewState] = useState<{
@@ -1015,35 +1132,47 @@ export function App() {
     await api.updateFeedbackStatus(id, status, adminNote);
   };
 
-  const handleUpdateGoals = async (distanceKm: number, elevationM: number) => {
+  const handleUpdateGoals = async (
+    year: SeasonYear,
+    distanceKm: number,
+    elevationM: number
+  ) => {
     if (!(await ensureSignedInForWrite())) return;
-    await api.updateProfile({ goals2027: { distanceKm, elevationM } });
+    await api.updateProfile({
+      goalsByYear: {
+        [String(year)]: { distanceKm, elevationM },
+      },
+    });
   };
 
   const handleUpdatePrivateSettings = async (payload: {
     weightKg: number | null;
     ftpWatts: number | null;
     maxHr: number | null;
+    effectiveDate?: string;
+    history?: BiometricHistoryEntry[];
     shareInCrew: boolean;
     shareWkg: boolean;
-  }) => {
-    if (!(await ensureSignedInForWrite()) || !auth.currentUser) return;
-    const uid = auth.currentUser.uid;
-    try {
-      await setDoc(doc(db, 'userPrivateSettings', uid), {
-        ownerId: uid,
-        weightKg: payload.weightKg,
-        ftpWatts: payload.ftpWatts,
-        maxHr: payload.maxHr,
-        updatedAt: new Date().toISOString(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `userPrivateSettings/${uid}`);
+  }): Promise<{ resynced: boolean }> => {
+    if (!(await ensureSignedInForWrite()) || !auth.currentUser) {
+      return { resynced: false };
     }
-    await api.updateProfile({
+    const res = await api.updatePrivateSettings({
+      weightKg: payload.weightKg,
+      ftpWatts: payload.ftpWatts,
+      maxHr: payload.maxHr,
+      effectiveDate: payload.effectiveDate,
+      history: payload.history,
       shareInCrew: payload.shareInCrew,
       shareWkg: payload.shareWkg,
     });
+    if (res.privateSettings) {
+      setLiveMyPrivate(res.privateSettings);
+    }
+    if (res.resynced) {
+      await refreshLiveData();
+    }
+    return { resynced: Boolean(res.resynced) };
   };
 
   const handleConnectStrava = async () => {
@@ -1460,6 +1589,7 @@ export function App() {
               savedSelectedUids={effectiveSelectedCrewUids}
               hasSavedSelection={effectiveHasSavedCrewSelection}
               onSaveCrewSelection={handleSaveCrewSelection}
+              onSelectMetricInfo={setActiveMetricInfoId}
             />
           )}
 
@@ -1469,6 +1599,7 @@ export function App() {
               currentUser={currentUser}
               currentRole={effectiveRole}
               seasonYear={seasonYear}
+              myStatsByYear={myStatsByYear}
               isLiveAuthenticated={isLiveMode}
               stravaConfigured={stravaConfigured}
               onToggleRolePreview={() =>

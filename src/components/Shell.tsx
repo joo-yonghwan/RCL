@@ -135,6 +135,7 @@ export function Shell({
                 >
                   {SEASON_OPTIONS.map((yr) => {
                     const active = yr === seasonYear;
+                    const currentCalYr = Math.min(2027, Math.max(2025, new Date().getFullYear()));
                     return (
                       <button
                         key={yr}
@@ -152,7 +153,7 @@ export function Shell({
                         }`}
                       >
                         <span>
-                          {yr}년{yr === 2027 ? ' (현재)' : ''}
+                          {yr}년{yr === currentCalYr ? ' (현재)' : ''}
                         </span>
                         {active && <Check className="w-3.5 h-3.5 shrink-0" />}
                       </button>

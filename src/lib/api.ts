@@ -77,6 +77,7 @@ export const api = {
 
   updateProfile: (payload: {
     goals2027?: { distanceKm: number; elevationM: number };
+    goalsByYear?: Partial<Record<string, { distanceKm: number; elevationM: number }>>;
     shareInCrew?: boolean;
     shareWkg?: boolean;
     tagline?: string;
@@ -84,6 +85,40 @@ export const api = {
     stravaFriendUids?: string[];
   }) =>
     apiRequest<{ user: Record<string, unknown> }>('/api/me/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  updatePrivateSettings: (payload: {
+    weightKg: number | null;
+    ftpWatts: number | null;
+    maxHr: number | null;
+    effectiveDate?: string;
+    history?: Array<{
+      effectiveDate: string;
+      weightKg: number | null;
+      ftpWatts: number | null;
+      maxHr: number | null;
+    }>;
+    shareInCrew?: boolean;
+    shareWkg?: boolean;
+  }) =>
+    apiRequest<{
+      ok: boolean;
+      privateSettings: {
+        weightKg: number | null;
+        ftpWatts: number | null;
+        maxHr: number | null;
+        history: Array<{
+          effectiveDate: string;
+          weightKg: number | null;
+          ftpWatts: number | null;
+          maxHr: number | null;
+        }>;
+        stravaProfileWeightKg?: number | null;
+      };
+      resynced: boolean;
+    }>('/api/me/private-settings', {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),

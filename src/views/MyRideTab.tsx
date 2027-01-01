@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatLocalSyncTime } from '../utils/formatTime';
 import {
   Bike,
+  Calendar,
   Check,
+  ChevronDown,
   Clock,
   Lock,
   LogOut,
   MapPin,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Target,
@@ -16,10 +19,12 @@ import {
   X,
 } from 'lucide-react';
 import { FeedbackBoard } from '../components/FeedbackDrawer';
+import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import { PILOT_STRAVA_LIMIT } from '../data/mock2027Data';
 import { APP_DEVELOPER, APP_DEVELOPER_INSTAGRAM_URL, APP_VERSION } from '../version';
 import type {
+  BiometricHistoryEntry,
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
@@ -29,22 +34,36 @@ import type {
   UserRole,
 } from '../types';
 
+const GOAL_YEARS: SeasonYear[] = [2025, 2026, 2027];
+
+interface YearGoalStats {
+  distanceKm: number;
+  elevationM: number;
+  projectedYearEndKm: number;
+  projectedYearEndElevM: number;
+  eddingtonE: number;
+  eddingtonNextDaysNeeded: number;
+}
+
 interface MyRideTabProps {
   currentUser: RiderProfile;
   currentRole: UserRole;
   seasonYear: SeasonYear;
+  myStatsByYear: Record<SeasonYear, YearGoalStats>;
   isLiveAuthenticated: boolean;
   stravaConfigured: boolean;
   onToggleRolePreview: () => void;
   connectedStravaCount: number;
-  onUpdateGoals: (distanceKm: number, elevationM: number) => Promise<void> | void;
+  onUpdateGoals: (year: SeasonYear, distanceKm: number, elevationM: number) => Promise<void> | void;
   onUpdatePrivateSettings: (payload: {
     weightKg: number | null;
     ftpWatts: number | null;
     maxHr: number | null;
+    effectiveDate?: string;
+    history?: BiometricHistoryEntry[];
     shareInCrew: boolean;
     shareWkg: boolean;
-  }) => Promise<void> | void;
+  }) => Promise<{ resynced: boolean } | void> | void;
   onManualSync: () => Promise<void> | void;
   onConnectStrava: () => Promise<void> | void;
   onDisconnectStrava: () => Promise<void> | void;
@@ -79,6 +98,7 @@ export function MyRideTab({
   currentUser,
   currentRole,
   seasonYear,
+  myStatsByYear,
   isLiveAuthenticated,
   stravaConfigured,
   onToggleRolePreview,
@@ -106,8 +126,28 @@ export function MyRideTab({
   onEnterPreview,
   used2026GoalDefault,
 }: MyRideTabProps) {
-  const [goalKm, setGoalKm] = useState<string>(String(currentUser.goals2027.distanceKm));
-  const [goalElev, setGoalElev] = useState<string>(String(currentUser.goals2027.elevationM));
+  const todayKst = useMemo(() => {
+    const kst = new Date(Date.now() + 9 * 3600 * 1000);
+    return kst.toISOString().slice(0, 10);
+  }, []);
+  const currentCalendarYear = useMemo(() => new Date().getFullYear(), []);
+
+  const [goalYear, setGoalYear] = useState<SeasonYear>(seasonYear);
+  const activeYearGoal = currentUser.goalsByYear?.[goalYear] ?? currentUser.goals2027;
+  const activeYearStats = myStatsByYear[goalYear] ?? {
+    distanceKm: currentUser.totals.distanceKm,
+    elevationM: currentUser.totals.elevationM,
+    projectedYearEndKm: currentUser.totals.projectedYearEndKm,
+    projectedYearEndElevM: currentUser.totals.projectedYearEndElevM,
+    eddingtonE: currentUser.rhythm.eddingtonE,
+    eddingtonNextDaysNeeded: currentUser.rhythm.eddingtonNextDaysNeeded,
+  };
+  const isCompletedGoalYear = goalYear < currentCalendarYear;
+
+  const [goalKm, setGoalKm] = useState<string>(String(activeYearGoal.distanceKm));
+  const [goalElev, setGoalElev] = useState<string>(String(activeYearGoal.elevationM));
+  const [savingGoals, setSavingGoals] = useState(false);
+
   const [weightKg, setWeightKg] = useState<string>(
     currentUser.privateSettings.weightKg?.toString() ?? ''
   );
@@ -119,6 +159,15 @@ export function MyRideTab({
   );
   const [shareInCrew, setShareInCrew] = useState(currentUser.shareInCrew);
   const [shareWkg, setShareWkg] = useState(currentUser.shareWkg);
+  const [savingPrivate, setSavingPrivate] = useState(false);
+
+  // Collapsible dated biometric history state (Option 1)
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [newHistDate, setNewHistDate] = useState<string>(todayKst);
+  const [newHistWeight, setNewHistWeight] = useState<string>('');
+  const [newHistFtp, setNewHistFtp] = useState<string>('');
+  const [newHistMaxHr, setNewHistMaxHr] = useState<string>('');
+
   const [savedNotice, setSavedNotice] = useState('');
   const [errorNotice, setErrorNotice] = useState('');
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
@@ -126,8 +175,16 @@ export function MyRideTab({
   const [refreshingPending, setRefreshingPending] = useState(false);
 
   useEffect(() => {
-    setGoalKm(String(currentUser.goals2027.distanceKm));
-    setGoalElev(String(currentUser.goals2027.elevationM));
+    setGoalYear(seasonYear);
+  }, [seasonYear]);
+
+  useEffect(() => {
+    const g = currentUser.goalsByYear?.[goalYear] ?? currentUser.goals2027;
+    setGoalKm(String(g.distanceKm));
+    setGoalElev(String(g.elevationM));
+  }, [currentUser.uid, goalYear, currentUser.goalsByYear, currentUser.goals2027]);
+
+  useEffect(() => {
     setWeightKg(currentUser.privateSettings.weightKg?.toString() ?? '');
     setFtpWatts(currentUser.privateSettings.ftpWatts?.toString() ?? '');
     setMaxHr(currentUser.privateSettings.maxHr?.toString() ?? '');
@@ -135,8 +192,6 @@ export function MyRideTab({
     setShareWkg(currentUser.shareWkg);
   }, [
     currentUser.uid,
-    currentUser.goals2027.distanceKm,
-    currentUser.goals2027.elevationM,
     currentUser.privateSettings.weightKg,
     currentUser.privateSettings.ftpWatts,
     currentUser.privateSettings.maxHr,
@@ -144,15 +199,20 @@ export function MyRideTab({
     currentUser.shareWkg,
   ]);
 
+  const sortedHistoryDesc = useMemo(() => {
+    const raw = currentUser.privateSettings.history ?? [];
+    return [...raw].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
+  }, [currentUser.privateSettings.history]);
+
   const parsedGoalKm = Number(goalKm) || 0;
   const parsedGoalElev = Number(goalElev) || 0;
-  const distPct = Math.round((currentUser.totals.distanceKm / Math.max(1, parsedGoalKm)) * 100);
-  const elevPct = Math.round((currentUser.totals.elevationM / Math.max(1, parsedGoalElev)) * 100);
+  const distPct = Math.round((activeYearStats.distanceKm / Math.max(1, parsedGoalKm)) * 100);
+  const elevPct = Math.round((activeYearStats.elevationM / Math.max(1, parsedGoalElev)) * 100);
 
   const showNotice = (msg: string) => {
     setErrorNotice('');
     setSavedNotice(msg);
-    setTimeout(() => setSavedNotice(''), 3200);
+    setTimeout(() => setSavedNotice(''), 3600);
   };
 
   const showError = (err: unknown) => {
@@ -162,30 +222,133 @@ export function MyRideTab({
 
   const handleSaveGoals = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSavingGoals(true);
     try {
       await onUpdateGoals(
-        Math.max(500, Number(goalKm) || 5000),
-        Math.max(5000, Number(goalElev) || 50000)
+        goalYear,
+        Math.max(100, Math.round(Number(goalKm) || 5000)),
+        Math.max(100, Math.round(Number(goalElev) || 50000))
       );
-      showNotice(`${seasonYear} 연간 목표가 저장되었습니다.`);
+      showNotice(`${goalYear}년 연간 목표가 독립 저장되었습니다.`);
     } catch (err) {
       showError(err);
+    } finally {
+      setSavingGoals(false);
     }
   };
 
   const handleSavePrivate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSavingPrivate(true);
     try {
-      await onUpdatePrivateSettings({
+      const res = await onUpdatePrivateSettings({
         weightKg: weightKg ? Number(weightKg) : null,
         ftpWatts: ftpWatts ? Number(ftpWatts) : null,
         maxHr: maxHr ? Number(maxHr) : null,
+        effectiveDate: todayKst,
         shareInCrew,
         shareWkg,
       });
-      showNotice('신체·센서 및 공유 설정이 안전하게 저장되었습니다.');
+      if (res && res.resynced) {
+        showNotice('신체·센서 설정 저장 및 날짜별 W/kg·IF 재집계가 완료되었습니다!');
+      } else {
+        showNotice('신체·센서 및 공유 설정이 안전하게 저장되었습니다.');
+      }
     } catch (err) {
       showError(err);
+    } finally {
+      setSavingPrivate(false);
+    }
+  };
+
+  const handleAddHistoryEntry = async () => {
+    const cleanDate = newHistDate.trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      showError('올바른 기준 날짜(YYYY-MM-DD)를 선택해 주세요.');
+      return;
+    }
+    const w = newHistWeight.trim() ? Number(newHistWeight) : null;
+    const f = newHistFtp.trim() ? Number(newHistFtp) : null;
+    const h = newHistMaxHr.trim() ? Number(newHistMaxHr) : null;
+    if (w === null && f === null && h === null) {
+      showError('체중, FTP, 최대심박 중 최소 1개 이상 입력해 주세요.');
+      return;
+    }
+    setSavingPrivate(true);
+    try {
+      const existing = currentUser.privateSettings.history ?? [];
+      const map = new Map<string, BiometricHistoryEntry>();
+      existing.forEach((item) => map.set(item.effectiveDate, item));
+      map.set(cleanDate, {
+        effectiveDate: cleanDate,
+        weightKg: w,
+        ftpWatts: f,
+        maxHr: h,
+      });
+      const nextHistory = [...map.values()].sort((a, b) =>
+        a.effectiveDate.localeCompare(b.effectiveDate)
+      );
+      const latestW =
+        [...nextHistory].reverse().find((x) => x.weightKg !== null)?.weightKg ??
+        (weightKg ? Number(weightKg) : null);
+      const latestF =
+        [...nextHistory].reverse().find((x) => x.ftpWatts !== null)?.ftpWatts ??
+        (ftpWatts ? Number(ftpWatts) : null);
+      const latestH =
+        [...nextHistory].reverse().find((x) => x.maxHr !== null)?.maxHr ??
+        (maxHr ? Number(maxHr) : null);
+      const res = await onUpdatePrivateSettings({
+        weightKg: latestW,
+        ftpWatts: latestF,
+        maxHr: latestH,
+        history: nextHistory,
+        shareInCrew,
+        shareWkg,
+      });
+      setNewHistWeight('');
+      setNewHistFtp('');
+      setNewHistMaxHr('');
+      showNotice(
+        res && res.resynced
+          ? `${cleanDate} 이력 추가 및 과거 기록 재집계가 완료되었습니다!`
+          : `${cleanDate} 날짜별 이력이 저장되었습니다.`
+      );
+    } catch (err) {
+      showError(err);
+    } finally {
+      setSavingPrivate(false);
+    }
+  };
+
+  const handleDeleteHistoryEntry = async (targetDate: string) => {
+    setSavingPrivate(true);
+    try {
+      const nextHistory = (currentUser.privateSettings.history ?? []).filter(
+        (item) => item.effectiveDate !== targetDate
+      );
+      const latestW =
+        [...nextHistory].reverse().find((x) => x.weightKg !== null)?.weightKg ?? null;
+      const latestF =
+        [...nextHistory].reverse().find((x) => x.ftpWatts !== null)?.ftpWatts ?? null;
+      const latestH =
+        [...nextHistory].reverse().find((x) => x.maxHr !== null)?.maxHr ?? null;
+      const res = await onUpdatePrivateSettings({
+        weightKg: latestW,
+        ftpWatts: latestF,
+        maxHr: latestH,
+        history: nextHistory,
+        shareInCrew,
+        shareWkg,
+      });
+      showNotice(
+        res && res.resynced
+          ? `${targetDate} 이력 삭제 및 기록 재집계가 완료되었습니다.`
+          : `${targetDate} 이력이 삭제되었습니다.`
+      );
+    } catch (err) {
+      showError(err);
+    } finally {
+      setSavingPrivate(false);
     }
   };
 
@@ -322,23 +485,61 @@ export function MyRideTab({
         </div>
       </section>
 
-      {/* 1. My Annual Goals + Pace Projection */}
+      {/* 1. My Annual Goals (Per-Year Independent Storage + Inline Year Tabs) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <form
           onSubmit={handleSaveGoals}
           className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4"
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Target className="w-4 h-4 text-[#FC4C02]" />
-              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                내 {seasonYear} 연간 목표 & 페이스 예상
-              </h3>
-              <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Target className="w-4 h-4 text-[#FC4C02] shrink-0" />
+                <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
+                  내 {goalYear} 연간 목표 {isCompletedGoalYear ? '(시즌 결산)' : '& 페이스 예상'}
+                </h3>
+                <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
+              </div>
+              <span className="num text-xs font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] shrink-0">
+                E = {activeYearStats.eddingtonE}
+              </span>
             </div>
-            <span className="num text-xs font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
-              E = {currentUser.rhythm.eddingtonE}
-            </span>
+
+            {/* In-card Year Switcher (independent from global header) */}
+            <div
+              role="tablist"
+              aria-label="연간 목표 연도 선택"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-color)]"
+            >
+              {GOAL_YEARS.map((yr) => {
+                const active = yr === goalYear;
+                const savedMark = Boolean(currentUser.hasSavedGoalsByYear?.[yr]);
+                return (
+                  <button
+                    key={yr}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setGoalYear(yr)}
+                    className={`num px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                      active
+                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span>{yr}년</span>
+                    {savedMark && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          active ? 'bg-white' : 'bg-emerald-500'
+                        }`}
+                        title="저장됨"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -346,28 +547,44 @@ export function MyRideTab({
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-[var(--text-secondary)]">목표 거리 (km)</span>
                 <span className="num font-bold text-[var(--text-primary)]">
-                  {currentUser.totals.distanceKm.toLocaleString()} / {parsedGoalKm.toLocaleString()} km ({distPct}%)
+                  {activeYearStats.distanceKm.toLocaleString()} / {parsedGoalKm.toLocaleString()} km ({distPct}%)
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                <div className="h-full rounded-full bg-[#FC4C02]" style={{ width: `${Math.min(100, distPct)}%` }} />
+                <div
+                  className="h-full rounded-full bg-[#FC4C02]"
+                  style={{ width: `${Math.min(100, distPct)}%` }}
+                />
               </div>
               <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
                 <span>
-                  현재 페이스 연말 예상:{' '}
-                  <strong className="num text-[var(--text-primary)]">
-                    {currentUser.totals.projectedYearEndKm.toLocaleString()} km
-                  </strong>
+                  {isCompletedGoalYear ? (
+                    <>
+                      최종 시즌 결산:{' '}
+                      <strong className="num text-[var(--text-primary)]">
+                        {activeYearStats.distanceKm.toLocaleString()} km
+                      </strong>{' '}
+                      ({distPct >= 100 ? '달성 🎉' : `${distPct}%`})
+                    </>
+                  ) : (
+                    <>
+                      현재 페이스 연말 예상:{' '}
+                      <strong className="num text-[var(--text-primary)]">
+                        {activeYearStats.projectedYearEndKm.toLocaleString()} km
+                      </strong>
+                    </>
+                  )}
                 </span>
                 <input
                   type="number"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  min={500}
-                  step={500}
+                  min={100}
+                  max={100000}
+                  step={1}
                   value={goalKm}
                   onChange={(e) => setGoalKm(e.target.value)}
-                  aria-label="연간 목표 거리"
+                  aria-label={`${goalYear}년 연간 목표 거리`}
                   className="num w-24 px-2 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-right text-xs text-[var(--text-primary)]"
                 />
               </div>
@@ -377,125 +594,305 @@ export function MyRideTab({
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-[var(--text-secondary)]">목표 획득고도 (m)</span>
                 <span className="num font-bold text-[var(--text-primary)]">
-                  {currentUser.totals.elevationM.toLocaleString()} / {parsedGoalElev.toLocaleString()} m ({elevPct}%)
+                  {activeYearStats.elevationM.toLocaleString()} / {parsedGoalElev.toLocaleString()} m ({elevPct}%)
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                <div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.min(100, elevPct)}%` }} />
+                <div
+                  className="h-full rounded-full bg-blue-500"
+                  style={{ width: `${Math.min(100, elevPct)}%` }}
+                />
               </div>
               <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
                 <span>
-                  현재 페이스 연말 예상:{' '}
-                  <strong className="num text-[var(--text-primary)]">
-                    {currentUser.totals.projectedYearEndElevM.toLocaleString()} m
-                  </strong>
+                  {isCompletedGoalYear ? (
+                    <>
+                      최종 시즌 결산:{' '}
+                      <strong className="num text-[var(--text-primary)]">
+                        ↑{activeYearStats.elevationM.toLocaleString()} m
+                      </strong>{' '}
+                      ({elevPct >= 100 ? '달성 🎉' : `${elevPct}%`})
+                    </>
+                  ) : (
+                    <>
+                      현재 페이스 연말 예상:{' '}
+                      <strong className="num text-[var(--text-primary)]">
+                        {activeYearStats.projectedYearEndElevM.toLocaleString()} m
+                      </strong>
+                    </>
+                  )}
                 </span>
                 <input
                   type="number"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  min={5000}
-                  step={5000}
+                  min={100}
+                  max={1000000}
+                  step={1}
                   value={goalElev}
                   onChange={(e) => setGoalElev(e.target.value)}
-                  aria-label="연간 목표 획득고도"
+                  aria-label={`${goalYear}년 연간 목표 획득고도`}
                   className="num w-24 px-2 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-right text-xs text-[var(--text-primary)]"
                 />
               </div>
             </div>
           </div>
 
-          {used2026GoalDefault && (
+          {goalYear === 2027 && used2026GoalDefault ? (
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-              ※ 아직 목표를 저장하지 않아 <strong className="text-[var(--text-secondary)]">2026년 기록</strong>을 기본 목표로 채워두었습니다. 원하는 목표로 수정 후 저장해 보세요!
+              ※ 아직 2027년 목표를 저장하지 않아 <strong className="text-[var(--text-secondary)]">2026년 기록</strong>을 기본 목표로 채워두었습니다. 원하는 목표로 수정 후 저장해 보세요!
             </p>
-          )}
+          ) : !currentUser.hasSavedGoalsByYear?.[goalYear] ? (
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              ※ {goalYear}년 목표는 연도별로 독립 저장됩니다. 원하는 수치를 입력해 저장해 보세요.
+            </p>
+          ) : null}
 
           <div className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)] flex items-center justify-between gap-2">
-            <span>
-              🎯 다음 에딩턴 미션: <strong>{currentUser.rhythm.eddingtonE + 1}km 이상</strong>{' '}
-              <strong className="text-[var(--brand)]">
-                {currentUser.rhythm.eddingtonNextDaysNeeded}일
-              </strong>{' '}
-              추가 달성 시 E={currentUser.rhythm.eddingtonE + 1}
-            </span>
+            {isCompletedGoalYear ? (
+              <span>
+                🏁 {goalYear} 시즌 최종 에딩턴 수:{' '}
+                <strong className="num text-[var(--brand)]">E = {activeYearStats.eddingtonE}</strong>{' '}
+                (하루 {activeYearStats.eddingtonE}km 이상 × {activeYearStats.eddingtonE}일)
+              </span>
+            ) : (
+              <span>
+                🎯 다음 에딩턴 미션: <strong>{activeYearStats.eddingtonE + 1}km 이상</strong>{' '}
+                <strong className="text-[var(--brand)]">
+                  {activeYearStats.eddingtonNextDaysNeeded}일
+                </strong>{' '}
+                추가 달성 시 E={activeYearStats.eddingtonE + 1}
+              </span>
+            )}
             <MetricInfoButton metricId="eddington" onSelect={onSelectMetricInfo} />
           </div>
 
           <button
             type="submit"
-            className="w-full py-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-card)] text-xs font-bold hover:opacity-90 cursor-pointer"
+            disabled={savingGoals}
+            className="w-full py-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-card)] text-xs font-bold hover:opacity-90 disabled:opacity-60 cursor-pointer"
           >
-            목표 저장
+            {savingGoals ? '저장 중...' : `${goalYear}년 목표 저장`}
           </button>
         </form>
 
-        {/* 2. Private Biometric & Sensor Settings */}
+        {/* 2. Private Biometric & Sensor Settings (Dated History Option 1) */}
         <form
           onSubmit={handleSavePrivate}
           className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4"
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Lock className="w-4 h-4 text-emerald-500" />
-              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Lock className="w-4 h-4 text-emerald-500 shrink-0" />
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
                 개인 신체·센서 & 공유 설정
               </h3>
             </div>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">
               체중 비공개 격리
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 text-xs">
-            <div>
-              <label className="block font-semibold text-[var(--text-secondary)] mb-1">
-                FTP (W)
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                min={80}
-                max={550}
-                value={ftpWatts}
-                onChange={(e) => setFtpWatts(e.target.value)}
-                placeholder="260"
-                className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
-              />
+          <div className="space-y-2">
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <div>
+                <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                  FTP (W)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  min={50}
+                  max={600}
+                  value={ftpWatts}
+                  onChange={(e) => setFtpWatts(e.target.value)}
+                  placeholder="260"
+                  className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                  최대심박 (bpm)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  min={100}
+                  max={240}
+                  value={maxHr}
+                  onChange={(e) => setMaxHr(e.target.value)}
+                  placeholder="186"
+                  className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[var(--text-secondary)] mb-1">
+                  체중 (kg · 비공개)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  min={20}
+                  max={250}
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  placeholder="68"
+                  className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block font-semibold text-[var(--text-secondary)] mb-1">
-                최대심박 (bpm)
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                min={120}
-                max={230}
-                value={maxHr}
-                onChange={(e) => setMaxHr(e.target.value)}
-                placeholder="186"
-                className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
-              />
+
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[var(--text-muted)]">
+              <span>
+                저장 시 <strong className="num text-[var(--text-secondary)]">{todayKst}</strong> 기준 이력으로 기록되어 과거 활동의 W/kg·IF 왜곡을 방지합니다.
+              </span>
+              {!weightKg && currentUser.privateSettings.stravaProfileWeightKg && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWeightKg(String(currentUser.privateSettings.stravaProfileWeightKg))
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Strava 체중({currentUser.privateSettings.stravaProfileWeightKg}kg) 불러오기
+                </button>
+              )}
             </div>
-            <div>
-              <label className="block font-semibold text-[var(--text-secondary)] mb-1">
-                체중 (kg · 비공개)
-              </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.1"
-                min={35}
-                max={150}
-                value={weightKg}
-                onChange={(e) => setWeightKg(e.target.value)}
-                placeholder="68"
-                className="num w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-sm text-[var(--text-primary)]"
+          </div>
+
+          {/* Collapsible Dated Biometric History Drawer (Option 1) */}
+          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/50 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((v) => !v)}
+              aria-expanded={historyOpen}
+              className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#FC4C02]" />
+                <span>날짜별 변화 이력 관리</span>
+                <span className="num px-1.5 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[10px] text-[var(--text-muted)]">
+                  {sortedHistoryDesc.length}건
+                </span>
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 text-[var(--text-muted)] transition-transform ${
+                  historyOpen ? 'rotate-180' : ''
+                }`}
               />
-            </div>
+            </button>
+
+            {historyOpen && (
+              <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-[var(--border-color)]">
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  과거 시즌(2025·2026)의 체중·FTP·최대심박을 날짜별로 입력해 두면, 각 라이딩 날짜 시점의 수치로 W/kg · IF · 심박존이 자동 재계산됩니다.
+                </p>
+
+                {sortedHistoryDesc.length > 0 ? (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                    {sortedHistoryDesc.map((entry) => (
+                      <div
+                        key={entry.effectiveDate}
+                        className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0 num">
+                          <span className="font-extrabold text-[var(--text-primary)]">
+                            {entry.effectiveDate}
+                          </span>
+                          <span className="text-[var(--text-secondary)]">
+                            체중 <strong>{entry.weightKg !== null ? `${entry.weightKg}kg` : '—'}</strong>
+                          </span>
+                          <span className="text-[var(--text-secondary)]">
+                            FTP <strong>{entry.ftpWatts !== null ? `${entry.ftpWatts}W` : '—'}</strong>
+                          </span>
+                          <span className="text-[var(--text-secondary)]">
+                            HR <strong>{entry.maxHr !== null ? `${entry.maxHr}` : '—'}</strong>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingPrivate}
+                          onClick={() => handleDeleteHistoryEntry(entry.effectiveDate)}
+                          aria-label={`${entry.effectiveDate} 이력 삭제`}
+                          className="p-1 rounded-md text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0 disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-[var(--text-muted)] py-1">
+                    아직 저장된 날짜별 이력이 없습니다. 위 수치를 저장하거나 아래에서 과거 이력을 추가해 보세요.
+                  </div>
+                )}
+
+                {/* Inline Past-Date History Add Row */}
+                <div className="pt-2 border-t border-[var(--border-color)]/70 space-y-2">
+                  <div className="text-[11px] font-bold text-[var(--text-secondary)]">
+                    과거 날짜 이력 추가 · 수정
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                    <input
+                      type="date"
+                      max={todayKst}
+                      value={newHistDate}
+                      onChange={(e) => setNewHistDate(e.target.value)}
+                      aria-label="기준 날짜"
+                      className="num px-2 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)]"
+                    />
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.1"
+                      min={20}
+                      max={250}
+                      placeholder="체중(kg)"
+                      value={newHistWeight}
+                      onChange={(e) => setNewHistWeight(e.target.value)}
+                      aria-label="이력 체중"
+                      className="num px-2 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)]"
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      min={50}
+                      max={600}
+                      placeholder="FTP(W)"
+                      value={newHistFtp}
+                      onChange={(e) => setNewHistFtp(e.target.value)}
+                      aria-label="이력 FTP"
+                      className="num px-2 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)]"
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      min={100}
+                      max={240}
+                      placeholder="최대심박"
+                      value={newHistMaxHr}
+                      onChange={(e) => setNewHistMaxHr(e.target.value)}
+                      aria-label="이력 최대심박"
+                      className="num px-2 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-primary)]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingPrivate}
+                    onClick={handleAddHistoryEntry}
+                    className="w-full inline-flex items-center justify-center gap-1 py-1.5 rounded-lg border border-[#FC4C02]/40 bg-[var(--brand-soft)]/60 hover:bg-[var(--brand-soft)] text-[var(--brand)] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{savingPrivate ? '반영 및 재집계 중...' : '이력 추가 및 기록 재반영'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2 text-xs">
@@ -534,9 +931,10 @@ export function MyRideTab({
 
           <button
             type="submit"
-            className="w-full py-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-card)] text-xs font-bold hover:opacity-90 cursor-pointer"
+            disabled={savingPrivate}
+            className="w-full py-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-card)] text-xs font-bold hover:opacity-90 disabled:opacity-60 cursor-pointer"
           >
-            설정 저장
+            {savingPrivate ? '저장 및 기록 재집계 중...' : '설정 저장'}
           </button>
         </form>
       </div>
@@ -813,11 +1211,7 @@ export function MyRideTab({
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] shrink-0">
                         {m.role === 'admin' ? '크루장' : '크루원'}
                       </span>
-                      {isSelf && (
-                        <span className="text-[10px] font-bold text-[var(--brand)] shrink-0">
-                          (나)
-                        </span>
-                      )}
+                      {isSelf && <MeBadge />}
                     </div>
                     {!isSelf && (
                       <button

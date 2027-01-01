@@ -75,6 +75,9 @@ export function OverviewTab({
     ? featuredEvent.rsvps.filter((r) => r.attending && attendancePoolIds.has(r.uid))
     : [];
 
+  const currentCalendarYear = useMemo(() => new Date().getFullYear(), []);
+  const isCompletedSeason = seasonYear < currentCalendarYear;
+
   // Team aggregate KPIs
   const teamTotals = useMemo(() => {
     const dist = activeRiders.reduce((s, r) => s + r.totals.distanceKm, 0);
@@ -89,7 +92,6 @@ export function OverviewTab({
       seoulBusan: (dist / 400).toFixed(1),
       crossCountry: (dist / 633).toFixed(1),
       namsan: Math.round(elev / 262),
-      sammaksa: Math.round(elev / 300),
       everest: (elev / 8848).toFixed(1),
     };
   }, [activeRiders]);
@@ -113,7 +115,10 @@ export function OverviewTab({
     };
   }, [currentUser, teamTotals]);
 
-  const overtakeAlerts = useMemo(() => computePaceOvertakeAlerts(activeRiders), [activeRiders]);
+  const overtakeAlerts = useMemo(
+    () => (isCompletedSeason ? [] : computePaceOvertakeAlerts(activeRiders, todayIso)),
+    [activeRiders, isCompletedSeason, todayIso]
+  );
 
   const toggleSeriesUid = (uid: string) => {
     setHiddenUids((prev) =>
@@ -320,22 +325,28 @@ export function OverviewTab({
             <Calendar className="w-4 h-4" />
           </div>
           <p className="text-xs text-[var(--text-secondary)] leading-snug">
-            {seasonYear === 2027 ? (
-              <>
-                지금은 <strong className="text-[var(--text-primary)]">2027년</strong>입니다.{' '}
-                <strong className="text-[var(--brand)]">2025년·2026년</strong> 기록도 확인해 보세요!{' '}
-                <span className="text-[var(--text-muted)]">
-                  (다른 메뉴에서는 상단 헤더의 연도 버튼을 눌러 전환할 수 있어요)
-                </span>
-              </>
-            ) : (
-              <>
-                지금은 <strong className="text-[var(--brand)]">{seasonYear}년</strong> 기록을 보고 있습니다.{' '}
-                <span className="text-[var(--text-muted)]">
-                  (다른 메뉴에서도 상단 헤더의 연도 버튼을 눌러 전환할 수 있어요)
-                </span>
-              </>
-            )}
+            {(() => {
+              const curYr = Math.min(2027, Math.max(2025, currentCalendarYear)) as SeasonYear;
+              const otherYrs = OVERVIEW_SEASONS.filter((y) => y !== curYr)
+                .map((y) => `${y}년`)
+                .join('·');
+              return seasonYear === curYr ? (
+                <>
+                  지금은 <strong className="text-[var(--text-primary)]">{curYr}년</strong>입니다.{' '}
+                  <strong className="text-[var(--brand)]">{otherYrs}</strong> 기록도 확인해 보세요!{' '}
+                  <span className="text-[var(--text-muted)]">
+                    (다른 메뉴에서는 상단 헤더의 연도 버튼을 눌러 전환할 수 있어요)
+                  </span>
+                </>
+              ) : (
+                <>
+                  지금은 <strong className="text-[var(--brand)]">{seasonYear}년</strong> 기록을 보고 있습니다.{' '}
+                  <span className="text-[var(--text-muted)]">
+                    (다른 메뉴에서도 상단 헤더의 연도 버튼을 눌러 전환할 수 있어요)
+                  </span>
+                </>
+              );
+            })()}
           </p>
         </div>
         <div
@@ -505,8 +516,7 @@ export function OverviewTab({
               </span>
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
-              남산 <strong className="num text-[var(--text-secondary)]">{teamTotals.namsan}회</strong> · 삼막사{' '}
-              <strong className="num text-[var(--text-secondary)]">{teamTotals.sammaksa}회</strong> · 에베레스트{' '}
+              남산 <strong className="num text-[var(--text-secondary)]">{teamTotals.namsan}회</strong> · 에베레스트{' '}
               <strong className="num text-[var(--text-secondary)]">{teamTotals.everest}회</strong>
             </div>
           </div>
@@ -680,7 +690,11 @@ export function OverviewTab({
             <span className="text-[11px] text-[var(--text-muted)]">최근 4주 페이스 기준</span>
           </div>
 
-          {overtakeAlerts.length === 0 ? (
+          {isCompletedSeason ? (
+            <p className="text-xs text-[var(--text-muted)] py-3">
+              {seasonYear}년은 종료된 시즌입니다. 최종 누적 거리 순위가 확정되었습니다.
+            </p>
+          ) : overtakeAlerts.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] py-3">
               현재 4주 페이스 기준 16주 내 순위 변동 예정이 없습니다.
             </p>
