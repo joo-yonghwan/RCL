@@ -11,9 +11,10 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { ExternalLink, LogIn } from 'lucide-react';
+import { ExternalLink, LogIn, X } from 'lucide-react';
 import { FeedbackDrawer } from './components/FeedbackDrawer';
 import { GlossaryDrawer } from './components/GlossaryDrawer';
+import { HomeScreenGuideModal } from './components/HomeScreenGuideModal';
 import { InviteOnboardingModal } from './components/InviteOnboardingModal';
 import { InviteRedeemModal } from './components/InviteRedeemModal';
 import { LandingGate } from './components/LandingGate';
@@ -27,6 +28,7 @@ import {
   dismissNoticeForToday,
   shouldShowNoticePopup,
 } from './data/notices';
+import { useHomeScreenInstall } from './hooks/useHomeScreenInstall';
 import { normalizeCrewOrderAndColors } from './utils/riderColors';
 import { scrollToPageTop } from './utils/scrollTop';
 
@@ -344,6 +346,7 @@ function getDefaultSeasonYear(): SeasonYear {
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [mobileFontSize, setMobileFontSize] = useState<MobileFontSize>(getInitialMobileFontSize);
+  const homeInstall = useHomeScreenInstall();
   const [seasonYear, setSeasonYear] = useState<SeasonYear>(getDefaultSeasonYear);
   const initialStravaCallbackRef = useRef<boolean>(
     typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('strava'))
@@ -1534,6 +1537,16 @@ export function App() {
           }}
         >
           {/* Status / Auth / Preview Strip */}
+          {homeInstall.installToast && !isGateLocked && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-xl bg-emerald-600 text-white px-4 py-3 text-xs font-bold shadow-xl text-center"
+            >
+              ✓ {homeInstall.installToast}
+            </div>
+          )}
+
           {authBanner && !isGateLocked && (
             <div
               role="status"
@@ -1608,6 +1621,50 @@ export function App() {
 
           {activeTab === 'overview' && (
             <>
+              {homeInstall.showOverviewBanner && (
+                <div
+                  role="region"
+                  aria-label="홈 화면 바로가기 추가 안내"
+                  className="md:hidden mb-3 rounded-2xl border border-[#FC4C02]/35 bg-[var(--bg-card)] shadow-md shadow-[#FC4C02]/10 px-3 py-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <img
+                      src="/rcl-logo.png"
+                      alt="RCL"
+                      className="w-8 h-8 rounded-xl shadow-xs shrink-0 object-contain"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-[var(--text-primary)] leading-tight truncate">
+                        RCL을 앱처럼 홈 화면에 추가해 보세요
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] leading-snug truncate">
+                        아이콘 한 번 터치로 바로 접속할 수 있어요
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        homeInstall.triggerInstall().catch(() => {});
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-[11px] font-extrabold whitespace-nowrap cursor-pointer shadow-xs"
+                    >
+                      바로가기 추가
+                    </button>
+                    <button
+                      type="button"
+                      onClick={homeInstall.dismissOverviewBanner}
+                      aria-label="홈 화면 추가 안내 닫기"
+                      title="이미 추가했거나 닫기"
+                      className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {isLiveMode &&
                 liveUsersLoaded &&
                 !overviewSyncNoticeDismissed &&
@@ -1852,6 +1909,10 @@ export function App() {
               used2026GoalDefault={used2026GoalDefault}
               mobileFontSize={mobileFontSize}
               onChangeMobileFontSize={setMobileFontSize}
+              isStandaloneApp={homeInstall.isStandalone}
+              homeShortcutOverviewDismissed={homeInstall.overviewDismissed}
+              onTriggerHomeInstall={homeInstall.triggerInstall}
+              onResetHomeShortcutBanner={homeInstall.resetOverviewBanner}
             />
           )}
         </Shell>
@@ -1928,6 +1989,18 @@ export function App() {
         onClose={handleCloseNotice}
         onDismissToday={handleDismissNoticeToday}
         onDismissForever={handleDismissNoticeForever}
+      />
+
+      <HomeScreenGuideModal
+        open={homeInstall.guideOpen}
+        platform={homeInstall.platform}
+        isInAppBrowser={homeInstall.isInAppBrowser}
+        overviewDismissed={homeInstall.overviewDismissed}
+        onClose={homeInstall.closeGuide}
+        onMarkAdded={() => {
+          homeInstall.dismissOverviewBanner();
+          homeInstall.closeGuide();
+        }}
       />
     </>
   );

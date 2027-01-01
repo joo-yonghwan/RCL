@@ -559,9 +559,13 @@ export function MyCrewTab({
                     : 'border-[var(--border-color)] bg-[var(--bg-card)]'
                 }`}
               >
-                {/* Top Row: Real Co-ride Badge + Select Button */}
+                {/* Top Row: Real Co-ride Badge / Unconnected Status + Select Button */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {!selfNeedsSync && peer.stravaConnected && (coRides > 0 || Array.isArray(currentUser.rideSessions)) ? (
+                  {!peer.stravaConnected ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold border whitespace-nowrap rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]">
+                      Strava 미연동
+                    </span>
+                  ) : !selfNeedsSync && (coRides > 0 || Array.isArray(currentUser.rideSessions)) ? (
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold border whitespace-nowrap ${
                         coRides > 0

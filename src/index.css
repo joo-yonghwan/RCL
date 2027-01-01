@@ -66,6 +66,9 @@
   html.rcl-font-large [aria-label="나"] {
     font-size: 10px;
   }
+  html.rcl-font-large [data-goal-result] .text-\[10px\] {
+    font-size: 11px;
+  }
 }
 
 .dark {

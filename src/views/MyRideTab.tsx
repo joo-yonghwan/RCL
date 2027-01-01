@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Target,
   Trash2,
   Type,
@@ -104,6 +105,10 @@ interface MyRideTabProps {
   used2026GoalDefault?: boolean;
   mobileFontSize: MobileFontSize;
   onChangeMobileFontSize: (size: MobileFontSize) => void;
+  isStandaloneApp: boolean;
+  homeShortcutOverviewDismissed: boolean;
+  onTriggerHomeInstall: () => Promise<void> | void;
+  onResetHomeShortcutBanner: () => void;
 }
 
 export function MyRideTab({
@@ -139,6 +144,10 @@ export function MyRideTab({
   used2026GoalDefault,
   mobileFontSize,
   onChangeMobileFontSize,
+  isStandaloneApp,
+  homeShortcutOverviewDismissed,
+  onTriggerHomeInstall,
+  onResetHomeShortcutBanner,
 }: MyRideTabProps) {
   const todayKst = useMemo(() => {
     const kst = new Date(Date.now() + 9 * 3600 * 1000);
@@ -1423,6 +1432,60 @@ export function MyRideTab({
             );
           })}
         </div>
+      </section>
+
+      {/* 7.4. Mobile Home Screen Shortcut (always accessible above font size, even if Overview banner dismissed) */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] shrink-0 mt-0.5">
+              <Smartphone className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                홈 화면에 바로가기 추가
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                모바일 바탕화면에 RCL 앱 아이콘을 추가해 한 번에 실행할 수 있습니다. (모바일 전용 · PC 제외)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isStandaloneApp ? (
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold whitespace-nowrap">
+                <Check className="w-3.5 h-3.5" />
+                홈 화면 앱으로 실행 중
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  Promise.resolve(onTriggerHomeInstall()).catch(() => {});
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer shadow-xs transition-colors"
+              >
+                홈 화면에 추가
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!isStandaloneApp && homeShortcutOverviewDismissed && (
+          <div className="pt-2 border-t border-[var(--border-color)]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+            <span>오버뷰 상단의 바로가기 추가 안내는 닫힌 상태입니다.</span>
+            <button
+              type="button"
+              onClick={() => {
+                onResetHomeShortcutBanner();
+                showNotice('오버뷰 상단의 홈 화면 추가 안내가 다시 표시됩니다.');
+              }}
+              className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+            >
+              오버뷰 안내 다시 보이기
+            </button>
+          </div>
+        )}
       </section>
 
       {/* 7.5. Mobile-only Font Size Setting (below Notice Archive) */}

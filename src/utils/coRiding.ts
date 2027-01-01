@@ -78,6 +78,17 @@ export function areSessionsCoRide(
 }
 
 /**
+ * Converts a Unix epoch (seconds) to YYYY-MM-DD in KST (UTC+9).
+ */
+function sessionDateKey(startEpoch: number): string {
+  const d = new Date((startEpoch + 9 * 3600) * 1000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
  * Counts verified co-rides between two riders.
  * Uses spacetime session matching when both riders have `rideSessions` synced;
  * falls back to legacy same-day check only when session fingerprints are not yet synced.
@@ -86,7 +97,12 @@ export function computeVerifiedCoRideCount(
   selfRider: RiderProfile | undefined,
   peer: RiderProfile
 ): { count: number; method: 'spacetime' | 'same_day_fallback' } {
-  if (!selfRider || selfRider.uid === peer.uid) {
+  if (
+    !selfRider ||
+    selfRider.uid === peer.uid ||
+    !selfRider.stravaConnected ||
+    !peer.stravaConnected
+  ) {
     return { count: 0, method: 'spacetime' };
   }
   const hasSelfSessions = Array.isArray(selfRider.rideSessions);
@@ -134,35 +150,54 @@ export interface CrewCoRidingSummary {
 }
 
 /**
- * Computes crew-wide co-riding clusters (connected components of overlapping ride sessions)
- * so "전체 크루 합동 횟수" and "나와 함께 탄 횟수" reflect real shared rides, not coincidental same-day solo rides.
+ * Computes crew-wide co-riding stats using the exact same pairwise logic as `MyCrewTab`
+ * (`computeVerifiedCoRideCount`) so per-peer counts match 100% across both tabs.
+ * One Strava-unconnected or unsynced crew member never forces everyone else into `same_day_fallback`.
  */
 export function computeCrewCoRidingSummary(
   riders: RiderProfile[],
   selfUid: string
 ): CrewCoRidingSummary {
-  const allHaveSessions =
-    riders.length > 0 && riders.every((r) => Array.isArray(r.rideSessions));
+  const selfRider = riders.find((r) => r.uid === selfUid);
+  const peerCounts = new Map<string, number>();
 
-  if (allHaveSessions) {
-    // Flatten all sessions with owner uid
+  for (const peer of riders) {
+    if (peer.uid === selfUid) continue;
+    peerCounts.set(peer.uid, computeVerifiedCoRideCount(selfRider, peer).count);
+  }
+
+  const connectedRiders = riders.filter((r) => r.stravaConnected);
+  const sessionRiders = connectedRiders.filter((r) => Array.isArray(r.rideSessions));
+  const legacyRiders = connectedRiders.filter((r) => !Array.isArray(r.rideSessions));
+
+  const method: 'spacetime' | 'same_day_fallback' =
+    Boolean(selfRider?.stravaConnected && Array.isArray(selfRider.rideSessions)) &&
+    (sessionRiders.length >= 2 || legacyRiders.length === 0)
+      ? 'spacetime'
+      : 'same_day_fallback';
+
+  let allCrewTogetherCount = 0;
+  let myTogetherCount = 0;
+  const coveredCrewDates = new Set<string>();
+  const coveredSelfDates = new Set<string>();
+
+  if (sessionRiders.length >= 2) {
+    // Flatten sessions for connected riders with rideSessions
     const nodes: { uid: string; session: RideSessionFingerprint }[] = [];
-    for (const r of riders) {
+    for (const r of sessionRiders) {
       for (const s of r.rideSessions || []) {
         nodes.push({ uid: r.uid, session: s });
       }
     }
     const n = nodes.length;
     const visited = new Uint8Array(n);
-    let allCrewTogetherCount = 0;
-    let myTogetherCount = 0;
-    const peerCounts = new Map<string, number>();
 
     // BFS connected components across overlapping sessions from different riders
     for (let i = 0; i < n; i++) {
       if (visited[i]) continue;
       visited[i] = 1;
       const queue = [i];
+      const componentIdx = [i];
       const componentUids = new Set<string>([nodes[i].uid]);
       while (queue.length > 0) {
         const cur = queue.shift()!;
@@ -172,65 +207,79 @@ export function computeCrewCoRidingSummary(
           if (areSessionsCoRide(nodes[cur].session, nodes[j].session)) {
             visited[j] = 1;
             queue.push(j);
+            componentIdx.push(j);
             componentUids.add(nodes[j].uid);
           }
         }
       }
       if (componentUids.size >= 2) {
         allCrewTogetherCount += 1;
-        if (componentUids.has(selfUid)) {
+        for (const idx of componentIdx) {
+          coveredCrewDates.add(sessionDateKey(nodes[idx].session.startEpoch));
+        }
+      }
+    }
+
+    if (selfRider && selfRider.stravaConnected && Array.isArray(selfRider.rideSessions)) {
+      const otherSessionRiders = sessionRiders.filter((r) => r.uid !== selfRider.uid);
+      for (const sA of selfRider.rideSessions) {
+        const matched = otherSessionRiders.some((p) =>
+          (p.rideSessions || []).some((sB) => areSessionsCoRide(sA, sB))
+        );
+        if (matched) {
           myTogetherCount += 1;
-          for (const uid of componentUids) {
-            if (uid !== selfUid) {
-              peerCounts.set(uid, (peerCounts.get(uid) ?? 0) + 1);
-            }
-          }
-        }
-      }
-    }
-
-    const myShareOfAllCrewPct =
-      allCrewTogetherCount > 0 ? Math.round((myTogetherCount / allCrewTogetherCount) * 100) : 0;
-
-    return {
-      method: 'spacetime',
-      allCrewTogetherCount,
-      myTogetherCount,
-      myShareOfAllCrewPct,
-      peerCounts,
-    };
-  }
-
-  // Fallback when some crew members haven't synced rideSessions yet
-  const allDateRiderMap = new Map<string, Set<string>>();
-  for (const r of riders) {
-    for (const d of r.daily) {
-      if ((d.km || 0) > 0 || (d.count || 0) > 0) {
-        const set = allDateRiderMap.get(d.date) ?? new Set<string>();
-        set.add(r.uid);
-        allDateRiderMap.set(d.date, set);
-      }
-    }
-  }
-  let allCrewTogetherCount = 0;
-  let myTogetherCount = 0;
-  const peerCounts = new Map<string, number>();
-  for (const [, uidSet] of allDateRiderMap) {
-    if (uidSet.size >= 2) allCrewTogetherCount += 1;
-    if (uidSet.has(selfUid) && uidSet.size >= 2) {
-      myTogetherCount += 1;
-      for (const otherUid of uidSet) {
-        if (otherUid !== selfUid) {
-          peerCounts.set(otherUid, (peerCounts.get(otherUid) ?? 0) + 1);
+          coveredSelfDates.add(sessionDateKey(sA.startEpoch));
         }
       }
     }
   }
+
+  if (legacyRiders.length > 0 || sessionRiders.length < 2) {
+    const legacyUidSet = new Set(legacyRiders.map((r) => r.uid));
+    const allDateRiderMap = new Map<string, Set<string>>();
+    for (const r of connectedRiders) {
+      for (const d of r.daily) {
+        if ((d.km || 0) > 0 || (d.count || 0) > 0) {
+          const set = allDateRiderMap.get(d.date) ?? new Set<string>();
+          set.add(r.uid);
+          allDateRiderMap.set(d.date, set);
+        }
+      }
+    }
+
+    for (const [date, uidSet] of allDateRiderMap) {
+      if (uidSet.size < 2) continue;
+      const hasLegacyParticipant = Array.from(uidSet).some((uid) => legacyUidSet.has(uid));
+      if ((sessionRiders.length < 2 || hasLegacyParticipant) && !coveredCrewDates.has(date)) {
+        allCrewTogetherCount += 1;
+        coveredCrewDates.add(date);
+      }
+      if (selfRider?.stravaConnected && uidSet.has(selfRider.uid)) {
+        const selfUsesFallback =
+          !Array.isArray(selfRider.rideSessions) ||
+          Array.from(uidSet).some((uid) => uid !== selfRider.uid && legacyUidSet.has(uid));
+        if (selfUsesFallback && !coveredSelfDates.has(date)) {
+          myTogetherCount += 1;
+          coveredSelfDates.add(date);
+        }
+      }
+    }
+  }
+
+  let maxPeerCount = 0;
+  for (const c of peerCounts.values()) {
+    if (c > maxPeerCount) maxPeerCount = c;
+  }
+  if (myTogetherCount < maxPeerCount) myTogetherCount = maxPeerCount;
+  if (allCrewTogetherCount < myTogetherCount) allCrewTogetherCount = myTogetherCount;
+
   const myShareOfAllCrewPct =
-    allCrewTogetherCount > 0 ? Math.round((myTogetherCount / allCrewTogetherCount) * 100) : 0;
+    allCrewTogetherCount > 0
+      ? Math.min(100, Math.round((myTogetherCount / allCrewTogetherCount) * 100))
+      : 0;
 
   return {
-    method: 'same_day_fallback',
+    method,
     allCrewTogetherCount,
     myTogetherCount,
     myShareOfAllCrewPct,

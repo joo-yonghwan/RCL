@@ -231,9 +231,11 @@ export function GranFondoTab({
       },
       legend: {
         bottom: 2,
-        textStyle: { color: ct.axis, fontSize: 11 },
+        icon: 'roundRect',
         itemWidth: 10,
         itemHeight: 10,
+        itemGap: 12,
+        textStyle: { color: ct.axis, fontSize: 11 },
       },
       radar: {
         radius: '58%',
@@ -296,6 +298,10 @@ export function GranFondoTab({
       },
       legend: {
         bottom: 2,
+        icon: 'roundRect',
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 12,
         textStyle: { color: ct.axis, fontSize: 11 },
       },
       grid: { left: 46, right: 46, top: 34, bottom: 56 },

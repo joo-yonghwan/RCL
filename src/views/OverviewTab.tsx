@@ -411,7 +411,7 @@ export function OverviewTab({
             <Target className="w-4 h-4 text-[#FC4C02] shrink-0" />
             <MeBadge />
             <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
-              {seasonYear} 연간 목표 & {isCompletedSeason ? '최종 달성 여부' : '성공 가능성'}
+              {seasonYear} 연간 목표 & {isCompletedSeason ? '최종 성공 여부' : '성공 가능성'}
             </h3>
             <MetricInfoButton metricId="goalProbability" onSelect={onSelectMetricInfo} />
           </div>
@@ -464,7 +464,7 @@ export function OverviewTab({
                 key={key}
                 className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-2"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
                     <div className="text-[11px] font-semibold text-[var(--text-muted)]">
                       {label}
@@ -475,24 +475,72 @@ export function OverviewTab({
                       <span className="text-xs font-semibold text-[var(--text-muted)]">{unit}</span>
                     </div>
                   </div>
-                  <div
-                    className={`rounded-xl border px-2.5 py-1 text-right shrink-0 ${probTone}`}
-                  >
-                    <div className="text-[10px] font-bold leading-tight opacity-85">
-                      {isCompleted ? '목표 달성 여부' : `${seasonYear}년 성공 가능성`}
+                  {isCompleted ? (
+                    <div
+                      data-goal-result
+                      aria-label={achieved ? '성공' : '실패'}
+                      className="flex flex-col items-end gap-1 shrink-0"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-base sm:text-lg font-black leading-none tracking-tight whitespace-nowrap ${
+                            achieved
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {achieved ? '성공' : '실패'}
+                        </span>
+                        {achieved ? (
+                          <svg
+                            data-goal-face="smile"
+                            viewBox="0 0 40 40"
+                            aria-hidden="true"
+                            className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 drop-shadow-xs"
+                          >
+                            <circle cx="20" cy="20" r="18.5" fill="#FDE047" stroke="#F59E0B" strokeWidth="2" />
+                            <ellipse cx="11.5" cy="22.5" rx="2.6" ry="1.6" fill="#FB7185" opacity="0.55" />
+                            <ellipse cx="28.5" cy="22.5" rx="2.6" ry="1.6" fill="#FB7185" opacity="0.55" />
+                            <path d="M11.5 17.5 Q14 14 16.5 17.5" fill="none" stroke="#78350F" strokeWidth="2.3" strokeLinecap="round" />
+                            <path d="M23.5 17.5 Q26 14 28.5 17.5" fill="none" stroke="#78350F" strokeWidth="2.3" strokeLinecap="round" />
+                            <path d="M13 23.5 Q20 30.5 27 23.5" fill="none" stroke="#78350F" strokeWidth="2.4" strokeLinecap="round" />
+                          </svg>
+                        ) : (
+                          <svg
+                            data-goal-face="cry"
+                            viewBox="0 0 40 40"
+                            aria-hidden="true"
+                            className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 drop-shadow-xs"
+                          >
+                            <circle cx="20" cy="20" r="18.5" fill="#DBEAFE" stroke="#60A5FA" strokeWidth="2" />
+                            <path d="M11.5 17.5 Q14 19.8 16.5 17.5" fill="none" stroke="#334155" strokeWidth="2.2" strokeLinecap="round" />
+                            <path d="M23.5 17.5 Q26 19.8 28.5 17.5" fill="none" stroke="#334155" strokeWidth="2.2" strokeLinecap="round" />
+                            <path d="M13 20.5 C11.6 22.8 11.4 24.4 13 24.8 C14.6 24.4 14.4 22.8 13 20.5 Z" fill="#38BDF8" />
+                            <path d="M27 20.5 C25.6 22.8 25.4 24.4 27 24.8 C28.6 24.4 28.4 22.8 27 20.5 Z" fill="#38BDF8" />
+                            <path d="M15 28.5 Q20 24.5 25 28.5" fill="none" stroke="#334155" strokeWidth="2.2" strokeLinecap="round" />
+                          </svg>
+                        )}
+                      </div>
+                      <span className="text-[10px] sm:text-[11px] font-medium text-[var(--text-muted)] opacity-65 leading-tight text-right">
+                        {achieved ? '내년에는 더 높은 목표로' : '괜찮아, 이만큼도 충분해'}
+                      </span>
                     </div>
-                    <div className="num text-base sm:text-lg font-black leading-tight whitespace-nowrap">
-                      {isCompleted
-                        ? achieved
-                          ? '달성'
-                          : '미달성'
-                        : prob === null
+                  ) : (
+                    <div
+                      className={`rounded-xl border px-2.5 py-1 text-right shrink-0 ${probTone}`}
+                    >
+                      <div className="text-[10px] font-bold leading-tight opacity-85">
+                        {`${seasonYear}년 성공 가능성`}
+                      </div>
+                      <div className="num text-base sm:text-lg font-black leading-tight whitespace-nowrap">
+                        {prob === null
                           ? '—'
                           : prob === 0
                             ? '알수없음'
                             : `${prob}%`}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
@@ -507,22 +555,20 @@ export function OverviewTab({
 
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)] num">
                   <span>
-                    현재 실적{' '}
+                    {isCompleted ? '최종 실적' : '현재 실적'}{' '}
                     <strong className="text-[var(--text-primary)]">
                       {prefix}
                       {fc.actual.toLocaleString()} {unit}
                     </strong>{' '}
                     ({fc.achievedPct}%)
                   </span>
-                  <span>
-                    {fc.status === 'completed'
-                      ? fc.actual >= fc.goal
-                        ? '목표 달성 완료 🎉'
-                        : '미달성'
-                      : fc.status === 'upcoming'
+                  {!isCompleted && (
+                    <span>
+                      {fc.status === 'upcoming'
                         ? '시작 대기'
                         : `보정 연말 예상 ${prefix}${fc.smoothedProjected.toLocaleString()} ${unit}`}
-                  </span>
+                    </span>
+                  )}
                 </div>
               </div>
             );

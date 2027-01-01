@@ -296,8 +296,15 @@ export function CompareRhythmTab({
         textStyle: { color: ct.tooltipText, fontSize: 12 },
         valueFormatter: (v) => `${Number(v).toLocaleString()} ${unit}`,
       },
-      legend: { bottom: 0, textStyle: { color: ct.axis, fontSize: 11 } },
-      grid: { left: 46, right: 14, top: 16, bottom: 50 },
+      legend: {
+        bottom: 2,
+        icon: 'roundRect',
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 12,
+        textStyle: { color: ct.axis, fontSize: 11 },
+      },
+      grid: { left: 46, right: 14, top: 16, bottom: 56 },
       xAxis: {
         type: 'category',
         data: labels,
@@ -400,10 +407,12 @@ export function CompareRhythmTab({
         },
       },
       legend: {
-        bottom: 0,
-        textStyle: { color: ct.axis, fontSize: 11 },
+        bottom: 2,
+        icon: 'roundRect',
         itemWidth: 10,
         itemHeight: 10,
+        itemGap: 12,
+        textStyle: { color: ct.axis, fontSize: 11 },
       },
       grid: { left: 46, right: 14, top: 16, bottom: 56 },
       xAxis: {
@@ -532,7 +541,14 @@ export function CompareRhythmTab({
         borderColor: ct.tooltipBorder,
         textStyle: { color: ct.tooltipText, fontSize: 12 },
       },
-      legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
+      legend: {
+        bottom: 2,
+        icon: 'roundRect',
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 12,
+        textStyle: { color: ct.axis, fontSize: 11 },
+      },
       radar: {
         radius: '58%',
         center: ['50%', '43%'],
@@ -678,7 +694,14 @@ export function CompareRhythmTab({
         borderColor: ct.tooltipBorder,
         textStyle: { color: ct.tooltipText, fontSize: 12 },
       },
-      legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
+      legend: {
+        bottom: 2,
+        icon: 'roundRect',
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 12,
+        textStyle: { color: ct.axis, fontSize: 11 },
+      },
       radar: {
         radius: '56%',
         center: ['50%', '42%'],
@@ -2100,10 +2123,17 @@ export function CompareRhythmTab({
           .map((peer) => {
             const count = coSummary.peerCounts.get(peer.uid) ?? 0;
             const pctOfAllCrew =
-              allCrewTogetherDays > 0 ? Math.round((count / allCrewTogetherDays) * 100) : 0;
+              allCrewTogetherDays > 0
+                ? Math.min(100, Math.round((count / allCrewTogetherDays) * 100))
+                : 0;
             return { peer, count, pctOfAllCrew };
           })
-          .sort((a, b) => b.count - a.count || b.peer.totals.distanceKm - a.peer.totals.distanceKm);
+          .sort(
+            (a, b) =>
+              Number(b.peer.stravaConnected) - Number(a.peer.stravaConnected) ||
+              b.count - a.count ||
+              b.peer.totals.distanceKm - a.peer.totals.distanceKm
+          );
 
         return (
           <div className="space-y-4">
@@ -2118,11 +2148,17 @@ export function CompareRhythmTab({
                     <MetricInfoButton metricId="coRiding" onSelect={onSelectMetricInfo} />
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">
-                    기준: <strong className="text-[var(--text-primary)]">{selfRider?.name ?? '나'}</strong> ·{' '}
+                    {seasonYear} 시즌 기준:{' '}
+                    <strong className="text-[var(--text-primary)]">{selfRider?.name ?? '나'}</strong> ·{' '}
                     {coSummary.method === 'spacetime'
                       ? '주행 시각 겹침·출발 위치·그룹 라이딩 신호 정밀 매칭'
                       : '같은 날 라이딩 기준 · 크루원 재동기화 시 정밀 매칭 적용'}
                   </p>
+                  {selfRider && !selfRider.stravaConnected && (
+                    <p className="text-[11px] text-[#FC4C02] font-medium mt-0.5">
+                      Strava를 연동·동기화하면 함께 탄 횟수가 자동으로 집계됩니다.
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] num">
                   <span className="px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-semibold whitespace-nowrap">
@@ -2155,16 +2191,22 @@ export function CompareRhythmTab({
                             {peer.name}
                           </span>
                         </div>
-                        <span className="num whitespace-nowrap font-bold text-[var(--text-primary)] shrink-0">
-                          {count}회{' '}
-                          <span className="text-[var(--brand)]">({pctOfAllCrew}%)</span>
-                        </span>
+                        {!peer.stravaConnected ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] border border-[var(--border-color)] text-[10px] font-bold whitespace-nowrap shrink-0">
+                            Strava 미연동
+                          </span>
+                        ) : (
+                          <span className="num whitespace-nowrap font-bold text-[var(--text-primary)] shrink-0">
+                            {count}회{' '}
+                            <span className="text-[var(--brand)]">({pctOfAllCrew}%)</span>
+                          </span>
+                        )}
                       </div>
                       <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all"
                           style={{
-                            width: `${Math.min(100, pctOfAllCrew)}%`,
+                            width: `${peer.stravaConnected ? Math.min(100, pctOfAllCrew) : 0}%`,
                             backgroundColor: peer.color,
                           }}
                         />

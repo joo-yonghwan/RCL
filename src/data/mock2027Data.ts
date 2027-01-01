@@ -860,8 +860,12 @@ function buildMockRideSessions(
     return {
       startEpoch,
       endEpoch: startEpoch + durSec,
-      lat: isGroupRide ? 37.51 : Math.round((37.4 + (((seed + (forceSolo ? 5 : 0)) % 19) * 0.02)) * 100) / 100,
-      lng: isGroupRide ? 127.01 : Math.round((126.85 + (((seed + (forceSolo ? 7 : 0)) % 17) * 0.02)) * 100) / 100,
+      lat: isGroupRide
+        ? 37.51
+        : Math.round((37.4 + (forceSolo ? 0.25 : 0) + ((seed % 19) * 0.02)) * 100) / 100,
+      lng: isGroupRide
+        ? 127.01
+        : Math.round((126.85 + (forceSolo ? 0.25 : 0) + ((seed % 17) * 0.02)) * 100) / 100,
       km: d.km,
       isIndoor: false,
       athleteCount: isGroupRide ? 4 : 1,
@@ -1028,7 +1032,7 @@ export const INITIAL_FEEDBACK: FeedbackItem[] = [
     description: '모바일에서 야라 끝나고 확인할 때 화면이 너무 밝아서 눈이 부십니다.',
     status: 'completed',
     upvoterUids: ['rider-minjae', 'rider-junho', 'rider-doyun', 'rider-seoyeon', 'rider-haeun'],
-    adminNote: 'GNB 우측 라이트/다크 토글 및 자동 저장 적용 완료했습니다!',
+    adminNote: '상단 우측 라이트/다크 토글 및 자동 저장 적용 완료했습니다!',
     createdAt: '2027-04-10',
   },
 ];

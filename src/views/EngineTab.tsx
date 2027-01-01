@@ -33,6 +33,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
   const focusStorageKey = `rcl.engine.focusUid.${currentUser.uid}`;
   const [efMode, setEfMode] = useState<'power' | 'speedHr'>('power');
   const [group, setGroup] = useState<'power' | 'hr' | 'growth'>('power');
+  const [hiddenGrowthUids, setHiddenGrowthUids] = useState<string[]>([]);
   const loadMode: 'pmc' | 're' = group === 'hr' ? 're' : 'pmc';
   const [focusUid, setFocusUid] = useState<string>(() => {
     try {
@@ -63,10 +64,33 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
       .sort((a, b) => (b.sensor.efGrowthPct ?? -99) - (a.sensor.efGrowthPct ?? -99))[0];
   }, [activeRiders]);
 
+  const growthEligibleRiders = useMemo(
+    () =>
+      efMode === 'power'
+        ? activeRiders.filter((r) => r.sensor.hasPower && r.sensor.hasHr)
+        : hrRiders,
+    [activeRiders, efMode, hrRiders]
+  );
+
+  const toggleGrowthUid = (uid: string) => {
+    if (uid === currentUser.uid && growthEligibleRiders.some((r) => r.uid === currentUser.uid)) {
+      return;
+    }
+    setHiddenGrowthUids((prev) => {
+      if (prev.includes(uid)) return prev.filter((id) => id !== uid);
+      const visibleCount = growthEligibleRiders.filter((r) => !prev.includes(r.uid)).length;
+      if (visibleCount <= 1) return prev;
+      return [...prev, uid];
+    });
+  };
+
   // Chart 10: Aerobic Efficiency (EF) Growth Line Chart
   const efChartOption = useMemo<echarts.EChartsOption>(() => {
     const ct = getChartTheme(theme);
-    const list = efMode === 'power' ? powerRiders : hrRiders;
+    const filteredList = growthEligibleRiders.filter(
+      (r) => r.uid === currentUser.uid || !hiddenGrowthUids.includes(r.uid)
+    );
+    const visibleList = filteredList.length > 0 ? filteredList : growthEligibleRiders;
     const xLabels = activeRiders[0]?.weekly.map((w) => w.dateLabel) ?? [];
     const unit = efMode === 'power' ? 'W/bpm' : 'km/h/bpm';
 
@@ -79,8 +103,15 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
         textStyle: { color: ct.tooltipText, fontSize: 12 },
         valueFormatter: (v) => (v === null || v === undefined ? '—' : `${v} ${unit}`),
       },
-      legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
-      grid: { left: 48, right: 16, top: 18, bottom: 56 },
+      legend: {
+        bottom: 2,
+        icon: 'roundRect',
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 12,
+        textStyle: { color: ct.axis, fontSize: 11 },
+      },
+      grid: { left: 48, right: 16, top: 18, bottom: visibleList.length > 4 ? 66 : 56 },
       xAxis: {
         type: 'category',
         data: xLabels,
@@ -93,7 +124,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
         axisLabel: { color: ct.axis, fontSize: 11 },
         splitLine: { lineStyle: { color: ct.grid, type: 'dashed' } },
       },
-      series: list.map((r) => ({
+      series: visibleList.map((r) => ({
         name: r.name,
         type: 'line',
         smooth: 0.3,
@@ -106,7 +137,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
         data: r.weekly.map((w) => (efMode === 'power' ? w.efPower : w.efSpeedHr)),
       })),
     };
-  }, [activeRiders, currentUser.uid, efMode, hrRiders, powerRiders, theme]);
+  }, [activeRiders, currentUser.uid, efMode, growthEligibleRiders, hiddenGrowthUids, theme]);
 
   // Chart 11: CTL / ATL / TSB (PMC) OR Relative Effort (HR)
   const loadChartOption = useMemo<echarts.EChartsOption>(() => {
@@ -122,7 +153,14 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
           borderColor: ct.tooltipBorder,
           textStyle: { color: ct.tooltipText, fontSize: 12 },
         },
-        legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
+        legend: {
+          bottom: 2,
+          icon: 'roundRect',
+          itemWidth: 10,
+          itemHeight: 10,
+          itemGap: 12,
+          textStyle: { color: ct.axis, fontSize: 11 },
+        },
         grid: { left: 42, right: 44, top: 34, bottom: 56 },
         xAxis: {
           type: 'category',
@@ -194,7 +232,14 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
         textStyle: { color: ct.tooltipText, fontSize: 12 },
         valueFormatter: (v) => (v === null ? '—' : `${v} 점`),
       },
-      legend: { bottom: 2, textStyle: { color: ct.axis, fontSize: 11 } },
+      legend: {
+        bottom: 2,
+        icon: 'roundRect',
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 12,
+        textStyle: { color: ct.axis, fontSize: 11 },
+      },
       grid: { left: 42, right: 16, top: 18, bottom: 56 },
       xAxis: {
         type: 'category',
@@ -309,28 +354,50 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
           ))}
         </div>
 
-        {/* Sticky Member Switcher for PMC/RE (unified RiderChip, always self-first) */}
-        {group !== 'growth' && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
-            {activeRiders.map((r) => {
-              const disabled =
-                (loadMode === 'pmc' && !r.sensor.hasPower) ||
-                (loadMode === 're' && !r.sensor.hasHr);
-              const selected = focusRider?.uid === r.uid;
+        {/* Sticky Crew Switcher (unified RiderChip across Power / HR / Growth, always self-first) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
+          {activeRiders.map((r) => {
+            if (group === 'growth') {
+              const eligible =
+                efMode === 'power'
+                  ? r.sensor.hasPower && r.sensor.hasHr
+                  : r.sensor.hasHr;
+              const isSelf = r.uid === currentUser.uid;
+              const disabled = !eligible;
+              const isHidden = !disabled && !isSelf && hiddenGrowthUids.includes(r.uid);
               return (
                 <RiderChip
                   key={r.uid}
                   label={disabled ? `${r.name} (미연결)` : r.name}
                   color={r.color}
-                  selected={selected}
-                  isSelf={r.uid === currentUser.uid}
+                  selected={!disabled && !isHidden}
+                  isSelf={isSelf}
                   disabled={disabled}
-                  onClick={() => setFocusUid(r.uid)}
+                  muted={isHidden}
+                  title={isSelf && !disabled ? '나는 항상 기본 표시됩니다' : undefined}
+                  onClick={() => {
+                    if (!disabled) toggleGrowthUid(r.uid);
+                  }}
                 />
               );
-            })}
-          </div>
-        )}
+            }
+            const disabled =
+              (loadMode === 'pmc' && !r.sensor.hasPower) ||
+              (loadMode === 're' && !r.sensor.hasHr);
+            const selected = focusRider?.uid === r.uid;
+            return (
+              <RiderChip
+                key={r.uid}
+                label={disabled ? `${r.name} (미연결)` : r.name}
+                color={r.color}
+                selected={selected}
+                isSelf={r.uid === currentUser.uid}
+                disabled={disabled}
+                onClick={() => setFocusUid(r.uid)}
+              />
+            );
+          })}
+        </div>
       </div>
 
       {/* Chart 10: Aerobic Efficiency (EF) Growth Curve */}
