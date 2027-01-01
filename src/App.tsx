@@ -908,9 +908,38 @@ export function App() {
   }, []);
 
   const handlePullRefresh = useCallback(async () => {
+    // 1) Check if a newer frontend bundle was deployed (useful in mobile PWA standalone mode)
+    try {
+      const curScript = document.querySelector('script[type="module"][src*="/assets/"]');
+      const curSrc = curScript?.getAttribute('src') || '';
+      if (curSrc) {
+        const htmlRes = await fetch(`/?_ptr=${Date.now()}`, { cache: 'no-store' });
+        if (htmlRes.ok) {
+          const html = await htmlRes.text();
+          const match = html.match(/src="(\/assets\/index-[^"]+\.js)"/);
+          if (match && match[1] && match[1] !== curSrc) {
+            window.location.reload();
+            return;
+          }
+        }
+      }
+    } catch {
+      // non-fatal; continue with data refresh
+    }
+
+    // 2) Refresh Firestore live data & trigger Strava auto-refresh if eligible
     if (fbUser && isCrewApproved && !previewMode) {
       await refreshLiveData();
-      api.autoRefreshStrava().catch(() => {});
+      api
+        .autoRefreshStrava()
+        .then((res) => {
+          if (Array.isArray(res?.triggeredUids) && res.triggeredUids.length > 0) {
+            window.setTimeout(() => {
+              refreshLiveData().catch(() => {});
+            }, 3000);
+          }
+        })
+        .catch(() => {});
     }
     setTabReloadKey((k) => k + 1);
     setNoticeCheckTick((t) => t + 1);

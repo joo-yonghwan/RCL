@@ -20,8 +20,8 @@ import {
 import type { SeasonYear, TabId, ThemeMode } from '../types';
 
 const SEASON_OPTIONS: SeasonYear[] = [2027, 2026, 2025];
-const PULL_THRESHOLD_PX = 64;
-const PULL_MAX_PX = 104;
+const PULL_THRESHOLD_PX = 54;
+const PULL_MAX_PX = 96;
 
 interface ShellProps {
   activeTab: TabId;
@@ -71,6 +71,7 @@ export function Shell({
   const seasonMenuRef = useRef<HTMLDivElement | null>(null);
   const [pullPx, setPullPx] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshDone, setRefreshDone] = useState(false);
   const pullStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const pullPxRef = useRef(0);
   const isRefreshingRef = useRef(false);
@@ -78,6 +79,14 @@ export function Shell({
   onPullRefreshRef.current = onPullRefresh;
 
   useEffect(() => {
+    const getScrollTop = (): number =>
+      Math.max(
+        window.scrollY || 0,
+        document.scrollingElement?.scrollTop || 0,
+        document.documentElement.scrollTop || 0,
+        document.body.scrollTop || 0
+      );
+
     const isScrollableAncestor = (el: EventTarget | null): boolean => {
       let node = el as HTMLElement | null;
       while (node && node !== document.body && node !== document.documentElement) {
@@ -86,7 +95,7 @@ export function Shell({
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
         const style = window.getComputedStyle(node);
         const overflowY = style.overflowY;
-        if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollTop > 0) {
+        if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollTop > 2) {
           return true;
         }
         node = node.parentElement;
@@ -100,8 +109,7 @@ export function Shell({
         pullStartRef.current = null;
         return;
       }
-      const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
-      if (scrollTop > 1 || isScrollableAncestor(e.target)) {
+      if (getScrollTop() > 4 || isScrollableAncestor(e.target)) {
         pullStartRef.current = null;
         return;
       }
@@ -117,9 +125,11 @@ export function Shell({
       const dy = t.clientY - start.y;
 
       if (!start.active) {
-        if (dy < 8) return;
-        const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
-        if (scrollTop > 1 || Math.abs(dx) * 1.25 > dy) {
+        if (dy < 6) {
+          if (dy < -8) pullStartRef.current = null;
+          return;
+        }
+        if (getScrollTop() > 4 || Math.abs(dx) * 1.15 > dy) {
           pullStartRef.current = null;
           return;
         }
@@ -131,9 +141,23 @@ export function Shell({
         setPullPx(0);
         return;
       }
-      const damped = Math.min(PULL_MAX_PX, Math.round(dy * 0.48));
+
+      // Prevent native iOS rubber-banding / Android browser hijack while actively pulling at top
+      if (e.cancelable && getScrollTop() <= 4) {
+        e.preventDefault();
+      }
+
+      const damped = Math.min(PULL_MAX_PX, Math.round(dy * 0.55));
       pullPxRef.current = damped;
       setPullPx(damped);
+    };
+
+    const cancelPull = () => {
+      pullStartRef.current = null;
+      if (!isRefreshingRef.current && pullPxRef.current > 0) {
+        pullPxRef.current = 0;
+        setPullPx(0);
+      }
     };
 
     const finishPull = async () => {
@@ -150,6 +174,7 @@ export function Shell({
       if (dist >= PULL_THRESHOLD_PX && !isRefreshingRef.current && onPullRefreshRef.current) {
         isRefreshingRef.current = true;
         setIsRefreshing(true);
+        setRefreshDone(false);
         pullPxRef.current = PULL_THRESHOLD_PX;
         setPullPx(PULL_THRESHOLD_PX);
         const startedAt = Date.now();
@@ -159,12 +184,16 @@ export function Shell({
           // ignore refresh errors
         } finally {
           const elapsed = Date.now() - startedAt;
-          const remain = Math.max(0, 650 - elapsed);
+          const remain = Math.max(0, 600 - elapsed);
           window.setTimeout(() => {
-            isRefreshingRef.current = false;
             setIsRefreshing(false);
-            pullPxRef.current = 0;
-            setPullPx(0);
+            setRefreshDone(true);
+            window.setTimeout(() => {
+              isRefreshingRef.current = false;
+              setRefreshDone(false);
+              pullPxRef.current = 0;
+              setPullPx(0);
+            }, 500);
           }, remain);
         }
       } else {
@@ -174,14 +203,14 @@ export function Shell({
     };
 
     window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
     window.addEventListener('touchend', finishPull, { passive: true });
-    window.addEventListener('touchcancel', finishPull, { passive: true });
+    window.addEventListener('touchcancel', cancelPull, { passive: true });
     return () => {
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', finishPull);
-      window.removeEventListener('touchcancel', finishPull);
+      window.removeEventListener('touchcancel', cancelPull);
     };
   }, []);
 
@@ -205,37 +234,49 @@ export function Shell({
     };
   }, [seasonMenuOpen]);
 
-  const showPullIndicator = isRefreshing || pullPx >= 12;
+  const showPullIndicator = isRefreshing || refreshDone || pullPx >= 10;
   const pullProgress = Math.min(1, pullPx / PULL_THRESHOLD_PX);
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-page)] text-[var(--text-primary)]">
-      {/* Global Mobile Pull-to-Refresh Hourglass Indicator */}
+      {/* Global Mobile Pull-to-Refresh Indicator */}
       {showPullIndicator && (
         <div
           aria-live="polite"
           className="fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-transform duration-150"
           style={{
-            top: `calc(3.75rem + env(safe-area-inset-top) + ${Math.round(pullProgress * 18)}px)`,
+            top: `calc(3.75rem + env(safe-area-inset-top) + ${Math.round(pullProgress * 16)}px)`,
           }}
         >
           <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-[#FC4C02]/35 bg-[var(--bg-card)]/95 backdrop-blur-md shadow-xl text-xs font-bold text-[var(--text-primary)] whitespace-nowrap">
-            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#FC4C02]/15 text-[#FC4C02]">
-              <Hourglass
-                className={`w-3.5 h-3.5 ${isRefreshing ? 'rcl-hourglass-spin' : ''}`}
-                style={
-                  !isRefreshing
-                    ? { transform: `rotate(${Math.round(pullProgress * 180)}deg)` }
-                    : undefined
-                }
-              />
+            <span
+              className={`inline-flex items-center justify-center w-6 h-6 rounded-full ${
+                refreshDone
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-[#FC4C02]/15 text-[#FC4C02]'
+              }`}
+            >
+              {refreshDone ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Hourglass
+                  className={`w-3.5 h-3.5 ${isRefreshing ? 'rcl-hourglass-spin' : ''}`}
+                  style={
+                    !isRefreshing
+                      ? { transform: `rotate(${Math.round(pullProgress * 180)}deg)` }
+                      : undefined
+                  }
+                />
+              )}
             </span>
             <span>
-              {isRefreshing
-                ? '최신 기록 불러오는 중...'
-                : pullPx >= PULL_THRESHOLD_PX
-                  ? '놓으면 새로고침'
-                  : '당겨서 새로고침'}
+              {refreshDone
+                ? '새로고침 완료'
+                : isRefreshing
+                  ? '최신 기록 불러오는 중...'
+                  : pullPx >= PULL_THRESHOLD_PX
+                    ? '놓으면 새로고침'
+                    : '당겨서 새로고침'}
             </span>
           </div>
         </div>
