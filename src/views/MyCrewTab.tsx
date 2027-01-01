@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bike,
   Calendar,
@@ -84,18 +84,42 @@ function formatAllTimeRecordLine(rider: RiderProfile): string {
 }
 
 /**
+ * Returns true when both self and peer are Strava-connected and they have zero
+ * cumulative verified co-rides across 2025~2027 (so the peer cannot be selected).
+ * Strava-unconnected peers remain selectable until they connect Strava.
+ */
+export function isPeerBlockedByCoRide(
+  selfRider: RiderProfile | undefined,
+  peer: RiderProfile,
+  coRidesSince2025ByUid?: Record<string, number>
+): boolean {
+  if (!selfRider || selfRider.uid === peer.uid) return false;
+  if (!selfRider.stravaConnected || !peer.stravaConnected) return false;
+  if (!coRidesSince2025ByUid) return false;
+  return (coRidesSince2025ByUid[peer.uid] ?? 0) <= 0;
+}
+
+/**
  * Computes the default crew selection (up to 9 peers = 10 including self) when the user has not saved a custom selection yet:
  * Sorted by verified co-riding count with me, then pack ride count, then season distance.
  */
 export function computeDefaultTop5Crew(
   allRiders: RiderProfile[],
-  currentUserUid: string
+  currentUserUid: string,
+  coRidesSince2025ByUid?: Record<string, number>
 ): { selectedUids: string[]; reasonText: string } {
   const selfRider = allRiders.find((r) => r.uid === currentUserUid);
-  const peers = allRiders.filter((r) => r.shareInCrew && r.uid !== currentUserUid);
+  const peers = allRiders.filter(
+    (r) =>
+      r.shareInCrew &&
+      r.uid !== currentUserUid &&
+      !isPeerBlockedByCoRide(selfRider, r, coRidesSince2025ByUid)
+  );
 
   const scored = peers.map((peer) => {
-    const coRides = computeCoRideCount(selfRider, peer);
+    const coRides = coRidesSince2025ByUid
+      ? coRidesSince2025ByUid[peer.uid] ?? computeCoRideCount(selfRider, peer)
+      : computeCoRideCount(selfRider, peer);
     const packRides = computePackRideCount(peer);
     return { peer, coRides, packRides };
   });
@@ -110,8 +134,8 @@ export function computeDefaultTop5Crew(
 
   const reasonText =
     peers.length === 0
-      ? '아직 다른 크루원이 없습니다. 크루원이 합류하면 여기에서 본인을 포함해 최대 10명까지 선택할 수 있습니다.'
-      : `초기 기본 선택 근거: 나와 시간·코스가 겹쳐 함께 달린 합동·팩 라이딩 횟수가 많은 순서로 TOP ${topPeers.length}명이 자동 선택되었습니다. 원하는 크루원(본인 포함 최대 10명)을 선택 후 하단의 [내 크루 저장] 버튼을 눌러주세요.`;
+      ? '아직 선택 가능한 다른 크루원이 없습니다. 2025년 이후 함께 라이딩한 크루원(또는 Strava 미연동 크루원)을 본인 포함 최대 10명까지 선택할 수 있습니다.'
+      : `초기 기본 선택 근거: 2025년 이후 나와 시간·코스가 겹쳐 함께 달린 합동·팩 라이딩 횟수가 많은 순서로 TOP ${topPeers.length}명이 자동 선택되었습니다. 원하는 크루원(본인 포함 최대 10명)을 선택 후 하단의 [내 크루 저장] 버튼을 눌러주세요.`;
 
   return { selectedUids: topPeers, reasonText };
 }
@@ -120,6 +144,7 @@ interface MyCrewTabProps {
   allRiders: RiderProfile[];
   currentUser: RiderProfile;
   seasonYear: SeasonYear;
+  coRidesSince2025ByUid: Record<string, number>;
   savedSelectedUids: string[];
   hasSavedSelection: boolean;
   onSaveCrewSelection: (selectedUids: string[]) => Promise<void> | void;
@@ -132,6 +157,7 @@ export function MyCrewTab({
   allRiders,
   currentUser,
   seasonYear,
+  coRidesSince2025ByUid,
   savedSelectedUids,
   hasSavedSelection,
   onSaveCrewSelection,
@@ -140,8 +166,8 @@ export function MyCrewTab({
   onOpenSettings,
 }: MyCrewTabProps) {
   const defaultTop5 = useMemo(
-    () => computeDefaultTop5Crew(allRiders, currentUser.uid),
-    [allRiders, currentUser.uid]
+    () => computeDefaultTop5Crew(allRiders, currentUser.uid, coRidesSince2025ByUid),
+    [allRiders, currentUser.uid, coRidesSince2025ByUid]
   );
 
   const effectiveInitialSelection = useMemo(
@@ -151,16 +177,37 @@ export function MyCrewTab({
 
   const [draftSelected, setDraftSelected] = useState<string[]>(effectiveInitialSelection);
   const [sortBy, setSortBy] = useState<
-    'coRide' | 'selected' | 'distance' | 'elevation' | 'tenure' | 'name'
-  >('coRide');
+    'selected' | 'coRide' | 'joined' | 'distance' | 'elevation' | 'tenure' | 'name'
+  >('selected');
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const selfNeedsSync =
     !currentUser.stravaConnected ||
     (currentUser.stravaConnected &&
       currentUser.totals.rides === 0 &&
       !Array.isArray(currentUser.rideSessions));
+
+  const showToast = (msg: string, durationMs = 2800) => {
+    setNotice(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setNotice(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleSyncClick = async () => {
     if (!currentUser.stravaConnected || !onSyncStrava) {
       onOpenSettings?.();
@@ -169,11 +216,9 @@ export function MyCrewTab({
     try {
       setSyncing(true);
       await onSyncStrava();
-      setNotice('Strava 동기화를 요청했습니다.');
-      window.setTimeout(() => setNotice(null), 2600);
+      showToast('Strava 동기화를 요청했습니다.', 2600);
     } catch {
-      setNotice('동기화 중 오류가 발생했습니다. 설정에서 다시 시도해 주세요.');
-      window.setTimeout(() => setNotice(null), 3200);
+      showToast('동기화 중 오류가 발생했습니다. 설정에서 다시 시도해 주세요.', 3200);
     } finally {
       setSyncing(false);
     }
@@ -197,17 +242,23 @@ export function MyCrewTab({
   const peers = useMemo(() => {
     const others = allRiders.filter((r) => r.shareInCrew && r.uid !== currentUser.uid);
     return others
-      .map((peer) => {
+      .map((peer, idx) => {
         const coRides = computeCoRideCount(currentUser, peer);
         const packRides = computePackRideCount(peer);
         const tenureYears = computeTenureYearsValue(peer.stravaFirstRideAt, peer.stravaLastRideAt) ?? -1;
-        return { peer, coRides, packRides, tenureYears };
+        const parsedJoinMs = peer.createdAt ? Date.parse(peer.createdAt) : Number.NaN;
+        const joinTs = Number.isFinite(parsedJoinMs) ? parsedJoinMs : Number.MAX_SAFE_INTEGER;
+        const blockedByCoRide = isPeerBlockedByCoRide(currentUser, peer, coRidesSince2025ByUid);
+        return { peer, coRides, packRides, tenureYears, joinTs, joinFallbackIdx: idx, blockedByCoRide };
       })
       .sort((a, b) => {
         if (sortBy === 'selected') {
           const aSel = selectedSet.has(a.peer.uid) ? 1 : 0;
           const bSel = selectedSet.has(b.peer.uid) ? 1 : 0;
           if (bSel !== aSel) return bSel - aSel;
+        } else if (sortBy === 'joined') {
+          if (a.joinTs !== b.joinTs) return a.joinTs - b.joinTs;
+          if (a.joinFallbackIdx !== b.joinFallbackIdx) return a.joinFallbackIdx - b.joinFallbackIdx;
         } else if (sortBy === 'distance') {
           const diff = (b.peer.totals.distanceKm || 0) - (a.peer.totals.distanceKm || 0);
           if (diff !== 0) return diff;
@@ -224,7 +275,7 @@ export function MyCrewTab({
         if (b.packRides !== a.packRides) return b.packRides - a.packRides;
         return (b.peer.totals.distanceKm || 0) - (a.peer.totals.distanceKm || 0);
       });
-  }, [allRiders, currentUser, selectedSet, sortBy]);
+  }, [allRiders, coRidesSince2025ByUid, currentUser, selectedSet, sortBy]);
 
   const isDirty = useMemo(() => {
     const aSel = [...draftSelected].sort().join(',');
@@ -232,22 +283,21 @@ export function MyCrewTab({
     return aSel !== bSel || !hasSavedSelection;
   }, [draftSelected, effectiveInitialSelection, hasSavedSelection]);
 
-  const showToast = (msg: string) => {
-    setNotice(msg);
-    setTimeout(() => setNotice(null), 2600);
-  };
-
-  const toggleSelect = (uid: string) => {
-    setDraftSelected((prev) => {
-      if (prev.includes(uid)) {
-        return prev.filter((id) => id !== uid);
-      }
-      if (prev.length >= MAX_CREW_SELECTION) {
-        showToast(`본인 포함 최대 ${MAX_CREW_SELECTION + 1}명(크루원 ${MAX_CREW_SELECTION}명)까지만 선택할 수 있습니다.`);
-        return prev;
-      }
-      return [...prev, uid];
-    });
+  const toggleSelect = (peer: RiderProfile, blockedByCoRide: boolean) => {
+    const uid = peer.uid;
+    if (draftSelected.includes(uid)) {
+      setDraftSelected((prev) => prev.filter((id) => id !== uid));
+      return;
+    }
+    if (blockedByCoRide) {
+      showToast('2025년 이후 나와 함께 라이딩한 기록이 없어 내 크루로 선택할 수 없습니다.', 3200);
+      return;
+    }
+    if (draftSelected.length >= MAX_CREW_SELECTION) {
+      showToast(`본인 포함 최대 ${MAX_CREW_SELECTION + 1}명(크루원 ${MAX_CREW_SELECTION}명)까지만 선택할 수 있습니다.`);
+      return;
+    }
+    setDraftSelected((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
   };
 
   const handleSave = async () => {
@@ -286,7 +336,7 @@ export function MyCrewTab({
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              여기서 선택한 <strong className="text-[var(--text-primary)]">본인 포함 최대 10명(다른 크루원 최대 9명)</strong>이 오버뷰 · 비교·리듬 · 엔진 메뉴에 표시됩니다. (Strava 미연동 크루원은 연동 완료 후 오버뷰에 자동 표시)
+              여기서 선택한 <strong className="text-[var(--text-primary)]">본인 포함 최대 10명(다른 크루원 최대 9명)</strong>이 오버뷰 · 비교·리듬 · 엔진 메뉴에 표시됩니다. (2025년 이후 함께 라이딩한 크루원 및 Strava 미연동 크루원 선택 가능)
             </p>
           </div>
 
@@ -320,8 +370,9 @@ export function MyCrewTab({
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {(
               [
-                { id: 'coRide', label: '함께 탄 순' },
                 { id: 'selected', label: '선택됨 우선' },
+                { id: 'coRide', label: '함께 탄 순' },
+                { id: 'joined', label: 'RCL 가입 순' },
                 { id: 'distance', label: '누적 거리 순' },
                 { id: 'elevation', label: '획득고도 순' },
                 { id: 'tenure', label: '구력 순' },
@@ -548,7 +599,7 @@ export function MyCrewTab({
             </p>
           </section>
         ) : (
-          peers.map(({ peer, coRides }) => {
+          peers.map(({ peer, coRides, blockedByCoRide }) => {
             const isSelected = selectedSet.has(peer.uid);
             return (
               <div
@@ -583,15 +634,18 @@ export function MyCrewTab({
 
                   <button
                     type="button"
-                    onClick={() => toggleSelect(peer.uid)}
+                    aria-disabled={!isSelected && blockedByCoRide ? true : undefined}
+                    onClick={() => toggleSelect(peer, blockedByCoRide)}
                     className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                       isSelected
                         ? 'bg-[#FC4C02] text-white border-transparent'
-                        : 'bg-[var(--bg-page)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[#FC4C02]/50'
+                        : blockedByCoRide
+                          ? 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)] opacity-65'
+                          : 'bg-[var(--bg-page)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[#FC4C02]/50'
                     }`}
                   >
                     {isSelected && <Check className="w-3.5 h-3.5" />}
-                    <span>{isSelected ? '비교 선택됨' : '비교 선택'}</span>
+                    <span>{isSelected ? '내 크루로 선택함' : '크루 선택하기'}</span>
                   </button>
                 </div>
 

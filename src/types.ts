@@ -156,6 +156,7 @@ export interface RiderProfile {
   hasSavedGoalsByYear?: Partial<Record<SeasonYear, boolean>>;
   shareInCrew: boolean;
   shareWkg: boolean;
+  createdAt?: string;
   lastSyncedAt: string;
   cacheExpiresAt: string;
   goals2027: {

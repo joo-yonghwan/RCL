@@ -88,14 +88,21 @@ function sessionDateKey(startEpoch: number): string {
   return `${y}-${m}-${day}`;
 }
 
+export interface CoRideRiderInput {
+  uid: string;
+  stravaConnected: boolean;
+  rideSessions?: RideSessionFingerprint[];
+  daily: { date: string; km?: number; count?: number }[];
+}
+
 /**
  * Counts verified co-rides between two riders.
  * Uses spacetime session matching when both riders have `rideSessions` synced;
  * falls back to legacy same-day check only when session fingerprints are not yet synced.
  */
 export function computeVerifiedCoRideCount(
-  selfRider: RiderProfile | undefined,
-  peer: RiderProfile
+  selfRider: CoRideRiderInput | undefined,
+  peer: CoRideRiderInput
 ): { count: number; method: 'spacetime' | 'same_day_fallback' } {
   if (
     !selfRider ||

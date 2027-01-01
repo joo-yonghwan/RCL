@@ -78,7 +78,13 @@ import type {
 import { CompareRhythmTab } from './views/CompareRhythmTab';
 import { EngineTab } from './views/EngineTab';
 import { GranFondoTab } from './views/GranFondoTab';
-import { computeDefaultTop5Crew, MAX_CREW_SELECTION, MyCrewTab } from './views/MyCrewTab';
+import { computeVerifiedCoRideCount, type CoRideRiderInput } from './utils/coRiding';
+import {
+  computeDefaultTop5Crew,
+  isPeerBlockedByCoRide,
+  MAX_CREW_SELECTION,
+  MyCrewTab,
+} from './views/MyCrewTab';
 import { MyRideTab } from './views/MyRideTab';
 import { OverviewTab } from './views/OverviewTab';
 
@@ -223,6 +229,7 @@ function buildEmptyRiderFromUserDoc(
     hasSavedGoalsByYear,
     shareInCrew: u.shareInCrew !== false,
     shareWkg: Boolean(u.shareWkg),
+    createdAt: typeof u.createdAt === 'string' ? u.createdAt : undefined,
     lastSyncedAt: String(u.lastSyncedAt || '미연동'),
     cacheExpiresAt: String(u.cacheExpiresAt || ''),
     goals2027: {
@@ -1079,20 +1086,116 @@ export function App() {
     ? Boolean(currentUser.hasSavedCrewSelection)
     : previewCrewState.hasSaved;
 
+  // Cumulative verified co-ride count with currentUser across 2025, 2026, and 2027
+  const coRidesSince2025ByUid = useMemo<Record<string, number>>(() => {
+    const totals: Record<string, number> = {};
+    const seasons: SeasonYear[] = [2025, 2026, 2027];
+
+    const buildLiveInput = (uid: string, yr: SeasonYear): CoRideRiderInput => {
+      const userDoc = liveUserDocs[uid];
+      const summary = liveSummaryDocs[`${yr}_${uid}`];
+      return {
+        uid,
+        stravaConnected: Boolean(userDoc?.stravaConnected),
+        rideSessions: Array.isArray(summary?.rideSessions)
+          ? (summary.rideSessions as RideSessionFingerprint[])
+          : undefined,
+        daily: Array.isArray(summary?.daily)
+          ? (summary.daily as { date: string; km?: number; count?: number }[])
+          : [],
+      };
+    };
+
+    for (const peer of effectiveRiders) {
+      if (peer.uid === currentUser.uid) continue;
+      let sum = 0;
+      for (const yr of seasons) {
+        if (isLiveMode) {
+          const selfIn = buildLiveInput(currentUser.uid, yr);
+          const peerIn = buildLiveInput(peer.uid, yr);
+          sum += computeVerifiedCoRideCount(selfIn, peerIn).count;
+        } else {
+          const pool =
+            yr === 2025 ? INITIAL_RIDERS_2025 : yr === 2026 ? INITIAL_RIDERS_2026 : INITIAL_RIDERS;
+          const selfIn = pool.find((r) => r.uid === currentUser.uid);
+          const peerIn = pool.find((r) => r.uid === peer.uid);
+          if (selfIn && peerIn) {
+            sum += computeVerifiedCoRideCount(selfIn, peerIn).count;
+          }
+        }
+      }
+      totals[peer.uid] = sum;
+    }
+    return totals;
+  }, [currentUser.uid, effectiveRiders, isLiveMode, liveSummaryDocs, liveUserDocs]);
+
   const effectiveSelectedCrewUids = useMemo<string[]>(() => {
+    const riderByUid = new Map(effectiveRiders.map((r) => [r.uid, r]));
     if (effectiveHasSavedCrewSelection) {
       const raw = isLiveMode ? currentUser.selectedCrewUids ?? [] : previewCrewState.selectedUids;
       return raw
-        .filter((id) => id !== currentUser.uid && effectiveRiders.some((r) => r.uid === id))
+        .filter((id) => {
+          if (id === currentUser.uid) return false;
+          const peer = riderByUid.get(id);
+          if (!peer) return false;
+          return !isPeerBlockedByCoRide(currentUser, peer, coRidesSince2025ByUid);
+        })
         .slice(0, MAX_CREW_SELECTION);
     }
-    return computeDefaultTop5Crew(effectiveRiders, currentUser.uid).selectedUids;
+    return computeDefaultTop5Crew(effectiveRiders, currentUser.uid, coRidesSince2025ByUid).selectedUids;
   }, [
-    currentUser.selectedCrewUids,
-    currentUser.uid,
+    coRidesSince2025ByUid,
+    currentUser,
     effectiveHasSavedCrewSelection,
     effectiveRiders,
     isLiveMode,
+    previewCrewState.selectedUids,
+  ]);
+
+  // Auto-persist deselection if a previously selected Strava-unconnected peer connects Strava
+  // and has 0 cumulative co-rides with currentUser since 2025.
+  const lastAutoPruneKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!effectiveHasSavedCrewSelection || !currentUser.stravaConnected) return;
+    if (isLiveMode && (!liveUsersLoaded || Object.keys(liveSummaryDocs).length === 0)) return;
+
+    const raw = isLiveMode ? currentUser.selectedCrewUids ?? [] : previewCrewState.selectedUids;
+    if (raw.length === 0) return;
+
+    const riderByUid = new Map(effectiveRiders.map((r) => [r.uid, r]));
+    const pruned = raw
+      .filter((id) => {
+        if (id === currentUser.uid) return false;
+        const peer = riderByUid.get(id);
+        if (!peer) return true;
+        return !isPeerBlockedByCoRide(currentUser, peer, coRidesSince2025ByUid);
+      })
+      .slice(0, MAX_CREW_SELECTION);
+
+    if (pruned.length === raw.length) return;
+    const pruneKey = `${currentUser.uid}:${raw.join(',')}->${pruned.join(',')}`;
+    if (lastAutoPruneKeyRef.current === pruneKey) return;
+    lastAutoPruneKeyRef.current = pruneKey;
+
+    if (isLiveMode) {
+      api.updateProfile({ selectedCrewUids: pruned }).catch(() => {});
+    } else {
+      const next = { selectedUids: pruned, hasSaved: true };
+      setPreviewCrewState(next);
+      try {
+        localStorage.setItem('rcl.preview.crewSelection', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    }
+  }, [
+    coRidesSince2025ByUid,
+    currentUser,
+    effectiveHasSavedCrewSelection,
+    effectiveRiders,
+    isLiveMode,
+    liveSummaryDocs,
+    liveUsersLoaded,
     previewCrewState.selectedUids,
   ]);
 
@@ -1107,8 +1210,14 @@ export function App() {
   }, [currentUser, effectiveRiders, effectiveSelectedCrewUids]);
 
   const handleSaveCrewSelection = async (selectedUids: string[]) => {
+    const riderByUid = new Map(effectiveRiders.map((r) => [r.uid, r]));
     const cleanSelected = selectedUids
-      .filter((id) => id !== currentUser.uid)
+      .filter((id) => {
+        if (id === currentUser.uid) return false;
+        const peer = riderByUid.get(id);
+        if (!peer) return false;
+        return !isPeerBlockedByCoRide(currentUser, peer, coRidesSince2025ByUid);
+      })
       .slice(0, MAX_CREW_SELECTION);
     if (isLiveMode) {
       if (!(await ensureSignedInForWrite())) return;
@@ -1889,6 +1998,7 @@ export function App() {
               allRiders={effectiveRiders}
               currentUser={currentUser}
               seasonYear={seasonYear}
+              coRidesSince2025ByUid={coRidesSince2025ByUid}
               savedSelectedUids={effectiveSelectedCrewUids}
               hasSavedSelection={effectiveHasSavedCrewSelection}
               onSaveCrewSelection={handleSaveCrewSelection}
