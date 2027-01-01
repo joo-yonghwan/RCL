@@ -829,7 +829,7 @@ export function CompareRhythmTab({
               );
             })}
             <span className="num text-[10px] font-semibold text-[var(--text-muted)] px-1.5 whitespace-nowrap shrink-0">
-              {selectedUids.length}/{MAX_STYLE_COMPARE}명
+              {selectedRiders.length}/{Math.min(MAX_STYLE_COMPARE, activeRiders.length)}명
             </span>
           </div>
         )}
