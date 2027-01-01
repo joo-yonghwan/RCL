@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   collection,
   doc,
+  getDocFromServer,
+  getDocsFromServer,
   onSnapshot,
   query,
   setDoc,
@@ -548,6 +550,153 @@ export function App() {
     };
   }, [fbUser, isCrewApproved, liveRole]);
 
+  const [tabReloadKey, setTabReloadKey] = useState(0);
+  const lastAutoSyncTriggerRef = useRef<number>(0);
+  const lastFocusRefreshRef = useRef<number>(0);
+
+  const refreshLiveData = useCallback(async () => {
+    if (!fbUser || !isCrewApproved) return;
+    try {
+      const [
+        usersRes,
+        summariesRes,
+        privRes,
+        gfRes,
+        rsvpsRes,
+        resultsRes,
+        fbRes,
+      ] = await Promise.allSettled([
+        getDocsFromServer(query(collection(db, 'users'), where('crewMember', '==', true))),
+        getDocsFromServer(collection(db, 'seasonSummaries')),
+        getDocFromServer(doc(db, 'userPrivateSettings', fbUser.uid)),
+        getDocsFromServer(collection(db, 'granFondos')),
+        getDocsFromServer(collection(db, 'granFondoRsvps')),
+        getDocsFromServer(collection(db, 'granFondoResults')),
+        getDocsFromServer(collection(db, 'featureRequests')),
+      ]);
+
+      if (usersRes.status === 'fulfilled') {
+        const next: Record<string, Record<string, unknown>> = {};
+        usersRes.value.docs.forEach((d) => {
+          next[d.id] = d.data();
+        });
+        setLiveUserDocs(next);
+        setLiveUsersLoaded(true);
+      }
+
+      if (summariesRes.status === 'fulfilled') {
+        const next: Record<string, Record<string, unknown>> = {};
+        summariesRes.value.docs.forEach((d) => {
+          const data = d.data();
+          if (data.uid) {
+            const yr = d.id.startsWith('2026_')
+              ? 2026
+              : d.id.startsWith('2027_')
+                ? 2027
+                : Number(data.season) === 2026
+                  ? 2026
+                  : 2027;
+            next[`${yr}_${String(data.uid)}`] = data;
+          }
+        });
+        setLiveSummaryDocs(next);
+      }
+
+      if (privRes.status === 'fulfilled') {
+        if (privRes.value.exists()) {
+          const d = privRes.value.data();
+          setLiveMyPrivate({
+            weightKg: typeof d.weightKg === 'number' ? d.weightKg : null,
+            ftpWatts: typeof d.ftpWatts === 'number' ? d.ftpWatts : null,
+            maxHr: typeof d.maxHr === 'number' ? d.maxHr : null,
+          });
+        } else {
+          setLiveMyPrivate({});
+        }
+      }
+
+      if (gfRes.status === 'fulfilled') {
+        const list = gfRes.value.docs
+          .map((d) => d.data() as Omit<GranFondoEvent, 'rsvps' | 'results'>)
+          .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+        setLiveGfDocs(list);
+      }
+
+      if (rsvpsRes.status === 'fulfilled') {
+        setLiveRsvps(
+          rsvpsRes.value.docs.map((d) => {
+            const data = d.data();
+            return {
+              eventId: String(data.eventId),
+              uid: String(data.ownerId),
+              courseId: String(data.courseId),
+              attending: Boolean(data.attending),
+              targetTimeMin: Number(data.targetTimeMin) || 300,
+            };
+          })
+        );
+      }
+
+      if (resultsRes.status === 'fulfilled') {
+        setLiveResults(
+          resultsRes.value.docs.map((d) => d.data() as GranFondoResult & { eventId: string })
+        );
+      }
+
+      if (fbRes.status === 'fulfilled') {
+        setLiveFeedback(fbRes.value.docs.map((d) => d.data() as FeedbackItem));
+      }
+
+      if (liveRole === 'admin') {
+        api
+          .listPendingUsers()
+          .then((res) => setPendingUsers(res.pending))
+          .catch(() => {});
+      }
+
+      // Throttled background Strava refresh check (2 min client / 15 min server cooldown)
+      const now = Date.now();
+      if (now - lastAutoSyncTriggerRef.current > 2 * 60 * 1000) {
+        lastAutoSyncTriggerRef.current = now;
+        api.autoRefreshStrava().catch(() => {});
+      }
+    } catch {
+      // non-fatal; realtime onSnapshot listeners remain active
+    }
+  }, [fbUser, isCrewApproved, liveRole]);
+
+  // Reload fresh server values every time a tab/page loads or season changes
+  useEffect(() => {
+    if (!fbUser || !isCrewApproved || previewMode) return;
+    refreshLiveData();
+  }, [activeTab, tabReloadKey, seasonYear, fbUser, isCrewApproved, previewMode, refreshLiveData]);
+
+  // Also refresh when returning to the app/tab from background
+  useEffect(() => {
+    if (!fbUser || !isCrewApproved || previewMode) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastFocusRefreshRef.current < 10_000) return;
+      lastFocusRefreshRef.current = now;
+      refreshLiveData();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [fbUser, isCrewApproved, previewMode, refreshLiveData]);
+
+  const handleChangeTab = useCallback((nextTab: TabId) => {
+    setActiveTab(nextTab);
+    setTabReloadKey((k) => k + 1);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
   const sampleRidersForSeason = seasonYear === 2026 ? INITIAL_RIDERS_2026 : INITIAL_RIDERS;
   const sampleGranFondosForSeason =
     seasonYear === 2026 ? INITIAL_GRAN_FONDOS_2026 : INITIAL_GRAN_FONDOS;
@@ -984,7 +1133,7 @@ export function App() {
       >
         <Shell
           activeTab={activeTab}
-          onChangeTab={setActiveTab}
+          onChangeTab={handleChangeTab}
           seasonYear={seasonYear}
           onChangeSeasonYear={setSeasonYear}
           theme={theme}
@@ -1169,6 +1318,7 @@ export function App() {
                 )}
 
               <OverviewTab
+                key={`overview-${tabReloadKey}`}
                 riders={visibleCrewRiders}
                 currentUser={currentUser}
                 granFondos={effectiveGranFondos.filter((ev) => ev.approvalStatus !== 'pending')}
@@ -1178,7 +1328,7 @@ export function App() {
                 onToggleRsvp={handleToggleRsvp}
                 onGoToGranFondo={(evId) => {
                   setSelectedEventId(evId);
-                  setActiveTab('granfondo');
+                  handleChangeTab('granfondo');
                 }}
               />
             </>
@@ -1186,6 +1336,7 @@ export function App() {
 
           {activeTab === 'granfondo' && (
             <GranFondoTab
+              key={`granfondo-${tabReloadKey}`}
               events={effectiveGranFondos}
               selectedEventId={selectedEventId}
               onSelectEventId={setSelectedEventId}
@@ -1218,6 +1369,7 @@ export function App() {
 
           {activeTab === 'compare' && (
             <CompareRhythmTab
+              key={`compare-${tabReloadKey}`}
               riders={visibleCrewRiders}
               currentUserUid={currentUser.uid}
               seasonYear={seasonYear}
@@ -1228,6 +1380,7 @@ export function App() {
 
           {activeTab === 'engine' && (
             <EngineTab
+              key={`engine-${tabReloadKey}`}
               riders={visibleCrewRiders}
               currentUser={currentUser}
               seasonYear={seasonYear}
@@ -1238,6 +1391,7 @@ export function App() {
 
           {activeTab === 'crew' && (
             <MyCrewTab
+              key={`crew-${tabReloadKey}`}
               allRiders={effectiveRiders}
               currentUser={currentUser}
               seasonYear={seasonYear}
@@ -1249,6 +1403,7 @@ export function App() {
 
           {activeTab === 'myride' && (
             <MyRideTab
+              key={`myride-${tabReloadKey}`}
               currentUser={currentUser}
               currentRole={effectiveRole}
               seasonYear={seasonYear}

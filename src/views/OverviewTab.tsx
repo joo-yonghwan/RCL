@@ -292,10 +292,13 @@ export function OverviewTab({
         entries: [...efRiders]
           .sort((a, b) => (b.sensor.efGrowthPct ?? -99) - (a.sensor.efGrowthPct ?? -99))
           .slice(0, 6)
-          .map((r) => ({
-            rider: r,
-            value: `+${r.sensor.efGrowthPct?.toFixed(1)}%`,
-          })),
+          .map((r) => {
+            const g = r.sensor.efGrowthPct ?? 0;
+            return {
+              rider: r,
+              value: `${g > 0 ? '+' : g < 0 ? '-' : ''}${Math.abs(g).toFixed(1)}%`,
+            };
+          }),
       },
     ];
   }, [activeRiders, seasonYear]);

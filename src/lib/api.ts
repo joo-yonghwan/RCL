@@ -13,6 +13,7 @@ async function authHeaders(): Promise<Record<string, string>> {
 async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = await authHeaders();
   const res = await fetch(path, {
+    cache: 'no-store',
     ...init,
     headers: { ...headers, ...(init.headers || {}) },
   });
@@ -137,6 +138,11 @@ export const api = {
     apiRequest<{ url: string }>('/api/strava/connect-url', { method: 'GET' }),
 
   syncStrava: () => apiRequest<{ ok: boolean }>('/api/strava/sync', { method: 'POST' }),
+
+  autoRefreshStrava: () =>
+    apiRequest<{ ok: boolean; triggeredUids?: string[] }>('/api/strava/auto-refresh', {
+      method: 'POST',
+    }),
 
   disconnectStrava: () =>
     apiRequest<{ ok: boolean }>('/api/strava/disconnect', { method: 'POST' }),

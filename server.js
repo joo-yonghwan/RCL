@@ -60,6 +60,12 @@ const DEFAULT_GRAN_FONDOS = [
 const REMOVED_LEGACY_GRAN_FONDO_IDS = ['gf-hwacheon-2027', 'gf-baekdu-2027'];
 
 app.use(express.json({ limit: '512kb' }));
+app.use('/api', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  next();
+});
 
 function getPublicOrigin(req) {
   if (process.env.APP_PUBLIC_URL) return process.env.APP_PUBLIC_URL.replace(/\/$/, '');
@@ -1096,6 +1102,63 @@ app.post('/api/strava/sync', requireAuth, requireCrew, async (req, res) => {
   }
 });
 
+const AUTO_REFRESH_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes per rider
+const lastAutoRefreshAttempt = new Map();
+const inFlightAutoRefresh = new Set();
+
+app.post('/api/strava/auto-refresh', requireAuth, requireCrew, async (req, res) => {
+  try {
+    if (!process.env.STRAVA_CLIENT_ID || !process.env.STRAVA_CLIENT_SECRET) {
+      return res.json({ ok: true, triggeredUids: [] });
+    }
+    const usersSnap = await db.collection('users').where('crewMember', '==', true).get();
+    const now = Date.now();
+    const staleUids = [];
+
+    for (const d of usersSnap.docs) {
+      const u = d.data();
+      if (!u?.stravaConnected) continue;
+      if (inFlightAutoRefresh.has(d.id)) continue;
+      const lastAttempt = lastAutoRefreshAttempt.get(d.id) || 0;
+      if (now - lastAttempt < AUTO_REFRESH_COOLDOWN_MS) continue;
+      const syncedRaw = String(u.lastSyncedAt || '').trim();
+      const syncedIso = /^\d{4}-\d{2}-\d{2}T/.test(syncedRaw)
+        ? syncedRaw
+        : /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(syncedRaw)
+          ? `${syncedRaw.replace(' ', 'T')}${syncedRaw.length === 16 ? ':00Z' : 'Z'}`
+          : '';
+      const syncedMs = syncedIso ? Date.parse(syncedIso) : 0;
+      if (!syncedMs || now - syncedMs >= AUTO_REFRESH_COOLDOWN_MS) {
+        staleUids.push({ uid: d.id, isSelf: d.id === req.authUser.uid, syncedMs });
+      }
+    }
+
+    // Prioritize requesting user first, then oldest synced riders (max 3 per cycle for Strava quota safety)
+    staleUids.sort((a, b) => {
+      if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+      return a.syncedMs - b.syncedMs;
+    });
+    const toSync = staleUids.slice(0, 3).map((x) => x.uid);
+
+    for (const targetUid of toSync) {
+      lastAutoRefreshAttempt.set(targetUid, now);
+      inFlightAutoRefresh.add(targetUid);
+      syncStravaForUid(targetUid)
+        .catch((err) => {
+          console.error(`auto-refresh sync error (${targetUid}):`, err instanceof Error ? err.message : err);
+        })
+        .finally(() => {
+          inFlightAutoRefresh.delete(targetUid);
+        });
+    }
+
+    return res.json({ ok: true, triggeredUids: toSync });
+  } catch (err) {
+    console.error('strava auto-refresh error:', err);
+    return res.status(500).json({ error: '자동 새로고침 확인 중 오류가 발생했습니다.' });
+  }
+});
+
 app.post('/api/strava/disconnect', requireAuth, requireCrew, async (req, res) => {
   try {
     await purgeUserStravaData(req.authUser.uid);
@@ -1140,8 +1203,17 @@ app.post('/api/strava/webhook', async (req, res) => {
 });
 
 // ---------- Static SPA Serving ----------
-app.use(express.static(distDir));
+app.use(
+  express.static(distDir, {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      }
+    },
+  })
+);
 app.get('/{*splat}', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.sendFile(path.join(distDir, 'index.html'));
 });
 

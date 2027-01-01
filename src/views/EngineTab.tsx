@@ -248,7 +248,12 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                 {seasonYear} 엔진 성장 MIP 1위
               </div>
               <div className="font-extrabold text-[var(--text-primary)] num">
-                {mipLeader.name} (+{mipLeader.sensor.efGrowthPct?.toFixed(1)}%)
+                {mipLeader.name} (
+                {(() => {
+                  const g = mipLeader.sensor.efGrowthPct ?? 0;
+                  return `${g > 0 ? '+' : g < 0 ? '-' : ''}${Math.abs(g).toFixed(1)}%`;
+                })()}
+                )
               </div>
             </div>
           </div>

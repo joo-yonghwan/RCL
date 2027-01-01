@@ -827,7 +827,7 @@ export function GranFondoTab({
                             {formatMinutes(res.movingTimeMin)}
                           </td>
                           <td className="py-2.5 px-3 text-right num text-[var(--text-secondary)]">
-                            {formatMinutes(res.elapsedTimeMin)} (+{res.elapsedTimeMin - res.movingTimeMin}분)
+                            {formatMinutes(res.elapsedTimeMin)} (+{Math.max(0, res.elapsedTimeMin - res.movingTimeMin)}분)
                           </td>
                           <td className="py-2.5 px-3 text-right num font-semibold">
                             {res.avgSpeedKmh.toFixed(1)} km/h
