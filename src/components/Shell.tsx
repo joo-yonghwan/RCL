@@ -267,6 +267,7 @@ export function Shell({
             </button>
             <div ref={seasonMenuRef} className="relative shrink-0">
               <button
+                key={`season-btn-${activeTab}`}
                 type="button"
                 onClick={() => setSeasonMenuOpen((v) => !v)}
                 aria-haspopup="listbox"

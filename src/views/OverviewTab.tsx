@@ -117,16 +117,14 @@ export function OverviewTab({
       elev: Math.round(elev),
       hours: Math.round(hours),
       rides,
-      seoulBusan: (dist / 400).toFixed(1),
-      crossCountry: (dist / 633).toFixed(1),
-      namsan: Math.round(elev / 262),
-      everest: (elev / 8848).toFixed(1),
     };
   }, [activeRiders]);
 
   const myTotals = useMemo(() => {
-    const dist = Math.round(currentUser.totals.distanceKm);
-    const elev = Math.round(currentUser.totals.elevationM);
+    const rawDist = currentUser.totals.distanceKm || 0;
+    const rawElev = currentUser.totals.elevationM || 0;
+    const dist = Math.round(rawDist);
+    const elev = Math.round(rawElev);
     const hours = Math.round(currentUser.totals.movingTimeH);
     const rides = currentUser.totals.rides;
     const pct = (mine: number, total: number) =>
@@ -140,6 +138,10 @@ export function OverviewTab({
       elevShare: pct(elev, teamTotals.elev),
       hoursShare: pct(hours, teamTotals.hours),
       ridesShare: pct(rides, teamTotals.rides),
+      seoulBusan: (rawDist / 400).toFixed(1),
+      crossCountry: (rawDist / 633).toFixed(1),
+      namsan: Math.round(rawElev / 262),
+      everest: (rawElev / 8848).toFixed(1),
     };
   }, [currentUser, teamTotals]);
 
@@ -355,9 +357,9 @@ export function OverviewTab({
           <p className="text-xs text-[var(--text-secondary)] leading-snug">
             {(() => {
               const curYr = Math.min(2027, Math.max(2025, currentCalendarYear)) as SeasonYear;
-              const otherYrs = OVERVIEW_SEASONS.filter((y) => y !== curYr)
-                .map((y) => `${y}년`)
-                .join('·');
+              const otherYrs = `${OVERVIEW_SEASONS.filter((y) => y !== curYr)
+                .map((y) => String(y).slice(-2))
+                .join('~')}년`;
               return seasonYear === curYr ? (
                 <>
                   지금은 <strong className="text-[var(--text-primary)]">{curYr}년</strong>입니다.{' '}
@@ -478,46 +480,96 @@ export function OverviewTab({
                   {isCompleted ? (
                     <div
                       data-goal-result
-                      aria-label={achieved ? '성공' : '실패'}
+                      aria-label={`${achieved ? '성공' : '실패'} ${fc.achievedPct}%`}
                       className="flex flex-col items-end gap-1 shrink-0"
                     >
                       <div className="flex items-center gap-2">
-                        <span
-                          className={`text-base sm:text-lg font-black leading-none tracking-tight whitespace-nowrap ${
-                            achieved
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          {achieved ? '성공' : '실패'}
-                        </span>
+                        <div className="flex items-baseline gap-1.5">
+                          <span
+                            className={`text-base sm:text-lg font-black leading-none tracking-tight whitespace-nowrap ${
+                              achieved
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {achieved ? '성공' : '실패'}
+                          </span>
+                          <span
+                            data-goal-pct
+                            className={`num text-[11px] font-bold leading-none px-1.5 py-0.5 rounded-md whitespace-nowrap ${
+                              achieved
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-slate-500/12 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {fc.achievedPct}%
+                          </span>
+                        </div>
                         {achieved ? (
                           <svg
                             data-goal-face="smile"
-                            viewBox="0 0 40 40"
+                            viewBox="0 0 44 44"
                             aria-hidden="true"
-                            className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 drop-shadow-xs"
+                            className="w-10 h-10 sm:w-11 sm:h-11 shrink-0"
                           >
-                            <circle cx="20" cy="20" r="18.5" fill="#FDE047" stroke="#F59E0B" strokeWidth="2" />
-                            <ellipse cx="11.5" cy="22.5" rx="2.6" ry="1.6" fill="#FB7185" opacity="0.55" />
-                            <ellipse cx="28.5" cy="22.5" rx="2.6" ry="1.6" fill="#FB7185" opacity="0.55" />
-                            <path d="M11.5 17.5 Q14 14 16.5 17.5" fill="none" stroke="#78350F" strokeWidth="2.3" strokeLinecap="round" />
-                            <path d="M23.5 17.5 Q26 14 28.5 17.5" fill="none" stroke="#78350F" strokeWidth="2.3" strokeLinecap="round" />
-                            <path d="M13 23.5 Q20 30.5 27 23.5" fill="none" stroke="#78350F" strokeWidth="2.4" strokeLinecap="round" />
+                            <defs>
+                              <radialGradient id={`rcl-smile-bg-${key}`} cx="34%" cy="28%" r="72%">
+                                <stop offset="0%" stopColor="#FEF9C3" />
+                                <stop offset="45%" stopColor="#FDE047" />
+                                <stop offset="100%" stopColor="#F59E0B" />
+                              </radialGradient>
+                              <radialGradient id={`rcl-smile-blush-${key}`} cx="50%" cy="50%" r="50%">
+                                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.65" />
+                                <stop offset="100%" stopColor="#FB7185" stopOpacity="0" />
+                              </radialGradient>
+                              <filter id={`rcl-smile-shadow-${key}`} x="-20%" y="-20%" width="140%" height="140%">
+                                <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#D97706" floodOpacity="0.28" />
+                              </filter>
+                            </defs>
+                            <g filter={`url(#rcl-smile-shadow-${key})`}>
+                              <circle cx="22" cy="21" r="17.5" fill={`url(#rcl-smile-bg-${key})`} />
+                            </g>
+                            <ellipse cx="16.5" cy="10.5" rx="6.5" ry="3.2" fill="#FFFFFF" opacity="0.45" transform="rotate(-18 16.5 10.5)" />
+                            <ellipse cx="12.5" cy="24" rx="4.2" ry="2.8" fill={`url(#rcl-smile-blush-${key})`} />
+                            <ellipse cx="31.5" cy="24" rx="4.2" ry="2.8" fill={`url(#rcl-smile-blush-${key})`} />
+                            <path d="M12.8 19.2 C13.8 15.8 17.2 15.8 18.2 19.2" fill="none" stroke="#451A03" strokeWidth="2.4" strokeLinecap="round" />
+                            <path d="M25.8 19.2 C26.8 15.8 30.2 15.8 31.2 19.2" fill="none" stroke="#451A03" strokeWidth="2.4" strokeLinecap="round" />
+                            <path d="M15.2 24.4 Q22 30.6 28.8 24.4" fill="none" stroke="#451A03" strokeWidth="2.4" strokeLinecap="round" />
                           </svg>
                         ) : (
                           <svg
                             data-goal-face="cry"
-                            viewBox="0 0 40 40"
+                            viewBox="0 0 44 44"
                             aria-hidden="true"
-                            className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 drop-shadow-xs"
+                            className="w-10 h-10 sm:w-11 sm:h-11 shrink-0"
                           >
-                            <circle cx="20" cy="20" r="18.5" fill="#DBEAFE" stroke="#60A5FA" strokeWidth="2" />
-                            <path d="M11.5 17.5 Q14 19.8 16.5 17.5" fill="none" stroke="#334155" strokeWidth="2.2" strokeLinecap="round" />
-                            <path d="M23.5 17.5 Q26 19.8 28.5 17.5" fill="none" stroke="#334155" strokeWidth="2.2" strokeLinecap="round" />
-                            <path d="M13 20.5 C11.6 22.8 11.4 24.4 13 24.8 C14.6 24.4 14.4 22.8 13 20.5 Z" fill="#38BDF8" />
-                            <path d="M27 20.5 C25.6 22.8 25.4 24.4 27 24.8 C28.6 24.4 28.4 22.8 27 20.5 Z" fill="#38BDF8" />
-                            <path d="M15 28.5 Q20 24.5 25 28.5" fill="none" stroke="#334155" strokeWidth="2.2" strokeLinecap="round" />
+                            <defs>
+                              <radialGradient id={`rcl-cry-bg-${key}`} cx="35%" cy="26%" r="74%">
+                                <stop offset="0%" stopColor="#EFF6FF" />
+                                <stop offset="50%" stopColor="#BFDBFE" />
+                                <stop offset="100%" stopColor="#60A5FA" />
+                              </radialGradient>
+                              <linearGradient id={`rcl-tear-${key}`} x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#7DD3FC" />
+                                <stop offset="100%" stopColor="#0284C7" />
+                              </linearGradient>
+                              <filter id={`rcl-cry-shadow-${key}`} x="-20%" y="-20%" width="140%" height="140%">
+                                <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#2563EB" floodOpacity="0.24" />
+                              </filter>
+                            </defs>
+                            <g filter={`url(#rcl-cry-shadow-${key})`}>
+                              <circle cx="22" cy="21" r="17.5" fill={`url(#rcl-cry-bg-${key})`} />
+                            </g>
+                            <ellipse cx="16.5" cy="10.5" rx="6.5" ry="3" fill="#FFFFFF" opacity="0.52" transform="rotate(-18 16.5 10.5)" />
+                            <path d="M12.5 16.8 L16.8 15.2" fill="none" stroke="#1E3A8A" strokeWidth="1.9" strokeLinecap="round" opacity="0.7" />
+                            <path d="M31.5 16.8 L27.2 15.2" fill="none" stroke="#1E3A8A" strokeWidth="1.9" strokeLinecap="round" opacity="0.7" />
+                            <ellipse cx="16" cy="20.4" rx="2.1" ry="2.5" fill="#1E293B" />
+                            <circle cx="15.3" cy="19.5" r="0.75" fill="#FFFFFF" />
+                            <ellipse cx="28" cy="20.4" rx="2.1" ry="2.5" fill="#1E293B" />
+                            <circle cx="27.3" cy="19.5" r="0.75" fill="#FFFFFF" />
+                            <path d="M13.2 22.8 C11.8 25.4 11.4 27.6 13.4 28.2 C15.4 27.6 14.8 25.4 13.2 22.8 Z" fill={`url(#rcl-tear-${key})`} />
+                            <circle cx="12.9" cy="25.8" r="0.65" fill="#FFFFFF" opacity="0.85" />
+                            <path d="M17 28.4 Q22 24.4 27 28.4" fill="none" stroke="#1E293B" strokeWidth="2.2" strokeLinecap="round" />
                           </svg>
                         )}
                       </div>
@@ -709,22 +761,24 @@ export function OverviewTab({
                 <span className="text-xs font-semibold text-[var(--text-muted)]">km</span>
               </div>
             </div>
-            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
-              <span>크루</span>
-              <span className="num text-[var(--text-primary)]">
-                {teamTotals.dist.toLocaleString()} km
-              </span>
-              <span className="num text-[10px] font-semibold text-[var(--brand)]">
-                ({myTotals.distShare}%)
-              </span>
+            <div className="mt-1.5 inline-flex flex-col items-start gap-0.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+              <span className="text-[10px] font-semibold text-[var(--text-muted)] leading-tight">내 크루 총 합산</span>
+              <div className="flex items-center gap-1 leading-tight">
+                <span className="num text-[var(--text-primary)]">
+                  {teamTotals.dist.toLocaleString()} km
+                </span>
+                <span className="num text-[10px] font-semibold text-[var(--brand)]">
+                  ({myTotals.distShare}%)
+                </span>
+              </div>
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5 gap-y-0.5">
               <span>
-                서울↔부산 <strong className="num text-[var(--text-secondary)]">{teamTotals.seoulBusan}회</strong>
+                서울↔부산 <strong className="num text-[var(--text-secondary)]">{myTotals.seoulBusan}회</strong>
               </span>
               <span className="hidden sm:inline">·</span>
               <span>
-                국토종주 <strong className="num text-[var(--text-secondary)]">{teamTotals.crossCountry}회</strong>
+                국토종주 <strong className="num text-[var(--text-secondary)]">{myTotals.crossCountry}회</strong>
               </span>
             </div>
           </div>
@@ -744,22 +798,24 @@ export function OverviewTab({
                 <span className="text-xs font-semibold text-[var(--text-muted)]">m</span>
               </div>
             </div>
-            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
-              <span>크루</span>
-              <span className="num text-[var(--text-primary)]">
-                {teamTotals.elev.toLocaleString()} m
-              </span>
-              <span className="num text-[10px] font-semibold text-[var(--brand)]">
-                ({myTotals.elevShare}%)
-              </span>
+            <div className="mt-1.5 inline-flex flex-col items-start gap-0.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+              <span className="text-[10px] font-semibold text-[var(--text-muted)] leading-tight">내 크루 총 합산</span>
+              <div className="flex items-center gap-1 leading-tight">
+                <span className="num text-[var(--text-primary)]">
+                  {teamTotals.elev.toLocaleString()} m
+                </span>
+                <span className="num text-[10px] font-semibold text-[var(--brand)]">
+                  ({myTotals.elevShare}%)
+                </span>
+              </div>
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5 gap-y-0.5">
               <span>
-                남산 <strong className="num text-[var(--text-secondary)]">{teamTotals.namsan}회</strong>
+                남산 <strong className="num text-[var(--text-secondary)]">{myTotals.namsan}회</strong>
               </span>
               <span className="hidden sm:inline">·</span>
               <span>
-                에베레스트 <strong className="num text-[var(--text-secondary)]">{teamTotals.everest}회</strong>
+                에베레스트 <strong className="num text-[var(--text-secondary)]">{myTotals.everest}회</strong>
               </span>
             </div>
           </div>
@@ -779,14 +835,16 @@ export function OverviewTab({
                 <span className="text-xs font-semibold text-[var(--text-muted)]">시간</span>
               </div>
             </div>
-            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
-              <span>크루</span>
-              <span className="num text-[var(--text-primary)]">
-                {teamTotals.hours.toLocaleString()} 시간
-              </span>
-              <span className="num text-[10px] font-semibold text-[var(--brand)]">
-                ({myTotals.hoursShare}%)
-              </span>
+            <div className="mt-1.5 inline-flex flex-col items-start gap-0.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+              <span className="text-[10px] font-semibold text-[var(--text-muted)] leading-tight">내 크루 총 합산</span>
+              <div className="flex items-center gap-1 leading-tight">
+                <span className="num text-[var(--text-primary)]">
+                  {teamTotals.hours.toLocaleString()} 시간
+                </span>
+                <span className="num text-[10px] font-semibold text-[var(--brand)]">
+                  ({myTotals.hoursShare}%)
+                </span>
+              </div>
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
               안장 위 순수 페달링 합산 ({activeRiders.length}명)
@@ -808,14 +866,16 @@ export function OverviewTab({
                 <span className="text-xs font-semibold text-[var(--text-muted)]">회</span>
               </div>
             </div>
-            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
-              <span>크루</span>
-              <span className="num text-[var(--text-primary)]">
-                {teamTotals.rides.toLocaleString()} 회
-              </span>
-              <span className="num text-[10px] font-semibold text-[var(--brand)]">
-                ({myTotals.ridesShare}%)
-              </span>
+            <div className="mt-1.5 inline-flex flex-col items-start gap-0.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+              <span className="text-[10px] font-semibold text-[var(--text-muted)] leading-tight">내 크루 총 합산</span>
+              <div className="flex items-center gap-1 leading-tight">
+                <span className="num text-[var(--text-primary)]">
+                  {teamTotals.rides.toLocaleString()} 회
+                </span>
+                <span className="num text-[10px] font-semibold text-[var(--brand)]">
+                  ({myTotals.ridesShare}%)
+                </span>
+              </div>
             </div>
             <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
               로드 + 실내 통합

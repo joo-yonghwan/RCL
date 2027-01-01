@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Instagram,
   Lock,
   LogOut,
   MapPin,
@@ -1560,9 +1561,12 @@ export function MyRideTab({
             href={APP_DEVELOPER_INSTAGRAM_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="rcl-slow-blink inline-flex items-center justify-center px-2.5 py-0.5 rounded-lg bg-[#FC4C02] hover:bg-[#e54400] border border-white/25 shadow-sm text-[11px] font-extrabold text-white transition-colors"
+            aria-label={`Instagram @${APP_DEVELOPER}`}
+            title={`Instagram @${APP_DEVELOPER}`}
+            className="rcl-slow-blink inline-flex items-center justify-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#FC4C02] hover:bg-[#e54400] border border-white/25 shadow-sm text-[11px] font-extrabold text-white transition-colors"
           >
-            {APP_DEVELOPER}
+            <span>{APP_DEVELOPER}</span>
+            <Instagram className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           </a>
         </div>
       </footer>
