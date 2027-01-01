@@ -912,35 +912,9 @@ export function MyRideTab({
             href={APP_DEVELOPER_INSTAGRAM_URL}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={`${APP_DEVELOPER} Instagram`}
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] hover:border-[#FC4C02] hover:text-[#FC4C02] text-[11px] font-bold text-[var(--text-primary)] transition-colors"
+            className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-color)] hover:border-[#FC4C02] hover:text-[#FC4C02] text-[11px] font-bold text-[var(--text-primary)] transition-colors"
           >
-            <span>{APP_DEVELOPER}</span>
-            <svg
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              className="w-3.5 h-3.5 shrink-0"
-              fill="none"
-            >
-              <defs>
-                <linearGradient id="rcl-ig-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#FD5949" />
-                  <stop offset="50%" stopColor="#D6249F" />
-                  <stop offset="100%" stopColor="#285AEB" />
-                </linearGradient>
-              </defs>
-              <rect
-                x="2.2"
-                y="2.2"
-                width="19.6"
-                height="19.6"
-                rx="5.5"
-                stroke="url(#rcl-ig-grad)"
-                strokeWidth="2.1"
-              />
-              <circle cx="12" cy="12" r="4.3" stroke="url(#rcl-ig-grad)" strokeWidth="2.1" />
-              <circle cx="17.4" cy="6.6" r="1.25" fill="url(#rcl-ig-grad)" />
-            </svg>
+            {APP_DEVELOPER}
           </a>
         </div>
       </footer>

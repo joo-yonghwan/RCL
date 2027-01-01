@@ -3,11 +3,17 @@ import {
   Bike,
   Calendar,
   Check,
+  Clock,
   Info,
   MapPin,
   Save,
+  Trophy,
   Users,
 } from 'lucide-react';
+import {
+  computeRiderClassProfiles,
+  computeRidingTimeStyleLabel,
+} from '../utils/riderClass';
 import type { RiderProfile, SeasonYear } from '../types';
 
 export const MAX_CREW_SELECTION = 5;
@@ -57,6 +63,17 @@ function formatCareerLine(rider: RiderProfile): string {
     parts.push(`${rider.stravaAllTimeDistanceKm.toLocaleString()} km`);
   }
   return parts.length > 0 ? `구력 ${tenure} (${parts.join(' · ')})` : `구력 ${tenure}`;
+}
+
+function formatAllTimeRecordLine(rider: RiderProfile): string {
+  const parts: string[] = [];
+  if (typeof rider.stravaBiggestRideKm === 'number' && rider.stravaBiggestRideKm > 0) {
+    parts.push(`역대 최장 ${rider.stravaBiggestRideKm.toLocaleString()} km`);
+  }
+  if (typeof rider.stravaAllTimeElevationM === 'number' && rider.stravaAllTimeElevationM > 0) {
+    parts.push(`통산 고도 ↑${rider.stravaAllTimeElevationM.toLocaleString()} m`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : '역대 최고 기록 (동기화 후 반영)';
 }
 
 /**
@@ -131,6 +148,15 @@ export function MyCrewTab({
   }, [effectiveInitialSelection]);
 
   const selectedSet = useMemo(() => new Set(draftSelected), [draftSelected]);
+
+  const riderClassMap = useMemo(() => {
+    const cohort = allRiders.filter((r) => r.shareInCrew);
+    const profiles = computeRiderClassProfiles(
+      cohort.length > 0 ? cohort : [currentUser],
+      cohort.length > 0 ? cohort : [currentUser]
+    );
+    return new Map(profiles.map((p) => [p.rider.uid, p.topClass]));
+  }, [allRiders, currentUser]);
 
   const peers = useMemo(() => {
     const others = allRiders.filter((r) => r.shareInCrew && r.uid !== currentUser.uid);
@@ -347,6 +373,35 @@ export function MyCrewTab({
                 <Calendar className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
                 <span className="num truncate font-semibold">{formatCareerLine(currentUser)}</span>
               </div>
+
+              <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="num truncate">{formatAllTimeRecordLine(currentUser)}</span>
+              </div>
+
+              {(() => {
+                const topClass = riderClassMap.get(currentUser.uid);
+                const timeStyle = computeRidingTimeStyleLabel(currentUser);
+                if (!topClass && !timeStyle) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {topClass && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--brand-soft)] text-[var(--brand)] border border-[#FC4C02]/25 whitespace-nowrap">
+                        <span>{topClass.emoji}</span>
+                        <span>
+                          {topClass.name} · {topClass.key}
+                        </span>
+                      </span>
+                    )}
+                    {timeStyle && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-color)] whitespace-nowrap">
+                        <Clock className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+                        <span>{timeStyle}</span>
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -511,6 +566,35 @@ export function MyCrewTab({
                       <Calendar className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
                       <span className="num truncate font-semibold">{formatCareerLine(peer)}</span>
                     </div>
+
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                      <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span className="num truncate">{formatAllTimeRecordLine(peer)}</span>
+                    </div>
+
+                    {(() => {
+                      const topClass = riderClassMap.get(peer.uid);
+                      const timeStyle = computeRidingTimeStyleLabel(peer);
+                      if (!topClass && !timeStyle) return null;
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {topClass && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--brand-soft)] text-[var(--brand)] border border-[#FC4C02]/25 whitespace-nowrap">
+                              <span>{topClass.emoji}</span>
+                              <span>
+                                {topClass.name} · {topClass.key}
+                              </span>
+                            </span>
+                          )}
+                          {timeStyle && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-color)] whitespace-nowrap">
+                              <Clock className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+                              <span>{timeStyle}</span>
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

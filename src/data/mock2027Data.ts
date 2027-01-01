@@ -643,16 +643,24 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
 
   const mockGearMap: Record<
     string,
-    { bike: string; location: string; firstRideAt: string; allTimeRides: number; allTimeDistanceKm: number }
+    {
+      bike: string;
+      location: string;
+      firstRideAt: string;
+      allTimeRides: number;
+      allTimeDistanceKm: number;
+      allTimeElevationM: number;
+      biggestRideKm: number;
+    }
   > = {
-    'rider-minsu': { bike: 'Specialized S-Works Tarmac SL8', location: '서울, 대한민국', firstRideAt: '2021-05-14', allTimeRides: 612, allTimeDistanceKm: 34820 },
-    'rider-seoyeon': { bike: 'Pinarello Dogma F', location: '성남, 경기도', firstRideAt: '2020-03-22', allTimeRides: 748, allTimeDistanceKm: 41250 },
-    'rider-junho': { bike: 'Canyon Aeroad CFR', location: '용인, 경기도', firstRideAt: '2022-08-05', allTimeRides: 428, allTimeDistanceKm: 25640 },
-    'rider-doyun': { bike: 'Cervélo S5', location: '서울 송파구, 대한민국', firstRideAt: '2021-04-18', allTimeRides: 685, allTimeDistanceKm: 42180 },
-    'rider-haeun': { bike: 'Trek Émonda SLR 7', location: '하남, 경기도', firstRideAt: '2023-04-10', allTimeRides: 315, allTimeDistanceKm: 16420 },
-    'rider-jiwoo': { bike: 'Giant TCR Advanced Pro', location: '수원, 경기도', firstRideAt: '2024-03-18', allTimeRides: 194, allTimeDistanceKm: 9840 },
-    'rider-taehoon': { bike: 'BMC Timemachine Road', location: '분당, 경기도', firstRideAt: '2019-09-01', allTimeRides: 892, allTimeDistanceKm: 52310 },
-    'rider-yujin': { bike: 'Colnago V4Rs', location: '서울 강남구, 대한민국', firstRideAt: '2022-05-11', allTimeRides: 462, allTimeDistanceKm: 27900 },
+    'rider-minsu': { bike: 'Specialized S-Works Tarmac SL8', location: '서울, 대한민국', firstRideAt: '2021-05-14', allTimeRides: 612, allTimeDistanceKm: 34820, allTimeElevationM: 382400, biggestRideKm: 214 },
+    'rider-seoyeon': { bike: 'Pinarello Dogma F', location: '성남, 경기도', firstRideAt: '2020-03-22', allTimeRides: 748, allTimeDistanceKm: 41250, allTimeElevationM: 612800, biggestRideKm: 226 },
+    'rider-junho': { bike: 'Canyon Aeroad CFR', location: '용인, 경기도', firstRideAt: '2022-08-05', allTimeRides: 428, allTimeDistanceKm: 25640, allTimeElevationM: 218500, biggestRideKm: 188 },
+    'rider-doyun': { bike: 'Cervélo S5', location: '서울 송파구, 대한민국', firstRideAt: '2021-04-18', allTimeRides: 685, allTimeDistanceKm: 42180, allTimeElevationM: 495200, biggestRideKm: 232 },
+    'rider-haeun': { bike: 'Trek Émonda SLR 7', location: '하남, 경기도', firstRideAt: '2023-04-10', allTimeRides: 315, allTimeDistanceKm: 16420, allTimeElevationM: 194300, biggestRideKm: 165 },
+    'rider-jiwoo': { bike: 'Giant TCR Advanced Pro', location: '수원, 경기도', firstRideAt: '2024-03-18', allTimeRides: 194, allTimeDistanceKm: 9840, allTimeElevationM: 88200, biggestRideKm: 138 },
+    'rider-taehoon': { bike: 'BMC Timemachine Road', location: '분당, 경기도', firstRideAt: '2019-09-01', allTimeRides: 892, allTimeDistanceKm: 52310, allTimeElevationM: 432600, biggestRideKm: 268 },
+    'rider-yujin': { bike: 'Colnago V4Rs', location: '서울 강남구, 대한민국', firstRideAt: '2022-05-11', allTimeRides: 462, allTimeDistanceKm: 27900, allTimeElevationM: 312400, biggestRideKm: 205 },
   };
   const mockGear = mockGearMap[cfg.uid] ?? {
     bike: 'Road Bike',
@@ -660,6 +668,8 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
     firstRideAt: '2022-06-01',
     allTimeRides: 350,
     allTimeDistanceKm: 18500,
+    allTimeElevationM: 185000,
+    biggestRideKm: 175,
   };
 
   return {
@@ -675,6 +685,8 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
     stravaFirstRideAt: mockGear.firstRideAt,
     stravaAllTimeRides: mockGear.allTimeRides,
     stravaAllTimeDistanceKm: mockGear.allTimeDistanceKm,
+    stravaAllTimeElevationM: mockGear.allTimeElevationM,
+    stravaBiggestRideKm: mockGear.biggestRideKm,
     stravaFriendUids:
       cfg.uid === 'rider-minsu'
         ? ['rider-seoyeon', 'rider-junho', 'rider-doyun', 'rider-haeun']

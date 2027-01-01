@@ -148,6 +148,10 @@ function buildEmptyRiderFromUserDoc(
     stravaAllTimeRides: typeof u.stravaAllTimeRides === 'number' ? u.stravaAllTimeRides : undefined,
     stravaAllTimeDistanceKm:
       typeof u.stravaAllTimeDistanceKm === 'number' ? u.stravaAllTimeDistanceKm : undefined,
+    stravaAllTimeElevationM:
+      typeof u.stravaAllTimeElevationM === 'number' ? u.stravaAllTimeElevationM : undefined,
+    stravaBiggestRideKm:
+      typeof u.stravaBiggestRideKm === 'number' ? u.stravaBiggestRideKm : undefined,
     selectedCrewUids: Array.isArray(u.selectedCrewUids)
       ? u.selectedCrewUids.filter((v): v is string => typeof v === 'string')
       : undefined,

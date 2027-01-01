@@ -4,6 +4,7 @@ import { Info } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
+import { computeRiderClassProfiles, RIDER_CLASS_META } from '../utils/riderClass';
 import type { CompareSubTab, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface CompareRhythmTabProps {
@@ -328,101 +329,13 @@ export function CompareRhythmTab({
     };
   }, [activeRiders, selectedRiders, theme]);
 
-  // Chart 7B: 6-Axis Rider Class Radar (역량 Ability vs 성향 Tendency — Riduck 6 Classes)
-  const CLASS_META = useMemo(
-    () => [
-      { key: 'CLMB', name: '클라이머', emoji: '🏔️', label: '클라이머\n(CLMB)' },
-      { key: 'PCH', name: '펀쳐', emoji: '⚡', label: '펀쳐\n(PCH)' },
-      { key: 'ALLR', name: '올라운더', emoji: '🌟', label: '올라운더\n(ALLR)' },
-      { key: 'TTST', name: '타임트라이얼', emoji: '⏱️', label: '타임트라이얼\n(TTST)' },
-      { key: 'RSPT', name: '로드스프린터', emoji: '🚀', label: '로드스프린터\n(RSPT)' },
-      { key: 'TSPT', name: '트랙스프린터', emoji: '🔥', label: '트랙스프린터\n(TSPT)' },
-    ],
-    []
+  // Chart 7B: 6-Axis Rider Class Radar (역량 Ability vs 성향 Tendency — 6 Classes)
+  const CLASS_META = RIDER_CLASS_META;
+
+  const riderClassProfiles = useMemo(
+    () => computeRiderClassProfiles(selectedRiders, activeRiders),
+    [activeRiders, selectedRiders]
   );
-
-  const riderClassProfiles = useMemo(() => {
-    const clamp = (v: number, lo = 10, hi = 100) => Math.max(lo, Math.min(hi, Math.round(v)));
-    const maxAdj = Math.max(...activeRiders.map((r) => r.totals.adjustedDistanceKm), 1500);
-    const maxElev = Math.max(...activeRiders.map((r) => r.totals.elevationM), 15000);
-    const maxDays = Math.max(...activeRiders.map((r) => r.rhythm.activeDays), 30);
-
-    return selectedRiders.map((r) => {
-      const climbIdxScore = Math.min(100, (r.totals.climbingIndexMPerKm / 18) * 100);
-      const elevScore = Math.min(100, (r.totals.elevationM / maxElev) * 100);
-      const spdScore = Math.min(100, Math.max(0, ((r.totals.avgSpeedKmh - 18) / 16) * 100));
-      const gasScore = Math.min(100, Math.max(0, ((r.totals.gradeAdjustedSpeedKmh - 20) / 16) * 100));
-      const longScore = Math.min(100, (r.totals.longestRideKm / 150) * 100);
-      const steadyScore = Math.max(0, Math.min(100, 100 - r.totals.coffeeRatioPct * 2.4));
-      const adjScore = Math.min(100, (r.totals.adjustedDistanceKm / maxAdj) * 100);
-      const daysScore = Math.min(100, (r.rhythm.activeDays / maxDays) * 100);
-
-      const wkgScore = r.sensor.ftpWPerKg
-        ? Math.min(100, Math.max(0, ((r.sensor.ftpWPerKg - 1.8) / 2.7) * 100))
-        : null;
-      const viAttackScore = r.sensor.vi
-        ? Math.min(100, Math.max(0, ((r.sensor.vi - 1.0) / 0.25) * 100))
-        : null;
-      const viSteadyScore = r.sensor.vi
-        ? Math.min(100, Math.max(0, 100 - ((r.sensor.vi - 1.0) / 0.25) * 100))
-        : null;
-      const punchScore = r.sensor.peakRatio
-        ? Math.min(100, Math.max(0, ((r.sensor.peakRatio - 1.8) / 2.6) * 100))
-        : null;
-      const npScore = r.sensor.avgNpWatts
-        ? Math.min(100, Math.max(0, ((r.sensor.avgNpWatts - 110) / 160) * 100))
-        : null;
-      const peakHrScore = Math.min(100, ((r.sensor.peakHrSessions ?? 0) / 12) * 100);
-      const shortBurstScore = Math.max(
-        0,
-        Math.min(100, 100 - Math.max(0, r.totals.avgDistancePerRideKm - 30) * 1.1)
-      );
-
-      // 6 Class Ability Scores (0..100)
-      const clmb = clamp(
-        wkgScore !== null
-          ? climbIdxScore * 0.45 + wkgScore * 0.35 + elevScore * 0.2
-          : climbIdxScore * 0.65 + elevScore * 0.35
-      );
-      const pch = clamp(
-        punchScore !== null && viAttackScore !== null
-          ? punchScore * 0.4 + viAttackScore * 0.35 + climbIdxScore * 0.25
-          : climbIdxScore * 0.45 + peakHrScore * 0.3 + gasScore * 0.25
-      );
-      const allr = clamp(adjScore * 0.35 + gasScore * 0.35 + daysScore * 0.3);
-      const ttst = clamp(
-        viSteadyScore !== null
-          ? spdScore * 0.35 + longScore * 0.25 + steadyScore * 0.2 + viSteadyScore * 0.2
-          : spdScore * 0.4 + longScore * 0.3 + steadyScore * 0.3
-      );
-      const rspt = clamp(
-        punchScore !== null && npScore !== null
-          ? spdScore * 0.4 + npScore * 0.35 + punchScore * 0.25
-          : spdScore * 0.65 + (100 - climbIdxScore * 0.4) * 0.35
-      );
-      const tspt = clamp(
-        punchScore !== null && viAttackScore !== null
-          ? punchScore * 0.45 + viAttackScore * 0.3 + shortBurstScore * 0.25
-          : shortBurstScore * 0.4 + peakHrScore * 0.3 + spdScore * 0.3
-      );
-
-      const ability = [clmb, pch, allr, ttst, rspt, tspt];
-      const mean = ability.reduce((a, b) => a + b, 0) / 6;
-      const tendency = ability.map((v) => clamp(58 + (v - mean) * 2.1, 18, 100));
-
-      let topIdx = 0;
-      for (let i = 1; i < 6; i++) {
-        if (tendency[i] > tendency[topIdx]) topIdx = i;
-      }
-
-      return {
-        rider: r,
-        ability,
-        tendency,
-        topClass: CLASS_META[topIdx],
-      };
-    });
-  }, [CLASS_META, activeRiders, selectedRiders]);
 
   const isSoloCompare = selectedRiders.length <= 1;
 

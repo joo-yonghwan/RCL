@@ -286,6 +286,8 @@ async function syncStravaForUid(uid) {
   let stravaAthleteId = null;
   let stravaAllTimeRides = null;
   let stravaAllTimeDistanceKm = null;
+  let stravaAllTimeElevationM = null;
+  let stravaBiggestRideKm = null;
   try {
     const athResp = await fetch('https://www.strava.com/api/v3/athlete', {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -332,6 +334,12 @@ async function syncStravaForUid(uid) {
         if (allRide && typeof allRide.distance === 'number') {
           stravaAllTimeDistanceKm = Math.round(allRide.distance / 1000);
         }
+        if (allRide && typeof allRide.elevation_gain === 'number') {
+          stravaAllTimeElevationM = Math.round(allRide.elevation_gain);
+        }
+        if (typeof statsData?.biggest_ride_distance === 'number' && statsData.biggest_ride_distance > 0) {
+          stravaBiggestRideKm = Math.round(statsData.biggest_ride_distance / 1000);
+        }
       }
     } catch {
       // non-fatal
@@ -372,6 +380,12 @@ async function syncStravaForUid(uid) {
   if (typeof stravaAllTimeRides === 'number') userUpdates.stravaAllTimeRides = stravaAllTimeRides;
   if (typeof stravaAllTimeDistanceKm === 'number') {
     userUpdates.stravaAllTimeDistanceKm = stravaAllTimeDistanceKm;
+  }
+  if (typeof stravaAllTimeElevationM === 'number') {
+    userUpdates.stravaAllTimeElevationM = stravaAllTimeElevationM;
+  }
+  if (typeof stravaBiggestRideKm === 'number') {
+    userUpdates.stravaBiggestRideKm = stravaBiggestRideKm;
   }
   await db.collection('users').doc(uid).set(userUpdates, { merge: true });
 
