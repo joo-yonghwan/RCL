@@ -446,8 +446,13 @@ export function OverviewTab({
             ] as const
           ).map(({ key, label, unit, prefix, barColor, fc }) => {
             const prob = fc.probabilityPct;
-            const probTone =
-              prob === null
+            const isCompleted = fc.status === 'completed';
+            const achieved = fc.actual >= fc.goal;
+            const probTone = isCompleted
+              ? achieved
+                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
+              : prob === null
                 ? 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
                 : prob >= 75
                   ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
@@ -474,10 +479,16 @@ export function OverviewTab({
                     className={`rounded-xl border px-2.5 py-1 text-right shrink-0 ${probTone}`}
                   >
                     <div className="text-[10px] font-bold leading-tight opacity-85">
-                      {fc.status === 'completed' ? '목표 달성 여부' : '연말 성공 가능성'}
+                      {isCompleted ? '목표 달성 여부' : '연말 성공 가능성'}
                     </div>
                     <div className="num text-base sm:text-lg font-black leading-tight whitespace-nowrap">
-                      {prob === null ? '—' : `${prob}%`}
+                      {isCompleted
+                        ? achieved
+                          ? '달성'
+                          : '미달성'
+                        : prob === null
+                          ? '—'
+                          : `${prob}%`}
                     </div>
                   </div>
                 </div>
@@ -642,7 +653,7 @@ export function OverviewTab({
               </div>
             </div>
             <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
-              <span>내 크루</span>
+              <span>크루</span>
               <span className="num text-[var(--text-primary)]">
                 {teamTotals.dist.toLocaleString()} km
               </span>
@@ -677,7 +688,7 @@ export function OverviewTab({
               </div>
             </div>
             <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
-              <span>내 크루</span>
+              <span>크루</span>
               <span className="num text-[var(--text-primary)]">
                 {teamTotals.elev.toLocaleString()} m
               </span>
@@ -712,7 +723,7 @@ export function OverviewTab({
               </div>
             </div>
             <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
-              <span>내 크루</span>
+              <span>크루</span>
               <span className="num text-[var(--text-primary)]">
                 {teamTotals.hours.toLocaleString()} 시간
               </span>
@@ -741,7 +752,7 @@ export function OverviewTab({
               </div>
             </div>
             <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
-              <span>내 크루</span>
+              <span>크루</span>
               <span className="num text-[var(--text-primary)]">
                 {teamTotals.rides.toLocaleString()} 회
               </span>

@@ -507,15 +507,17 @@ export function MyCrewTab({
                 }`}
               >
                 {/* Top Row: Real Co-ride Badge + Select Button */}
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold border whitespace-nowrap ${
                       coRides > 0
-                        ? 'bg-[#FC4C02]/15 text-[#FC4C02] border-[#FC4C02]/35'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
+                        ? 'rounded-full bg-[#FC4C02]/15 text-[#FC4C02] border-[#FC4C02]/35'
+                        : 'rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
                     }`}
                   >
-                    {coRides > 0 ? `함께 탄 크루 · ${coRides}회` : 'RCL 크루원'}
+                    {coRides > 0
+                      ? `나와 ${seasonYear}년에 함께 탄 횟수 : ${coRides}회`
+                      : `나와 ${seasonYear}년에 함께 탄 적 없음`}
                   </span>
 
                   <button

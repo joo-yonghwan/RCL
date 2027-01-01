@@ -1,3 +1,4 @@
+import { NoticeText } from './NoticeText';
 import { useEffect } from 'react';
 import { Megaphone, X } from 'lucide-react';
 import type { NoticeEntry } from '../data/notices';
@@ -82,7 +83,7 @@ export function NoticeModal({
                     : undefined
                 }
               >
-                {text}
+                <NoticeText text={text} />
               </p>
             ))}
           </div>

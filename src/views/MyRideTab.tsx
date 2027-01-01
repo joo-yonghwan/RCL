@@ -1,3 +1,4 @@
+import { NoticeText } from '../components/NoticeText';
 import { useEffect, useMemo, useState } from 'react';
 import { formatLocalSyncTime } from '../utils/formatTime';
 import {
@@ -969,7 +970,7 @@ export function MyRideTab({
                     : 'bg-slate-500/15 text-[var(--text-muted)]'
                 }`}
               >
-                {currentUser.stravaConnected ? '연결됨 (read, profile:read_all, activity:read_all)' : '미연결'}
+                {currentUser.stravaConnected ? '연결됨' : '미연결'}
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
@@ -1215,7 +1216,7 @@ export function MyRideTab({
                     key={m.uid}
                     className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <span
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: m.color }}
@@ -1223,8 +1224,19 @@ export function MyRideTab({
                       <span className="font-bold text-[var(--text-primary)] truncate">
                         {m.name}
                       </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] shrink-0">
-                        {m.role === 'admin' ? '크루장' : '크루원'}
+                      {m.role === 'admin' && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] shrink-0">
+                          크루장
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold whitespace-nowrap shrink-0 ${
+                          m.stravaConnected
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                            : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
+                        }`}
+                      >
+                        {m.stravaConnected ? 'Strava 연동' : 'Strava 미연동'}
                       </span>
                       {isSelf && <MeBadge />}
                     </div>
@@ -1393,7 +1405,7 @@ export function MyRideTab({
                             : undefined
                         }
                       >
-                        {p}
+                        <NoticeText text={p} />
                       </p>
                     ))}
                     <div className="pt-2 border-t border-dashed border-[var(--border-color)] text-right text-[11px] font-bold text-[var(--text-primary)]">
