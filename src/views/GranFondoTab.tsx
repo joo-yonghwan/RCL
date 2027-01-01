@@ -21,6 +21,7 @@ import {
   daysBetween,
   formatMinutes,
 } from '../data/mock2027Data';
+import { scrollToPageTop } from '../utils/scrollTop';
 import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode, UserRole } from '../types';
 
 interface GranFondoTabProps {
@@ -768,7 +769,10 @@ export function GranFondoTab({
         <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--border-color)]">
           <button
             type="button"
-            onClick={() => setViewMode('readiness')}
+            onClick={() => {
+              setViewMode('readiness');
+              scrollToPageTop();
+            }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
               viewMode === 'readiness'
                 ? 'bg-[var(--brand)] text-white'
@@ -779,7 +783,10 @@ export function GranFondoTab({
           </button>
           <button
             type="button"
-            onClick={() => setViewMode('results')}
+            onClick={() => {
+              setViewMode('results');
+              scrollToPageTop();
+            }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
               viewMode === 'results'
                 ? 'bg-[var(--brand)] text-white'

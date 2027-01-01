@@ -127,7 +127,7 @@ const RIDER_CONFIGS: RiderSeedConfig[] = [
     name: '이준호',
     initials: '준호',
     role: 'member',
-    color: '#10B981',
+    color: '#16A34A',
     tagline: '평지 항속 디젤 · 거리 선두',
     seed: 202703,
     hasPower: true,
@@ -159,7 +159,7 @@ const RIDER_CONFIGS: RiderSeedConfig[] = [
     name: '최민재',
     initials: '민재',
     role: 'member',
-    color: '#8B5CF6',
+    color: '#9333EA',
     tagline: '주말 그란폰도 전사 · 펀처',
     seed: 202704,
     hasPower: true,
@@ -191,7 +191,7 @@ const RIDER_CONFIGS: RiderSeedConfig[] = [
     name: '정하은',
     initials: '하은',
     role: 'member',
-    color: '#F59E0B',
+    color: '#E11D48',
     tagline: '새벽 개근러 · 심박 기반 훈련',
     seed: 202705,
     hasPower: false,
@@ -223,7 +223,7 @@ const RIDER_CONFIGS: RiderSeedConfig[] = [
     name: '한지우',
     initials: '지우',
     role: 'member',
-    color: '#EC4899',
+    color: '#CA8A04',
     tagline: '카페·보급 투어러 · 즐라파',
     seed: 202706,
     hasPower: false,
@@ -255,7 +255,7 @@ const RIDER_CONFIGS: RiderSeedConfig[] = [
     name: '최태훈',
     initials: '태훈',
     role: 'member',
-    color: '#06B6D4',
+    color: '#0D9488',
     tagline: '평지 TT 크루저 · 퇴근 야라파',
     seed: 202707,
     hasPower: true,
@@ -287,7 +287,7 @@ const RIDER_CONFIGS: RiderSeedConfig[] = [
     name: '강유진',
     initials: '유진',
     role: 'member',
-    color: '#8B5CF6',
+    color: '#DB2777',
     tagline: '주말 그란폰도 챌린저 · 업힐 러버',
     seed: 202708,
     hasPower: false,
@@ -837,6 +837,26 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
     monthly,
     weekly,
     daily,
+    rideSessions: daily.map((d, idx) => {
+      const dayUtcSec = Math.floor(Date.parse(`${d.date}T00:00:00Z`) / 1000);
+      const dtObj = new Date(`${d.date}T00:00:00Z`);
+      const isWeekend = dtObj.getUTCDay() === 0 || dtObj.getUTCDay() === 6;
+      // Weekend group rides share Banpo Han River meetup (~07:00 KST = 22:00 prev UTC) with slight jitter;
+      // weekday solo rides have per-rider distinct times & start coordinates so same-day solo rides don't false-match!
+      const isGroupRide = isWeekend && (idx + cfg.seed) % 3 !== 0;
+      const kstStartHour = isGroupRide ? 7 : 6 + ((cfg.seed + idx * 3) % 14);
+      const startEpoch = dayUtcSec + (kstStartHour - 9) * 3600 + ((cfg.seed % 7) * 60);
+      const durSec = Math.max(1800, Math.round((d.km / Math.max(18, avgSpeedKmh)) * 3600));
+      return {
+        startEpoch,
+        endEpoch: startEpoch + durSec,
+        lat: isGroupRide ? 37.51 : Math.round((37.4 + ((cfg.seed % 19) * 0.02)) * 100) / 100,
+        lng: isGroupRide ? 127.01 : Math.round((126.85 + ((cfg.seed % 17) * 0.02)) * 100) / 100,
+        km: d.km,
+        isIndoor: false,
+        athleteCount: isGroupRide ? 4 : 1,
+      };
+    }),
   };
 }
 

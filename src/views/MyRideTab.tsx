@@ -9,6 +9,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  Megaphone,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -22,6 +23,12 @@ import { FeedbackBoard } from '../components/FeedbackDrawer';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import { PILOT_STRAVA_LIMIT } from '../data/mock2027Data';
+import {
+  LATEST_NOTICE,
+  RCL_NOTICES,
+  getNoticeDismissState,
+  resetNoticeDismissal,
+} from '../data/notices';
 import { APP_DEVELOPER, APP_DEVELOPER_INSTAGRAM_URL, APP_VERSION } from '../version';
 import type {
   BiometricHistoryEntry,
@@ -166,6 +173,14 @@ export function MyRideTab({
   const [newHistDate, setNewHistDate] = useState<string>(todayKst);
   const [newHistWeight, setNewHistWeight] = useState<string>('');
   const [newHistFtp, setNewHistFtp] = useState<string>('');
+
+  // Notice archive state: newest notice expanded by default, older notices collapsed
+  const [expandedNoticeIds, setExpandedNoticeIds] = useState<Record<string, boolean>>(() =>
+    LATEST_NOTICE ? { [LATEST_NOTICE.id]: true } : {}
+  );
+  const [latestNoticeDismissState, setLatestNoticeDismissState] = useState<
+    'visible' | 'today' | 'forever'
+  >(() => (LATEST_NOTICE ? getNoticeDismissState(LATEST_NOTICE.id) : 'visible'));
   const [newHistMaxHr, setNewHistMaxHr] = useState<string>('');
 
   const [savedNotice, setSavedNotice] = useState('');
@@ -1298,7 +1313,101 @@ export function MyRideTab({
         </section>
       )}
 
-      {/* 7. App Version & Developer Info */}
+      {/* 7. Notice Archive (Newest expanded by default, older collapsed, dated) */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[#FC4C02]/15 text-[#FC4C02] shrink-0">
+              <Megaphone className="w-4 h-4" />
+            </span>
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                공지사항 ({RCL_NOTICES.length})
+              </h3>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                최신 공지는 펼쳐져 있으며, 이전 공지는 날짜를 눌러 확인할 수 있습니다
+              </p>
+            </div>
+          </div>
+          {LATEST_NOTICE && latestNoticeDismissState !== 'visible' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!LATEST_NOTICE) return;
+                resetNoticeDismissal(LATEST_NOTICE.id);
+                setLatestNoticeDismissState('visible');
+                setSavedNotice('다음 접속부터 공지 팝업이 다시 표시됩니다.');
+                window.setTimeout(() => setSavedNotice(''), 2600);
+              }}
+              className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+            >
+              {latestNoticeDismissState === 'forever' ? '팝업 숨김 해제' : '오늘 숨김 해제'}
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          {RCL_NOTICES.map((notice, idx) => {
+            const isLatest = idx === 0;
+            const isOpen = !!expandedNoticeIds[notice.id];
+            return (
+              <div
+                key={notice.id}
+                className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() =>
+                    setExpandedNoticeIds((prev) => ({ ...prev, [notice.id]: !prev[notice.id] }))
+                  }
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-subtle)]/70 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="num text-[11px] font-bold text-[var(--text-muted)] shrink-0">
+                      {notice.date.replace(/-/g, '.')}
+                    </span>
+                    {isLatest && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-extrabold shrink-0">
+                        최신
+                      </span>
+                    )}
+                    <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                      {notice.title}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform ${
+                      isOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {isOpen && (
+                  <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[var(--border-color)]/70 space-y-2 text-xs sm:text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                    {notice.paragraphs.map((p, pIdx) => (
+                      <p
+                        key={pIdx}
+                        className={
+                          pIdx >= notice.paragraphs.length - 2
+                            ? 'text-[var(--text-primary)] font-medium'
+                            : undefined
+                        }
+                      >
+                        {p}
+                      </p>
+                    ))}
+                    <div className="pt-2 border-t border-dashed border-[var(--border-color)] text-right text-[11px] font-bold text-[var(--text-primary)]">
+                      — {notice.signature}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 8. App Version & Developer Info */}
       <footer className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)]/60 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
         <div className="flex items-center gap-2">
           <img

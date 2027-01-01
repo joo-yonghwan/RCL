@@ -257,6 +257,7 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
   let recent8WDist = 0;
   let recent8WElev = 0;
   const recent8WCutoffMs = effectiveEndMs - 56 * 86400000;
+  const rideSessions = [];
 
   for (const act of rides2027) {
     const iso = getIsoDate(act.start_date_local);
@@ -280,6 +281,30 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     const speedKmh = km / Math.max(0.01, movingH);
     const adjKm = km + elevM / 100;
     const isIndoor = (act.sport_type || act.type) === 'VirtualRide' || Boolean(act.trainer);
+
+    // Compact privacy-safe spacetime fingerprint (NO GPS tracks; coarse ~1km start grid only)
+    const startUtcMs = Date.parse(String(act.start_date || act.start_date_local || ''));
+    if (Number.isFinite(startUtcMs)) {
+      const startEpoch = Math.floor(startUtcMs / 1000);
+      const startLatLng = Array.isArray(act.start_latlng) && act.start_latlng.length >= 2
+        ? act.start_latlng
+        : null;
+      const latVal = startLatLng && Number.isFinite(Number(startLatLng[0]))
+        ? Math.round(Number(startLatLng[0]) * 100) / 100
+        : null;
+      const lngVal = startLatLng && Number.isFinite(Number(startLatLng[1]))
+        ? Math.round(Number(startLatLng[1]) * 100) / 100
+        : null;
+      rideSessions.push({
+        startEpoch,
+        endEpoch: startEpoch + Math.round(elapsedS),
+        lat: isIndoor ? null : latVal,
+        lng: isIndoor ? null : lngVal,
+        km: Math.round(km * 10) / 10,
+        isIndoor,
+        athleteCount: Math.max(1, Math.round(Number(act.athlete_count) || 1)),
+      });
+    }
 
     totalDist += km;
     totalElev += elevM;
@@ -712,6 +737,9 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
     monthly,
     weekly,
     daily,
+    rideSessions: rideSessions
+      .sort((a, b) => a.startEpoch - b.startEpoch)
+      .slice(-500),
     syncedAt: syncedAtIso,
     cacheExpiresAt: cacheExpiresIso,
   };
@@ -783,13 +811,13 @@ export function matchGranFondoRaceResults(rawActivities, events, userRsvps, ftpO
 }
 
 /**
- * Computes effective cycling tenure start date from newest-first Strava activities.
+ * Computes effective cycling tenure start date AND exact tenure-window totals from newest-first Strava activities.
  * Filters strictly to Ride / VirtualRide and stops at the most recent gap >= 365 days.
  */
 export function computeContinuousCyclingTenure(activitiesNewestFirst, options = {}) {
   const gapDays = Number(options.gapDays) || 365;
   const gapMs = gapDays * 86400000;
-  const dates = [];
+  const items = [];
 
   for (const act of Array.isArray(activitiesNewestFirst) ? activitiesNewestFirst : []) {
     const st = act?.sport_type || act?.type;
@@ -798,33 +826,67 @@ export function computeContinuousCyclingTenure(activitiesNewestFirst, options = 
     if (!iso) continue;
     const ms = Date.parse(`${iso}T00:00:00Z`);
     if (!Number.isFinite(ms)) continue;
-    dates.push({ iso, ms });
+    items.push({
+      iso,
+      ms,
+      distKm: Math.max(0, (Number(act?.distance) || 0) / 1000),
+      elevM: Math.max(0, Number(act?.total_elevation_gain) || 0),
+    });
   }
 
-  if (dates.length === 0) {
+  if (items.length === 0) {
     return {
       effectiveStartIso: '',
       lastRideIso: '',
       hasGapRestart: false,
       stoppedAtGap: false,
+      tenureRides: 0,
+      tenureDistanceKm: 0,
+      tenureElevationM: 0,
+      tenureBiggestRideKm: 0,
+      pre2025Rides: 0,
+      pre2025DistanceKm: 0,
+      pre2025ElevationM: 0,
+      pre2025BiggestRideKm: 0,
     };
   }
 
   // Sort strictly descending (newest -> oldest)
-  dates.sort((a, b) => b.ms - a.ms);
-  const lastRideIso = dates[0].iso;
-  let effectiveStartIso = dates[0].iso;
-  let prevMs = dates[0].ms;
+  items.sort((a, b) => b.ms - a.ms);
+  const lastRideIso = items[0].iso;
+  let effectiveStartIso = items[0].iso;
+  let prevMs = items[0].ms;
   let hasGapRestart = false;
 
-  for (let i = 1; i < dates.length; i++) {
-    const cur = dates[i];
-    if (prevMs - cur.ms >= gapMs) {
+  let tenureRides = 0;
+  let tenureDist = 0;
+  let tenureElev = 0;
+  let tenureBiggest = 0;
+  let pre2025Rides = 0;
+  let pre2025Dist = 0;
+  let pre2025Elev = 0;
+  let pre2025Biggest = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const cur = items[i];
+    if (i > 0 && prevMs - cur.ms >= gapMs) {
       hasGapRestart = true;
       break;
     }
     effectiveStartIso = cur.iso;
     prevMs = cur.ms;
+
+    tenureRides += 1;
+    tenureDist += cur.distKm;
+    tenureElev += cur.elevM;
+    if (cur.distKm > tenureBiggest) tenureBiggest = cur.distKm;
+
+    if (cur.iso < '2025-01-01') {
+      pre2025Rides += 1;
+      pre2025Dist += cur.distKm;
+      pre2025Elev += cur.elevM;
+      if (cur.distKm > pre2025Biggest) pre2025Biggest = cur.distKm;
+    }
   }
 
   return {
@@ -832,5 +894,13 @@ export function computeContinuousCyclingTenure(activitiesNewestFirst, options = 
     lastRideIso,
     hasGapRestart,
     stoppedAtGap: hasGapRestart,
+    tenureRides,
+    tenureDistanceKm: Math.round(tenureDist),
+    tenureElevationM: Math.round(tenureElev),
+    tenureBiggestRideKm: Math.round(tenureBiggest),
+    pre2025Rides,
+    pre2025DistanceKm: Math.round(pre2025Dist),
+    pre2025ElevationM: Math.round(pre2025Elev),
+    pre2025BiggestRideKm: Math.round(pre2025Biggest),
   };
 }

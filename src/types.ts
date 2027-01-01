@@ -120,6 +120,16 @@ export interface BiometricHistoryEntry {
   maxHr: number | null;
 }
 
+export interface RideSessionFingerprint {
+  startEpoch: number;
+  endEpoch: number;
+  lat: number | null;
+  lng: number | null;
+  km: number;
+  isIndoor: boolean;
+  athleteCount: number;
+}
+
 export interface RiderProfile {
   uid: string;
   name: string;
@@ -236,6 +246,7 @@ export interface RiderProfile {
   monthly: MonthlyBucket[];
   weekly: WeeklyBucket[];
   daily: DailyActivityBucket[];
+  rideSessions?: RideSessionFingerprint[];
 }
 
 export interface GranFondoCourse {

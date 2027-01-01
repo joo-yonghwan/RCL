@@ -4,7 +4,10 @@ import { Info } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
+import { RiderChip } from '../components/RiderChip';
+import { computeCrewCoRidingSummary } from '../utils/coRiding';
 import { computeRiderClassProfiles, RIDER_CLASS_META } from '../utils/riderClass';
+import { scrollToPageTop } from '../utils/scrollTop';
 import type { CompareSubTab, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface CompareRhythmTabProps {
@@ -90,7 +93,13 @@ export function CompareRhythmTab({
   theme,
   onSelectMetricInfo,
 }: CompareRhythmTabProps) {
-  const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  const activeRiders = useMemo(
+    () =>
+      riders
+        .filter((r) => r.shareInCrew)
+        .sort((a, b) => (a.uid === currentUserUid ? -1 : b.uid === currentUserUid ? 1 : 0)),
+    [riders, currentUserUid]
+  );
   const storageKey = `rcl.compare.selectedUids.${currentUserUid}`;
   const [subTab, setSubTab] = useState<CompareSubTab>('style');
   const [selectedUids, setSelectedUids] = useState<string[]>(() => {
@@ -1021,7 +1030,7 @@ export function CompareRhythmTab({
               aria-selected={subTab === g.id}
               onClick={() => {
                 setSubTab(g.id);
-                if (window.scrollY > 80) window.scrollTo({ top: 0, behavior: 'smooth' });
+                scrollToPageTop();
               }}
               className={`px-1.5 py-2 rounded-lg text-center transition-colors cursor-pointer ${
                 subTab === g.id
@@ -1041,29 +1050,22 @@ export function CompareRhythmTab({
           ))}
         </div>
 
-        {/* Sticky Crew Member Chips (Riding Style tab — max 3 including self) */}
+        {/* Sticky Crew Member Chips (Riding Style tab — max 3 including self, self always first) */}
         {subTab === 'style' && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
             {activeRiders.map((r) => {
               const selected = selectedUids.includes(r.uid);
               const atCap = !selected && selectedUids.length >= MAX_STYLE_COMPARE;
               return (
-                <button
+                <RiderChip
                   key={r.uid}
-                  type="button"
+                  label={r.name}
+                  color={r.color}
+                  selected={selected}
+                  isSelf={r.uid === currentUserUid}
+                  muted={atCap}
                   onClick={() => toggleMember(r.uid)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                    selected
-                      ? 'border-transparent text-white shadow-xs'
-                      : atCap
-                        ? 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-muted)] opacity-55'
-                        : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
-                  }`}
-                  style={selected ? { backgroundColor: r.color } : undefined}
-                >
-                  {r.uid === currentUserUid && <MeBadge />}
-                  <span>{r.name}</span>
-                </button>
+                />
               );
             })}
             <span className="num text-[10px] font-semibold text-[var(--text-muted)] px-1.5 whitespace-nowrap shrink-0">
@@ -1738,33 +1740,41 @@ export function CompareRhythmTab({
                   크루 합산 보기에서 색이 진한 날은 크루원 다수가 함께 달린 정모·대회일입니다
                 </p>
               </div>
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
+                {activeRiders
+                  .filter((r) => r.uid === currentUserUid)
+                  .map((r) => (
+                    <RiderChip
+                      key={r.uid}
+                      label={r.name}
+                      color={r.color}
+                      selected={calendarScope === r.uid}
+                      isSelf
+                      onClick={() => setCalendarScope(r.uid)}
+                    />
+                  ))}
                 <button
                   type="button"
                   onClick={() => setCalendarScope('crew')}
-                  className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     calendarScope === 'crew'
-                      ? 'bg-[var(--brand)] text-white'
-                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                      ? 'border-transparent bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 shadow-xs'
+                      : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--brand)]/50'
                   }`}
                 >
                   크루 합산 (정모)
                 </button>
-                {activeRiders.map((r) => (
-                  <button
-                    key={r.uid}
-                    type="button"
-                    onClick={() => setCalendarScope(r.uid)}
-                    className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                      calendarScope === r.uid
-                        ? 'text-white'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-                    }`}
-                    style={calendarScope === r.uid ? { backgroundColor: r.color } : undefined}
-                  >
-                    {r.name}
-                  </button>
-                ))}
+                {activeRiders
+                  .filter((r) => r.uid !== currentUserUid)
+                  .map((r) => (
+                    <RiderChip
+                      key={r.uid}
+                      label={r.name}
+                      color={r.color}
+                      selected={calendarScope === r.uid}
+                      onClick={() => setCalendarScope(r.uid)}
+                    />
+                  ))}
               </div>
             </div>
             <div>
@@ -1838,36 +1848,41 @@ export function CompareRhythmTab({
               </div>
             </div>
 
-            {/* Scope Selector Chips (Self first, Crew total, other riders) */}
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {/* Scope Selector Chips (Self ALWAYS first, Crew total, other riders) */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
+              {activeRiders
+                .filter((r) => r.uid === currentUserUid)
+                .map((r) => (
+                  <RiderChip
+                    key={r.uid}
+                    label={r.name}
+                    color={r.color}
+                    selected={ioRhythmScope === r.uid}
+                    isSelf
+                    onClick={() => setIoRhythmScope(r.uid)}
+                  />
+                ))}
               <button
                 type="button"
                 onClick={() => setIoRhythmScope('crew')}
-                className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   ioRhythmScope === 'crew'
-                    ? 'bg-[var(--brand)] text-white'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                    ? 'border-transparent bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 shadow-xs'
+                    : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--brand)]/50'
                 }`}
               >
                 크루 합산
               </button>
-              {[...activeRiders]
-                .sort((a, b) => (a.uid === currentUserUid ? -1 : b.uid === currentUserUid ? 1 : 0))
+              {activeRiders
+                .filter((r) => r.uid !== currentUserUid)
                 .map((r) => (
-                  <button
+                  <RiderChip
                     key={r.uid}
-                    type="button"
+                    label={r.name}
+                    color={r.color}
+                    selected={ioRhythmScope === r.uid}
                     onClick={() => setIoRhythmScope(r.uid)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                      ioRhythmScope === r.uid
-                        ? 'text-white'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-                    }`}
-                    style={ioRhythmScope === r.uid ? { backgroundColor: r.color } : undefined}
-                  >
-                    {r.uid === currentUserUid && <MeBadge />}
-                    <span>{r.name}</span>
-                  </button>
+                  />
                 ))}
             </div>
 
@@ -2046,38 +2061,16 @@ export function CompareRhythmTab({
           return last4.reduce((sum, w) => sum + (w.distanceKm || 0), 0) / last4.length;
         };
 
-        // Co-riding (same-day) stats anchored on logged-in user (no manual crew selection)
+        // Verified co-riding stats (spacetime overlap + coarse start location + athlete_count, fallback to same-day if unsynced)
         const selfRider = activeRiders.find((r) => r.uid === currentUserUid) ?? activeRiders[0];
-        const allDateRiderMap = new Map<string, Set<string>>();
-        for (const r of activeRiders) {
-          for (const d of r.daily) {
-            if ((d.km || 0) > 0 || (d.count || 0) > 0) {
-              const set = allDateRiderMap.get(d.date) ?? new Set<string>();
-              set.add(r.uid);
-              allDateRiderMap.set(d.date, set);
-            }
-          }
-        }
-        let allCrewTogetherDays = 0;
-        let myTogetherDays = 0;
-        const peerCountMap = new Map<string, number>();
-        for (const [, uidSet] of allDateRiderMap) {
-          if (uidSet.size >= 2) allCrewTogetherDays += 1;
-          if (selfRider && uidSet.has(selfRider.uid) && uidSet.size >= 2) {
-            myTogetherDays += 1;
-            for (const otherUid of uidSet) {
-              if (otherUid !== selfRider.uid) {
-                peerCountMap.set(otherUid, (peerCountMap.get(otherUid) ?? 0) + 1);
-              }
-            }
-          }
-        }
-        const myShareOfAllCrewPct =
-          allCrewTogetherDays > 0 ? Math.round((myTogetherDays / allCrewTogetherDays) * 100) : 0;
+        const coSummary = computeCrewCoRidingSummary(activeRiders, selfRider?.uid || currentUserUid);
+        const allCrewTogetherDays = coSummary.allCrewTogetherCount;
+        const myTogetherDays = coSummary.myTogetherCount;
+        const myShareOfAllCrewPct = coSummary.myShareOfAllCrewPct;
         const peerCoRides = activeRiders
           .filter((r) => !selfRider || r.uid !== selfRider.uid)
           .map((peer) => {
-            const count = peerCountMap.get(peer.uid) ?? 0;
+            const count = coSummary.peerCounts.get(peer.uid) ?? 0;
             const pctOfAllCrew =
               allCrewTogetherDays > 0 ? Math.round((count / allCrewTogetherDays) * 100) : 0;
             return { peer, count, pctOfAllCrew };
@@ -2097,7 +2090,10 @@ export function CompareRhythmTab({
                     <MetricInfoButton metricId="coRiding" onSelect={onSelectMetricInfo} />
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">
-                    기준: <strong className="text-[var(--text-primary)]">{selfRider?.name ?? '나'}</strong> · 같은 날 함께 달린 라이딩 기준
+                    기준: <strong className="text-[var(--text-primary)]">{selfRider?.name ?? '나'}</strong> ·{' '}
+                    {coSummary.method === 'spacetime'
+                      ? '주행 시각 겹침·출발 위치·그룹 라이딩 신호 정밀 매칭'
+                      : '같은 날 라이딩 기준 · 크루원 재동기화 시 정밀 매칭 적용'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] num">

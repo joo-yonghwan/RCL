@@ -37,7 +37,18 @@ const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 const distDir = path.join(__dirname, 'dist');
 
-const RIDER_COLORS = ['#FC4C02', '#2563EB', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#06B6D4', '#84CC16'];
+const RIDER_COLORS = [
+  '#FC4C02',
+  '#2563EB',
+  '#16A34A',
+  '#9333EA',
+  '#E11D48',
+  '#CA8A04',
+  '#0D9488',
+  '#DB2777',
+  '#92400E',
+  '#475569',
+];
 const STRAVA_2027_AFTER_EPOCH = Math.floor(Date.UTC(2027, 0, 1, 0, 0, 0) / 1000);
 const OAUTH_STATE_SECRET = process.env.STRAVA_STATE_SECRET || process.env.STRAVA_CLIENT_SECRET || 'rcl-2027-oauth-state';
 const ADMIN_EMAILS = new Set(
@@ -414,23 +425,26 @@ async function syncStravaForUid(uid, options = {}) {
     }
   }
 
-  // Compute accurate cycling tenure: walk newest-first Ride/VirtualRide activities and stop at any >=365 day gap
+  // Compute accurate cycling tenure AND tenure-window stats (rides, distance, elevation, biggest ride)
+  // strictly on/after the continuous tenure start date (stopping at any >=365 day cycling gap).
   let stravaLastRideAt = '';
   let stravaTenureRestarted = false;
   let stravaTenureComputedAt = '';
-  let fetchedPoolForAllTime = allActivities;
+  let stravaPre2025TenureTotals = null;
+  let tenureStatsExact = false;
   try {
     const prevVersion = Number(userData.stravaTenureVersion) || 0;
     const prevComputedMs = Date.parse(String(userData.stravaTenureComputedAt || ''));
     const needsFullTenureScan =
       Boolean(options.forceTenureScan) ||
-      prevVersion < 2 ||
+      prevVersion < 3 ||
       !userData.stravaFirstRideAt ||
       !Number.isFinite(prevComputedMs) ||
       Date.now() - prevComputedMs > 30 * 86400000;
 
     if (needsFullTenureScan) {
       const tenurePool = [];
+      let reachedEndOfHistory = false;
       for (let page = 1; page <= 15; page++) {
         const resp = await fetch(
           `https://www.strava.com/api/v3/athlete/activities?per_page=200&page=${page}`,
@@ -438,14 +452,20 @@ async function syncStravaForUid(uid, options = {}) {
         );
         if (!resp.ok) break;
         const batch = await resp.json();
-        if (!Array.isArray(batch) || batch.length === 0) break;
+        if (!Array.isArray(batch) || batch.length === 0) {
+          reachedEndOfHistory = true;
+          break;
+        }
         tenurePool.push(...batch);
         const partial = computeContinuousCyclingTenure(tenurePool, { gapDays: 365 });
-        if (partial.stoppedAtGap) break;
-        if (batch.length < 200) break;
-      }
-      if (tenurePool.length > 0) {
-        fetchedPoolForAllTime = tenurePool;
+        if (partial.stoppedAtGap) {
+          reachedEndOfHistory = true;
+          break;
+        }
+        if (batch.length < 200) {
+          reachedEndOfHistory = true;
+          break;
+        }
       }
       const computed = computeContinuousCyclingTenure(tenurePool, { gapDays: 365 });
       if (computed.effectiveStartIso) {
@@ -453,6 +473,20 @@ async function syncStravaForUid(uid, options = {}) {
         stravaLastRideAt = computed.lastRideIso;
         stravaTenureRestarted = computed.hasGapRestart;
         stravaTenureComputedAt = new Date().toISOString();
+        if (computed.hasGapRestart || reachedEndOfHistory) {
+          // Exact tenure-window totals (excludes all pre-hiatus activities!)
+          stravaAllTimeRides = computed.tenureRides;
+          stravaAllTimeDistanceKm = computed.tenureDistanceKm;
+          stravaAllTimeElevationM = computed.tenureElevationM;
+          stravaBiggestRideKm = computed.tenureBiggestRideKm;
+          stravaPre2025TenureTotals = {
+            rides: computed.pre2025Rides,
+            distanceKm: computed.pre2025DistanceKm,
+            elevationM: computed.pre2025ElevationM,
+            biggestRideKm: computed.pre2025BiggestRideKm,
+          };
+          tenureStatsExact = true;
+        }
       }
     } else {
       // Lightweight incremental check against 2025~2027 activities already fetched
@@ -473,33 +507,70 @@ async function syncStravaForUid(uid, options = {}) {
           stravaTenureRestarted = true;
         }
       }
+
+      // Recompute exact tenure totals = cached pre-2025 tenure portion + fresh 2025~2027 rides >= stravaFirstRideAt
+      const startCutoff = stravaFirstRideAt || '2025-01-01';
+      const post2025InTenure = allActivities.filter((a) => {
+        const st = a?.sport_type || a?.type;
+        if (st !== 'Ride' && st !== 'VirtualRide') return false;
+        const iso = String(a?.start_date_local || a?.start_date || '').slice(0, 10);
+        return Boolean(iso) && iso >= startCutoff;
+      });
+      const postRides = post2025InTenure.length;
+      const postDistKm = Math.round(
+        post2025InTenure.reduce((s, a) => s + (Number(a.distance) || 0), 0) / 1000
+      );
+      const postElevM = Math.round(
+        post2025InTenure.reduce((s, a) => s + (Number(a.total_elevation_gain) || 0), 0)
+      );
+      const postBiggestKm = Math.round(
+        Math.max(0, ...post2025InTenure.map((a) => Number(a.distance) || 0)) / 1000
+      );
+      const pre =
+        startCutoff >= '2025-01-01'
+          ? { rides: 0, distanceKm: 0, elevationM: 0, biggestRideKm: 0 }
+          : userData.stravaPre2025TenureTotals && typeof userData.stravaPre2025TenureTotals === 'object'
+            ? userData.stravaPre2025TenureTotals
+            : null;
+      if (pre) {
+        stravaAllTimeRides = (Number(pre.rides) || 0) + postRides;
+        stravaAllTimeDistanceKm = (Number(pre.distanceKm) || 0) + postDistKm;
+        stravaAllTimeElevationM = (Number(pre.elevationM) || 0) + postElevM;
+        stravaBiggestRideKm = Math.max(Number(pre.biggestRideKm) || 0, postBiggestKm);
+        stravaPre2025TenureTotals = pre;
+        tenureStatsExact = true;
+      }
     }
   } catch {
     // non-fatal; keep fallback
   }
 
-  // Fallback floor for all-time stats: Strava /athletes/{id}/stats excludes Only-You private rides,
-  // so take Math.max against the actual cycling activities fetched with activity:read_all.
-  const cyclingOnly = fetchedPoolForAllTime.filter((a) => {
-    const st = a?.sport_type || a?.type;
-    return st === 'Ride' || st === 'VirtualRide';
-  });
-  if (cyclingOnly.length > 0) {
-    const fetchedRides = cyclingOnly.length;
-    const fetchedDistKm = Math.round(
-      cyclingOnly.reduce((s, a) => s + (Number(a.distance) || 0), 0) / 1000
-    );
-    const fetchedElevM = Math.round(
-      cyclingOnly.reduce((s, a) => s + (Number(a.total_elevation_gain) || 0), 0)
-    );
-    const fetchedBiggestKm = Math.round(
-      Math.max(0, ...cyclingOnly.map((a) => Number(a.distance) || 0)) / 1000
-    );
-    stravaAllTimeRides = Math.max(stravaAllTimeRides || 0, fetchedRides);
-    stravaAllTimeDistanceKm = Math.max(stravaAllTimeDistanceKm || 0, fetchedDistKm);
-    stravaAllTimeElevationM = Math.max(stravaAllTimeElevationM || 0, fetchedElevM);
-    if (fetchedBiggestKm > 0) {
-      stravaBiggestRideKm = Math.max(stravaBiggestRideKm || 0, fetchedBiggestKm);
+  // Only when history exceeded 3,000 continuous rides without hitting a gap, fall back to Math.max vs fetched 2025~2027
+  if (!tenureStatsExact) {
+    const startCutoff = stravaFirstRideAt || '1970-01-01';
+    const cyclingOnly = allActivities.filter((a) => {
+      const st = a?.sport_type || a?.type;
+      if (st !== 'Ride' && st !== 'VirtualRide') return false;
+      const iso = String(a?.start_date_local || a?.start_date || '').slice(0, 10);
+      return Boolean(iso) && iso >= startCutoff;
+    });
+    if (cyclingOnly.length > 0) {
+      const fetchedRides = cyclingOnly.length;
+      const fetchedDistKm = Math.round(
+        cyclingOnly.reduce((s, a) => s + (Number(a.distance) || 0), 0) / 1000
+      );
+      const fetchedElevM = Math.round(
+        cyclingOnly.reduce((s, a) => s + (Number(a.total_elevation_gain) || 0), 0)
+      );
+      const fetchedBiggestKm = Math.round(
+        Math.max(0, ...cyclingOnly.map((a) => Number(a.distance) || 0)) / 1000
+      );
+      stravaAllTimeRides = Math.max(stravaAllTimeRides || 0, fetchedRides);
+      stravaAllTimeDistanceKm = Math.max(stravaAllTimeDistanceKm || 0, fetchedDistKm);
+      stravaAllTimeElevationM = Math.max(stravaAllTimeElevationM || 0, fetchedElevM);
+      if (fetchedBiggestKm > 0) {
+        stravaBiggestRideKm = Math.max(stravaBiggestRideKm || 0, fetchedBiggestKm);
+      }
     }
   }
 
@@ -518,9 +589,12 @@ async function syncStravaForUid(uid, options = {}) {
   if (stravaFirstRideAt) userUpdates.stravaFirstRideAt = stravaFirstRideAt;
   if (stravaLastRideAt) userUpdates.stravaLastRideAt = stravaLastRideAt;
   userUpdates.stravaTenureRestarted = stravaTenureRestarted;
+  if (stravaPre2025TenureTotals) {
+    userUpdates.stravaPre2025TenureTotals = stravaPre2025TenureTotals;
+  }
   if (stravaTenureComputedAt) {
     userUpdates.stravaTenureComputedAt = stravaTenureComputedAt;
-    userUpdates.stravaTenureVersion = 2;
+    userUpdates.stravaTenureVersion = 3;
   }
   if (typeof stravaAllTimeRides === 'number') userUpdates.stravaAllTimeRides = stravaAllTimeRides;
   if (typeof stravaAllTimeDistanceKm === 'number') {

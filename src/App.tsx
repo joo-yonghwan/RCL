@@ -18,12 +18,23 @@ import { InviteOnboardingModal } from './components/InviteOnboardingModal';
 import { InviteRedeemModal } from './components/InviteRedeemModal';
 import { LandingGate } from './components/LandingGate';
 import { MetricInfoModal } from './components/MetricInfoModal';
+import { NoticeModal } from './components/NoticeModal';
 import { Shell } from './components/Shell';
 import { StravaPromptModal } from './components/StravaPromptModal';
+import {
+  LATEST_NOTICE,
+  dismissNoticeForever,
+  dismissNoticeForToday,
+  shouldShowNoticePopup,
+} from './data/notices';
+import { normalizeCrewOrderAndColors } from './utils/riderColors';
+import { scrollToPageTop } from './utils/scrollTop';
 
 const LIVE_MVP_URL = 'https://rcl2027.cloud.run';
 const IS_PREVIEW_HOST =
   typeof window !== 'undefined' && window.location.hostname.endsWith('.run.app');
+const IDLE_OVERVIEW_RESET_MS = 30 * 60 * 1000; // 30 minutes of inactivity resets back to Overview
+const LAST_ACTIVE_STORAGE_KEY = 'rcl.lastActiveAt';
 import {
   CURRENT_USER_UID,
   INITIAL_FEEDBACK,
@@ -55,6 +66,7 @@ import type {
   GranFondoRsvp,
   PendingApprovalUser,
   RiderProfile,
+  RideSessionFingerprint,
   SeasonYear,
   TabId,
   ThemeMode,
@@ -273,6 +285,9 @@ function buildEmptyRiderFromUserDoc(
     monthly: (summary?.monthly as RiderProfile['monthly']) ?? defaultMonthly,
     weekly: (summary?.weekly as RiderProfile['weekly']) ?? defaultWeekly,
     daily: (summary?.daily as RiderProfile['daily']) ?? [],
+    rideSessions: Array.isArray(summary?.rideSessions)
+      ? (summary.rideSessions as RideSessionFingerprint[])
+      : undefined,
   };
 }
 
@@ -316,16 +331,26 @@ function getDefaultSeasonYear(): SeasonYear {
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [seasonYear, setSeasonYear] = useState<SeasonYear>(getDefaultSeasonYear);
+  const initialStravaCallbackRef = useRef<boolean>(
+    typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('strava'))
+  );
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (typeof window !== 'undefined') {
-      const p = new URLSearchParams(window.location.search).get('tab');
-      if (p === 'myride' || p === 'granfondo' || p === 'compare' || p === 'engine') return p;
+      const params = new URLSearchParams(window.location.search);
+      // Only honor ?tab= when returning from an active Strava OAuth redirect; fresh visits always open Overview
+      if (params.get('strava')) {
+        const p = params.get('tab');
+        if (p === 'myride' || p === 'granfondo' || p === 'compare' || p === 'engine' || p === 'crew') {
+          return p;
+        }
+      }
     }
     return 'overview';
   });
 
   // Auth + Bootstrap State
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const prevAuthUidRef = useRef<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus>('code_required');
@@ -345,6 +370,11 @@ export function App() {
     message: string;
     externalUrl?: string;
   } | null>(null);
+
+  // Notice Layer Popup State (Landing Gate + Approved Overview)
+  const [noticeClosedOnGate, setNoticeClosedOnGate] = useState(false);
+  const [noticeClosedOnOverview, setNoticeClosedOnOverview] = useState(false);
+  const [noticeCheckTick, setNoticeCheckTick] = useState(0);
 
   // Live Firestore collections (only populated after auth + crew approval)
   const [liveUsersLoaded, setLiveUsersLoaded] = useState(false);
@@ -392,7 +422,7 @@ export function App() {
     }
   }, [theme]);
 
-  // Surface Strava callback redirect status if present
+  // Surface Strava callback redirect status if present and clean URL query params so mobile shortcuts always open Overview
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const st = params.get('strava');
@@ -402,6 +432,13 @@ export function App() {
       setAuthBanner({ message: 'Strava 권한 동의가 취소되었습니다.' });
     } else if (st === 'error' || st === 'invalid_state') {
       setAuthBanner({ message: 'Strava 연동 처리 중 오류가 발생했습니다. 다시 시도해 주세요.' });
+    }
+    if (params.has('strava') || params.has('tab')) {
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
@@ -446,6 +483,8 @@ export function App() {
         if (!active) return;
         unsubAuth = onAuthStateChanged(auth, async (user) => {
           if (!active) return;
+          const prevUid = prevAuthUidRef.current;
+          prevAuthUidRef.current = user?.uid ?? null;
           setFbUser(user);
           if (!user) {
             setIsCrewApproved(false);
@@ -465,10 +504,18 @@ export function App() {
             setStravaReauthPromptDismissed(false);
             setNeedsStravaReauth(false);
             setStravaReauthReason('');
+            setActiveTab('overview');
+            setNoticeClosedOnOverview(false);
             setAuthReady(true);
             return;
           }
           setPreviewMode(false);
+          // On fresh sign-in / account switch without Strava OAuth return, always open Overview at top
+          if (prevUid !== user.uid && !initialStravaCallbackRef.current) {
+            setActiveTab('overview');
+            scrollToPageTop();
+          }
+          initialStravaCallbackRef.current = false;
           setLiveUsersLoaded(false);
           try {
             const dismissed = sessionStorage.getItem(`rcl.welcomeConfirmed.${user.uid}`) === '1';
@@ -752,31 +799,96 @@ export function App() {
     refreshLiveData();
   }, [activeTab, tabReloadKey, seasonYear, fbUser, isCrewApproved, previewMode, refreshLiveData]);
 
-  // Also refresh when returning to the app/tab from background
+  // Track last activity timestamp & reset to Overview after 30 min idle (e.g. reopening mobile home shortcut)
   useEffect(() => {
-    if (!fbUser || !isCrewApproved || previewMode) return;
-    const onVisible = () => {
-      if (document.visibilityState === 'hidden') return;
+    const touchLastActive = () => {
+      try {
+        localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(Date.now()));
+      } catch {
+        // ignore
+      }
+    };
+    touchLastActive();
+
+    const handleResume = () => {
+      if (document.visibilityState === 'hidden') {
+        touchLastActive();
+        return;
+      }
       const now = Date.now();
+      let wasIdle = false;
+      try {
+        const last = Number(localStorage.getItem(LAST_ACTIVE_STORAGE_KEY) || 0);
+        if (last > 0 && now - last >= IDLE_OVERVIEW_RESET_MS) {
+          wasIdle = true;
+        }
+      } catch {
+        // ignore
+      }
+      touchLastActive();
+
+      if (wasIdle) {
+        setActiveTab('overview');
+        setNoticeClosedOnOverview(false);
+        setNoticeCheckTick((t) => t + 1);
+        setTabReloadKey((k) => k + 1);
+        scrollToPageTop();
+        if (fbUser && isCrewApproved && !previewMode) {
+          lastFocusRefreshRef.current = now;
+          refreshLiveData();
+        }
+        return;
+      }
+
+      if (!fbUser || !isCrewApproved || previewMode) return;
       if (now - lastFocusRefreshRef.current < 10_000) return;
       lastFocusRefreshRef.current = now;
       refreshLiveData();
     };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', onVisible);
+
+    const onHide = () => touchLastActive();
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        handleResume();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', onPageShow);
     };
   }, [fbUser, isCrewApproved, previewMode, refreshLiveData]);
+
+  // Always start at top on any main tab change
+  useEffect(() => {
+    scrollToPageTop();
+  }, [activeTab]);
 
   const handleChangeTab = useCallback((nextTab: TabId) => {
     setActiveTab(nextTab);
     setTabReloadKey((k) => k + 1);
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+    scrollToPageTop();
+    try {
+      localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(Date.now()));
+    } catch {
+      // ignore
     }
   }, []);
+
+  const handlePullRefresh = useCallback(async () => {
+    if (fbUser && isCrewApproved && !previewMode) {
+      await refreshLiveData();
+      api.autoRefreshStrava().catch(() => {});
+    }
+    setTabReloadKey((k) => k + 1);
+    setNoticeCheckTick((t) => t + 1);
+  }, [fbUser, isCrewApproved, previewMode, refreshLiveData]);
 
   const sampleRidersForSeason =
     seasonYear === 2025
@@ -811,7 +923,11 @@ export function App() {
     });
   }, [fbUser, liveMyPrivate, liveSummaryDocs, liveUserDocs, seasonYear]);
 
-  const effectiveRiders = isLiveMode ? liveRiders : sampleRidersForSeason;
+  const effectiveUid = isLiveMode && fbUser ? fbUser.uid : CURRENT_USER_UID;
+  const effectiveRiders = useMemo<RiderProfile[]>(
+    () => normalizeCrewOrderAndColors(isLiveMode ? liveRiders : sampleRidersForSeason, effectiveUid),
+    [effectiveUid, isLiveMode, liveRiders, sampleRidersForSeason]
+  );
   const effectiveRole: UserRole = isLiveMode ? liveRole : demoRole;
 
   const currentUser = useMemo<RiderProfile>(() => {
@@ -823,8 +939,8 @@ export function App() {
         liveMyPrivate
       );
     }
-    return sampleRidersForSeason.find((r) => r.uid === CURRENT_USER_UID) ?? sampleRidersForSeason[0];
-  }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole, sampleRidersForSeason]);
+    return effectiveRiders.find((r) => r.uid === CURRENT_USER_UID) ?? effectiveRiders[0];
+  }, [effectiveRiders, fbUser, isLiveMode, liveMyPrivate, liveRole]);
 
   const myStatsByYear = useMemo<
     Record<
@@ -931,14 +1047,14 @@ export function App() {
     previewCrewState.selectedUids,
   ]);
 
-  // Global filtered crew list: always includes currentUser + up to 9 selected crew members (max 10 total)
+  // Global filtered crew list: always includes currentUser FIRST (#FC4C02) + up to 9 selected crew members (max 10 total) with maximally distinct colors
   const visibleCrewRiders = useMemo<RiderProfile[]>(() => {
     const allowed = new Set<string>([currentUser.uid, ...effectiveSelectedCrewUids]);
     const filtered = effectiveRiders.filter((r) => allowed.has(r.uid));
-    if (!filtered.some((r) => r.uid === currentUser.uid)) {
-      return [currentUser, ...filtered];
-    }
-    return filtered;
+    const list = filtered.some((r) => r.uid === currentUser.uid)
+      ? filtered
+      : [currentUser, ...filtered];
+    return normalizeCrewOrderAndColors(list, currentUser.uid);
   }, [currentUser, effectiveRiders, effectiveSelectedCrewUids]);
 
   const handleSaveCrewSelection = async (selectedUids: string[]) => {
@@ -1251,6 +1367,42 @@ export function App() {
       showStravaReauthPrompt
   );
 
+  // Notice layer popup: shown on initial Landing Gate (login/preview) AND on Overview after approved sign-in
+  const noticePopupEligible = useMemo(
+    () => Boolean(LATEST_NOTICE && shouldShowNoticePopup(LATEST_NOTICE.id)),
+    [noticeCheckTick]
+  );
+  const showNoticeOnGate = Boolean(showLandingGate && noticePopupEligible && !noticeClosedOnGate);
+  const showNoticeOnOverview = Boolean(
+    isLiveMode &&
+      liveUsersLoaded &&
+      activeTab === 'overview' &&
+      !showStravaPrompt &&
+      !showInviteGate &&
+      noticePopupEligible &&
+      !noticeClosedOnOverview
+  );
+  const showNoticeModal = showNoticeOnGate || showNoticeOnOverview;
+
+  const handleCloseNotice = useCallback(() => {
+    if (showNoticeOnGate) setNoticeClosedOnGate(true);
+    if (showNoticeOnOverview) setNoticeClosedOnOverview(true);
+  }, [showNoticeOnGate, showNoticeOnOverview]);
+
+  const handleDismissNoticeToday = useCallback(() => {
+    if (LATEST_NOTICE) dismissNoticeForToday(LATEST_NOTICE.id);
+    setNoticeClosedOnGate(true);
+    setNoticeClosedOnOverview(true);
+    setNoticeCheckTick((t) => t + 1);
+  }, []);
+
+  const handleDismissNoticeForever = useCallback(() => {
+    if (LATEST_NOTICE) dismissNoticeForever(LATEST_NOTICE.id);
+    setNoticeClosedOnGate(true);
+    setNoticeClosedOnOverview(true);
+    setNoticeCheckTick((t) => t + 1);
+  }, []);
+
   const needsStravaSync = useMemo(() => {
     if (!isLiveMode || !currentUser.stravaConnected || needsStravaReauth) return false;
     const missingMonthlyMatrix =
@@ -1340,6 +1492,7 @@ export function App() {
           }
           onOpenGlossary={() => setGlossaryOpen(true)}
           onOpenFeedback={() => setFeedbackOpen(true)}
+          onPullRefresh={handlePullRefresh}
           openFeedbackCount={openFeedbackCount}
           lastSyncedLabel={currentUser.lastSyncedAt}
           signedInUser={
@@ -1717,6 +1870,14 @@ export function App() {
           setPreviewMode(true);
           setActiveTab('overview');
         }}
+      />
+
+      <NoticeModal
+        notice={LATEST_NOTICE}
+        open={showNoticeModal}
+        onClose={handleCloseNotice}
+        onDismissToday={handleDismissNoticeToday}
+        onDismissForever={handleDismissNoticeForever}
       />
     </>
   );

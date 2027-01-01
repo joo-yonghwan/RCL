@@ -10,16 +10,19 @@ import {
   Info,
   Mountain,
   Route,
+  Target,
   TrendingUp,
   Zap,
 } from 'lucide-react';
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
+import { RiderChip } from '../components/RiderChip';
 import {
   computePaceOvertakeAlerts,
   daysBetween,
 } from '../data/mock2027Data';
+import { computeGoalAttainmentForecast } from '../utils/goalProbability';
 import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 const OVERVIEW_SEASONS: SeasonYear[] = [2025, 2026, 2027];
@@ -49,7 +52,15 @@ export function OverviewTab({
   onToggleRsvp,
   onGoToGranFondo,
 }: OverviewTabProps) {
-  const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  // Overview shows only Strava-connected crew members (always keeping self first)
+  const activeRiders = useMemo(() => {
+    const filtered = riders.filter(
+      (r) => r.shareInCrew && (r.stravaConnected || r.uid === currentUser.uid)
+    );
+    return [...filtered].sort((a, b) =>
+      a.uid === currentUser.uid ? -1 : b.uid === currentUser.uid ? 1 : 0
+    );
+  }, [riders, currentUser.uid]);
   const attendancePool = useMemo(() => (allRiders && allRiders.length > 0 ? allRiders : riders), [allRiders, riders]);
   const [raceMetric, setRaceMetric] = useState<'distance' | 'elevation' | 'adjusted'>('distance');
   const [raceGranularity, setRaceGranularity] = useState<'weekly' | 'monthly'>('weekly');
@@ -77,6 +88,23 @@ export function OverviewTab({
 
   const currentCalendarYear = useMemo(() => new Date().getFullYear(), []);
   const isCompletedSeason = seasonYear < currentCalendarYear;
+
+  // My annual goal & year-end attainment probability
+  const myGoalForecasts = useMemo(() => {
+    const yrGoal = currentUser.goalsByYear?.[seasonYear] ?? currentUser.goals2027;
+    const distGoal = Math.max(100, Math.round(yrGoal.distanceKm || 6000));
+    const elevGoal = Math.max(100, Math.round(yrGoal.elevationM || 70000));
+    return {
+      dist: computeGoalAttainmentForecast(currentUser.totals.distanceKm, distGoal, seasonYear),
+      elev: computeGoalAttainmentForecast(currentUser.totals.elevationM, elevGoal, seasonYear),
+    };
+  }, [
+    currentUser.goals2027,
+    currentUser.goalsByYear,
+    currentUser.totals.distanceKm,
+    currentUser.totals.elevationM,
+    seasonYear,
+  ]);
 
   // Team aggregate KPIs
   const teamTotals = useMemo(() => {
@@ -376,6 +404,119 @@ export function OverviewTab({
         </div>
       </section>
 
+      {/* 0.5. My Annual Goal & Dec 31 Attainment Probability Card */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Target className="w-4 h-4 text-[#FC4C02] shrink-0" />
+            <MeBadge />
+            <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
+              {seasonYear} 연간 목표 & 연말 달성 가능성
+            </h3>
+            <MetricInfoButton metricId="goalProbability" onSelect={onSelectMetricInfo} />
+          </div>
+          <span className="num text-[11px] font-semibold text-[var(--text-muted)] whitespace-nowrap">
+            {myGoalForecasts.dist.status === 'completed'
+              ? `${seasonYear} 시즌 최종 결산`
+              : myGoalForecasts.dist.status === 'upcoming'
+                ? '시즌 시작 전'
+                : `1월 1일~오늘 (${myGoalForecasts.dist.elapsedDays}/${myGoalForecasts.dist.totalDays}일)`}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {(
+            [
+              {
+                key: 'dist',
+                label: '목표 거리',
+                unit: 'km',
+                prefix: '',
+                barColor: '#FC4C02',
+                fc: myGoalForecasts.dist,
+              },
+              {
+                key: 'elev',
+                label: '목표 획득고도',
+                unit: 'm',
+                prefix: '↑',
+                barColor: '#2563EB',
+                fc: myGoalForecasts.elev,
+              },
+            ] as const
+          ).map(({ key, label, unit, prefix, barColor, fc }) => {
+            const prob = fc.probabilityPct;
+            const probTone =
+              prob === null
+                ? 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
+                : prob >= 75
+                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                  : prob >= 45
+                    ? 'bg-[#FC4C02]/12 text-[#FC4C02] border-[#FC4C02]/30'
+                    : 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/30';
+            return (
+              <div
+                key={key}
+                className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 p-3.5 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                      {label}
+                    </div>
+                    <div className="num text-base sm:text-lg font-extrabold text-[var(--text-primary)] whitespace-nowrap">
+                      {prefix}
+                      {fc.goal.toLocaleString()}{' '}
+                      <span className="text-xs font-semibold text-[var(--text-muted)]">{unit}</span>
+                    </div>
+                  </div>
+                  <div
+                    className={`rounded-xl border px-2.5 py-1 text-right shrink-0 ${probTone}`}
+                  >
+                    <div className="text-[10px] font-bold leading-tight opacity-85">
+                      {fc.status === 'completed' ? '목표 달성 여부' : '연말 성공 가능성'}
+                    </div>
+                    <div className="num text-base sm:text-lg font-black leading-tight whitespace-nowrap">
+                      {prob === null ? '—' : `${prob}%`}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="h-2 rounded-full bg-[var(--border-color)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${Math.min(100, fc.achievedPct)}%`,
+                      backgroundColor: barColor,
+                    }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)] num">
+                  <span>
+                    현재 실적{' '}
+                    <strong className="text-[var(--text-primary)]">
+                      {prefix}
+                      {fc.actual.toLocaleString()} {unit}
+                    </strong>{' '}
+                    ({fc.achievedPct}%)
+                  </span>
+                  <span>
+                    {fc.status === 'completed'
+                      ? fc.actual >= fc.goal
+                        ? '목표 달성 완료 🎉'
+                        : '미달성'
+                      : fc.status === 'upcoming'
+                        ? '시작 대기'
+                        : `보정 연말 예상 ${prefix}${fc.smoothedProjected.toLocaleString()} ${unit}`}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* 1. Upcoming Gran Fondo D-Day & One-Tap RSVP Banner */}
       {featuredEvent && (
         <section className="rounded-2xl border border-[#FC4C02]/30 bg-gradient-to-br from-[#FC4C02]/10 via-[var(--bg-card)] to-[var(--bg-card)] p-4 sm:p-5 shadow-sm">
@@ -482,75 +623,100 @@ export function OverviewTab({
         </section>
       )}
 
-      {/* 2. Team Aggregate KPI Cards + Real-World Milestones */}
+      {/* 2. Self-First KPI Cards + Crew Totals & Responsive Milestones */}
       <section className="space-y-3">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
                 <Route className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
-                크루 누적 거리
+                <span className="truncate">누적 거리</span>
               </span>
               <MetricInfoButton metricId="distance" onSelect={onSelectMetricInfo} />
             </div>
-            <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] mt-1.5">
-              {teamTotals.dist.toLocaleString()}{' '}
-              <span className="text-xs font-semibold text-[var(--text-muted)]">km</span>
-            </div>
-            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FC4C02]/10 border border-[#FC4C02]/20 text-[11px] font-bold text-[#FC4C02]">
+            <div className="mt-1.5 flex items-center gap-1.5">
               <MeBadge />
-              <span className="num">{myTotals.dist.toLocaleString()} km</span>
-              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+              <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)]">
+                {myTotals.dist.toLocaleString()}{' '}
+                <span className="text-xs font-semibold text-[var(--text-muted)]">km</span>
+              </div>
+            </div>
+            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+              <span>내 크루</span>
+              <span className="num text-[var(--text-primary)]">
+                {teamTotals.dist.toLocaleString()} km
+              </span>
+              <span className="num text-[10px] font-semibold text-[var(--brand)]">
                 ({myTotals.distShare}%)
               </span>
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
-              서울↔부산 <strong className="num text-[var(--text-secondary)]">{teamTotals.seoulBusan}회</strong> · 국토종주{' '}
-              <strong className="num text-[var(--text-secondary)]">{teamTotals.crossCountry}회</strong>
+            <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5 gap-y-0.5">
+              <span>
+                서울↔부산 <strong className="num text-[var(--text-secondary)]">{teamTotals.seoulBusan}회</strong>
+              </span>
+              <span className="hidden sm:inline">·</span>
+              <span>
+                국토종주 <strong className="num text-[var(--text-secondary)]">{teamTotals.crossCountry}회</strong>
+              </span>
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
                 <Mountain className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                크루 획득고도
+                <span className="truncate">획득고도</span>
               </span>
               <MetricInfoButton metricId="elevation" onSelect={onSelectMetricInfo} />
             </div>
-            <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] mt-1.5">
-              {teamTotals.elev.toLocaleString()}{' '}
-              <span className="text-xs font-semibold text-[var(--text-muted)]">m</span>
-            </div>
-            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FC4C02]/10 border border-[#FC4C02]/20 text-[11px] font-bold text-[#FC4C02]">
+            <div className="mt-1.5 flex items-center gap-1.5">
               <MeBadge />
-              <span className="num">{myTotals.elev.toLocaleString()} m</span>
-              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+              <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)]">
+                {myTotals.elev.toLocaleString()}{' '}
+                <span className="text-xs font-semibold text-[var(--text-muted)]">m</span>
+              </div>
+            </div>
+            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+              <span>내 크루</span>
+              <span className="num text-[var(--text-primary)]">
+                {teamTotals.elev.toLocaleString()} m
+              </span>
+              <span className="num text-[10px] font-semibold text-[var(--brand)]">
                 ({myTotals.elevShare}%)
               </span>
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">
-              남산 <strong className="num text-[var(--text-secondary)]">{teamTotals.namsan}회</strong> · 에베레스트{' '}
-              <strong className="num text-[var(--text-secondary)]">{teamTotals.everest}회</strong>
+            <div className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5 gap-y-0.5">
+              <span>
+                남산 <strong className="num text-[var(--text-secondary)]">{teamTotals.namsan}회</strong>
+              </span>
+              <span className="hidden sm:inline">·</span>
+              <span>
+                에베레스트 <strong className="num text-[var(--text-secondary)]">{teamTotals.everest}회</strong>
+              </span>
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
                 <Clock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>총 이동시간(안장위 앉은시간)</span>
+                <span className="truncate">총 안장위 앉은시간</span>
               </span>
               <MetricInfoButton metricId="movingTime" onSelect={onSelectMetricInfo} />
             </div>
-            <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] mt-1.5">
-              {teamTotals.hours.toLocaleString()}{' '}
-              <span className="text-xs font-semibold text-[var(--text-muted)]">시간</span>
-            </div>
-            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FC4C02]/10 border border-[#FC4C02]/20 text-[11px] font-bold text-[#FC4C02]">
+            <div className="mt-1.5 flex items-center gap-1.5">
               <MeBadge />
-              <span className="num">{myTotals.hours.toLocaleString()} 시간</span>
-              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+              <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)]">
+                {myTotals.hours.toLocaleString()}{' '}
+                <span className="text-xs font-semibold text-[var(--text-muted)]">시간</span>
+              </div>
+            </div>
+            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+              <span>내 크루</span>
+              <span className="num text-[var(--text-primary)]">
+                {teamTotals.hours.toLocaleString()} 시간
+              </span>
+              <span className="num text-[10px] font-semibold text-[var(--brand)]">
                 ({myTotals.hoursShare}%)
               </span>
             </div>
@@ -561,20 +727,25 @@ export function OverviewTab({
 
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
                 <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                총 라이딩 횟수
+                <span className="truncate">총 라이딩 횟수</span>
               </span>
               <MetricInfoButton metricId="consistency" onSelect={onSelectMetricInfo} />
             </div>
-            <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] mt-1.5">
-              {teamTotals.rides.toLocaleString()}{' '}
-              <span className="text-xs font-semibold text-[var(--text-muted)]">회</span>
-            </div>
-            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FC4C02]/10 border border-[#FC4C02]/20 text-[11px] font-bold text-[#FC4C02]">
+            <div className="mt-1.5 flex items-center gap-1.5">
               <MeBadge />
-              <span className="num">{myTotals.rides.toLocaleString()} 회</span>
-              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+              <div className="num text-xl sm:text-2xl font-extrabold text-[var(--text-primary)]">
+                {myTotals.rides.toLocaleString()}{' '}
+                <span className="text-xs font-semibold text-[var(--text-muted)]">회</span>
+              </div>
+            </div>
+            <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[11px] font-bold text-[var(--text-secondary)]">
+              <span>내 크루</span>
+              <span className="num text-[var(--text-primary)]">
+                {teamTotals.rides.toLocaleString()} 회
+              </span>
+              <span className="num text-[10px] font-semibold text-[var(--brand)]">
                 ({myTotals.ridesShare}%)
               </span>
             </div>
@@ -657,34 +828,24 @@ export function OverviewTab({
           </div>
         </div>
 
-        {/* Member filter chips */}
-        <div className="flex flex-wrap gap-1.5">
+        {/* Member filter chips (unified RiderChip tone & manner, always self-first) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
           {activeRiders.map((r) => {
             const isSelf = r.uid === currentUser.uid;
             const isHidden = !isSelf && hiddenUids.includes(r.uid);
             return (
-              <button
+              <RiderChip
                 key={r.uid}
-                type="button"
+                label={r.name}
+                color={r.color}
+                selected={!isHidden}
+                isSelf={isSelf}
+                muted={isHidden}
+                title={isSelf ? '나는 항상 기본 표시됩니다' : undefined}
                 onClick={() => {
                   if (!isSelf) toggleSeriesUid(r.uid);
                 }}
-                title={isSelf ? '나는 항상 기본 표시됩니다' : undefined}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all ${
-                  isSelf ? 'cursor-default' : 'cursor-pointer'
-                } ${
-                  isHidden
-                    ? 'border-[var(--border-color)] bg-transparent text-[var(--text-muted)] opacity-50'
-                    : 'border-transparent bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                }`}
-              >
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: r.color }}
-                />
-                {isSelf && <MeBadge />}
-                <span>{r.name}</span>
-              </button>
+              />
             );
           })}
         </div>

@@ -16,27 +16,17 @@ import {
 } from '../utils/riderClass';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
+import { computeVerifiedCoRideCount } from '../utils/coRiding';
 import type { RiderProfile, SeasonYear } from '../types';
 
 export const MAX_CREW_SELECTION = 9; // 나 포함 최대 10명
 
 /**
- * Computes how many days `selfRider` and `peer` rode on the same date.
+ * Computes verified co-ride count between `selfRider` and `peer`
+ * (spacetime overlap + coarse start zone + athlete_count, with same-day fallback if not yet synced).
  */
 export function computeCoRideCount(selfRider: RiderProfile | undefined, peer: RiderProfile): number {
-  if (!selfRider) return 0;
-  const selfDates = new Set(
-    selfRider.daily
-      .filter((d) => (d.km || 0) > 0 || (d.count || 0) > 0)
-      .map((d) => d.date)
-  );
-  let count = 0;
-  for (const d of peer.daily) {
-    if (((d.km || 0) > 0 || (d.count || 0) > 0) && selfDates.has(d.date)) {
-      count += 1;
-    }
-  }
-  return count;
+  return computeVerifiedCoRideCount(selfRider, peer).count;
 }
 
 export function computePackRideCount(rider: RiderProfile): number {
@@ -84,17 +74,17 @@ function formatCareerLine(rider: RiderProfile): string {
 function formatAllTimeRecordLine(rider: RiderProfile): string {
   const parts: string[] = [];
   if (typeof rider.stravaBiggestRideKm === 'number' && rider.stravaBiggestRideKm > 0) {
-    parts.push(`역대 최장 ${rider.stravaBiggestRideKm.toLocaleString()} km`);
+    parts.push(`최장 ${rider.stravaBiggestRideKm.toLocaleString()} km`);
   }
   if (typeof rider.stravaAllTimeElevationM === 'number' && rider.stravaAllTimeElevationM > 0) {
-    parts.push(`통산 고도 ↑${rider.stravaAllTimeElevationM.toLocaleString()} m`);
+    parts.push(`누적 고도 ↑${rider.stravaAllTimeElevationM.toLocaleString()} m`);
   }
-  return parts.length > 0 ? parts.join(' · ') : '역대 최고 기록 (동기화 후 반영)';
+  return parts.length > 0 ? `구력 내 ${parts.join(' · ')}` : '구력 기간 최고 기록 (동기화 후 반영)';
 }
 
 /**
  * Computes the default crew selection (up to 9 peers = 10 including self) when the user has not saved a custom selection yet:
- * Sorted by same-day co-riding count with me, then pack ride count, then season distance.
+ * Sorted by verified co-riding count with me, then pack ride count, then season distance.
  */
 export function computeDefaultTop5Crew(
   allRiders: RiderProfile[],
@@ -120,7 +110,7 @@ export function computeDefaultTop5Crew(
   const reasonText =
     peers.length === 0
       ? '아직 다른 크루원이 없습니다. 크루원이 합류하면 여기에서 본인을 포함해 최대 10명까지 선택할 수 있습니다.'
-      : `초기 기본 선택 근거: 나와 함께 달린 합동·팩 라이딩 횟수가 가장 많은 순서로 TOP ${topPeers.length}명이 자동 선택되었습니다. 원하는 크루원(본인 포함 최대 10명)을 선택 후 저장하세요.`;
+      : `초기 기본 선택 근거: 나와 시간·코스가 겹쳐 함께 달린 합동·팩 라이딩 횟수가 많은 순서로 TOP ${topPeers.length}명이 자동 선택되었습니다. 원하는 크루원(본인 포함 최대 10명)을 선택 후 하단의 [내 크루 저장] 버튼을 눌러주세요.`;
 
   return { selectedUids: topPeers, reasonText };
 }
@@ -236,7 +226,7 @@ export function MyCrewTab({
     setSaving(true);
     try {
       await onSaveCrewSelection(draftSelected);
-      showToast(`내 크루 선택(나 포함 ${draftSelected.length + 1}명)이 저장되었습니다.`);
+      showToast(`내 크루(나 포함 ${draftSelected.length + 1}명)가 저장되었습니다.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '저장에 실패했습니다.');
     } finally {
@@ -245,7 +235,7 @@ export function MyCrewTab({
   };
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-4 sm:space-y-5 pb-20">
       {notice && (
         <div
           role="status"
@@ -268,7 +258,7 @@ export function MyCrewTab({
               </span>
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              여기서 선택한 <strong className="text-[var(--text-primary)]">본인 포함 최대 10명(다른 크루원 최대 9명)</strong>이 오버뷰 · 비교·리듬 · 엔진 메뉴에 표시됩니다.
+              여기서 선택한 <strong className="text-[var(--text-primary)]">본인 포함 최대 10명(다른 크루원 최대 9명)</strong>이 오버뷰 · 비교·리듬 · 엔진 메뉴에 표시됩니다. (Strava 미연동 크루원은 연동 완료 후 오버뷰에 자동 표시)
             </p>
           </div>
 
@@ -276,14 +266,14 @@ export function MyCrewTab({
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`hidden sm:inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               isDirty
                 ? 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-xs'
                 : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-color)]'
             } disabled:opacity-50`}
           >
             <Save className="w-3.5 h-3.5" />
-            <span>{saving ? '저장 중...' : '크루 선택 저장'}</span>
+            <span>{saving ? '저장 중...' : '내 크루 저장'}</span>
           </button>
         </div>
 
@@ -700,6 +690,41 @@ export function MyCrewTab({
             );
           })
         )}
+      </div>
+
+      {/* Floating Sticky Bottom Action Bar: Always visible while scrolling */}
+      <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-5 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-lg pointer-events-none">
+        <div className="pointer-events-auto rounded-2xl border border-[#FC4C02]/40 bg-[var(--bg-card)]/95 backdrop-blur-md shadow-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--text-primary)]">
+              <span className="num whitespace-nowrap">
+                나 포함 {draftSelected.length + 1} / {MAX_CREW_SELECTION + 1}명
+              </span>
+              {isDirty && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-bold whitespace-nowrap">
+                  변경됨
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] truncate">
+              {isDirty ? '선택을 마친 뒤 저장 버튼을 눌러주세요' : '현재 선택이 대시보드에 반영 중입니다'}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSave}
+            className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              isDirty
+                ? 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-md shadow-[#FC4C02]/30'
+                : 'bg-[var(--text-primary)] text-[var(--bg-card)] hover:opacity-90'
+            } disabled:opacity-50`}
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{saving ? '저장 중...' : '내 크루 저장'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

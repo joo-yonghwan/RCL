@@ -4,6 +4,8 @@ import { Activity, Flame, Heart, ShieldAlert, TrendingUp, Zap } from 'lucide-rea
 import { EChartBox, getChartTheme } from '../components/EChartBox';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
+import { RiderChip } from '../components/RiderChip';
+import { scrollToPageTop } from '../utils/scrollTop';
 import type { RiderProfile, SeasonYear, ThemeMode } from '../types';
 
 interface EngineTabProps {
@@ -15,7 +17,13 @@ interface EngineTabProps {
 }
 
 export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetricInfo }: EngineTabProps) {
-  const activeRiders = useMemo(() => riders.filter((r) => r.shareInCrew), [riders]);
+  const activeRiders = useMemo(
+    () =>
+      riders
+        .filter((r) => r.shareInCrew)
+        .sort((a, b) => (a.uid === currentUser.uid ? -1 : b.uid === currentUser.uid ? 1 : 0)),
+    [riders, currentUser.uid]
+  );
   const powerRiders = useMemo(
     () => activeRiders.filter((r) => r.sensor.hasPower),
     [activeRiders]
@@ -281,7 +289,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
               aria-selected={group === g.id}
               onClick={() => {
                 setGroup(g.id);
-                if (window.scrollY > 80) window.scrollTo({ top: 0, behavior: 'smooth' });
+                scrollToPageTop();
               }}
               className={`px-2 py-2 rounded-lg text-center transition-colors cursor-pointer ${
                 group === g.id
@@ -377,6 +385,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: r.color }}
                       />
+                      {r.uid === currentUser.uid && <MeBadge />}
                       <span className="font-bold text-[var(--text-primary)] truncate">{r.name}</span>
                     </div>
                     <span
@@ -421,31 +430,23 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
           </div>
         </div>
 
-        {/* Member switcher for PMC/RE */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        {/* Member switcher for PMC/RE (unified RiderChip tone & manner, always self-first) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
           {activeRiders.map((r) => {
             const disabled =
               (loadMode === 'pmc' && !r.sensor.hasPower) ||
               (loadMode === 're' && !r.sensor.hasHr);
             const selected = focusRider?.uid === r.uid;
             return (
-              <button
+              <RiderChip
                 key={r.uid}
-                type="button"
+                label={disabled ? `${r.name} (미연결)` : r.name}
+                color={r.color}
+                selected={selected}
+                isSelf={r.uid === currentUser.uid}
                 disabled={disabled}
                 onClick={() => setFocusUid(r.uid)}
-                className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
-                  disabled
-                    ? 'border-[var(--border-color)] text-[var(--text-muted)] opacity-40 cursor-not-allowed'
-                    : selected
-                      ? 'border-transparent text-white cursor-pointer'
-                      : 'border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] cursor-pointer'
-                }`}
-                style={!disabled && selected ? { backgroundColor: r.color } : undefined}
-              >
-                {r.name}
-                {disabled ? ' (미연결)' : ''}
-              </button>
+              />
             );
           })}
         </div>
