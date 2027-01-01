@@ -6,7 +6,7 @@ import express from 'express';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { sendCrewInviteEmail } from './server/emailInvite.js';
+import { sendAdminInviteNoticeEmail, sendCrewInviteEmail } from './server/emailInvite.js';
 import {
   aggregate2027Activities,
   computeContinuousCyclingTenure,
@@ -676,7 +676,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
 // ---------- Self-Service Email Invite Code & Admin Approval Flow ----------
 app.post('/api/invites/request-self', requireAuth, async (req, res) => {
   try {
-    const { uid, email = '' } = req.authUser;
+    const { uid, email = '', name = '' } = req.authUser;
     const userEmail = String(email || '').trim().toLowerCase();
     if (!userEmail || !userEmail.includes('@')) {
       return res.status(400).json({ error: 'Google 계정 이메일 정보를 확인할 수 없습니다.' });
@@ -703,11 +703,12 @@ app.post('/api/invites/request-self', requireAuth, async (req, res) => {
     const code = `RCL-${num}`;
     const now = new Date();
     const expires = new Date(now.getTime() + 30 * 60 * 1000); // 30 minutes
+    const publicOrigin = getPublicOrigin(req);
 
     const mailResult = await sendCrewInviteEmail({
       toEmail: userEmail,
       code,
-      appUrl: getPublicOrigin(req),
+      appUrl: publicOrigin,
       expiresMinutes: 30,
     });
 
@@ -735,6 +736,26 @@ app.post('/api/invites/request-self', requireAuth, async (req, res) => {
       ),
     ]);
 
+    // Also notify crew admin (krcoba@gmail.com) whenever an invite code is issued
+    try {
+      const applicantName = String(
+        userSnap.data()?.displayName || name || userEmail.split('@')[0] || '신규 신청자'
+      );
+      await sendAdminInviteNoticeEmail({
+        adminEmails: [...ADMIN_EMAILS],
+        applicantEmail: userEmail,
+        applicantName,
+        code,
+        appUrl: publicOrigin,
+        expiresMinutes: 30,
+      });
+    } catch (notifyErr) {
+      console.warn(
+        'admin invite notice skipped:',
+        notifyErr instanceof Error ? notifyErr.message : notifyErr
+      );
+    }
+
     return res.json({ ok: true, email: userEmail, expiresMinutes: 30 });
   } catch (err) {
     console.error('request-self invite error:', err);
@@ -744,8 +765,13 @@ app.post('/api/invites/request-self', requireAuth, async (req, res) => {
 
 app.post('/api/invites/redeem', requireAuth, async (req, res) => {
   try {
-    const rawCode = String(req.body?.code || '').trim().toUpperCase();
+    let rawCode = String(req.body?.code || '').replace(/\s+/g, '').toUpperCase();
     if (!rawCode) return res.status(400).json({ error: '초대 코드를 입력해 주세요.' });
+    if (/^\d{6}$/.test(rawCode)) {
+      rawCode = `RCL-${rawCode}`;
+    } else if (/^RCL\d{6}$/.test(rawCode)) {
+      rawCode = `RCL-${rawCode.slice(3)}`;
+    }
 
     const invRef = db.collection('crewInvites').doc(rawCode);
     const invSnap = await invRef.get();

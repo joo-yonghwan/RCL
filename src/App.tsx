@@ -1028,6 +1028,8 @@ export function App() {
     const res = await api.requestSelfInvite();
     if (res.alreadyApproved) {
       await runBootstrap();
+    } else {
+      setApprovalStatus('code_required');
     }
   };
 
