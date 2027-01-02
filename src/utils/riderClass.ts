@@ -8,9 +8,9 @@ export interface RiderClassMeta {
 }
 
 export const RIDER_CLASS_META: RiderClassMeta[] = [
-  { key: 'CLMB', name: '클라이머', emoji: '🏔️', label: '클라이머\n(CLMB)' },
+  { key: 'CLMB', name: '클라이머', emoji: '⛰️', label: '클라이머\n(CLMB)' },
   { key: 'PCH', name: '펀처', emoji: '⚡', label: '펀처\n(PCH)' },
-  { key: 'ALLR', name: '올라운더', emoji: '🌟', label: '올라운더\n(ALLR)' },
+  { key: 'ALLR', name: '올라운더', emoji: '🧭', label: '올라운더\n(ALLR)' },
   { key: 'TTST', name: '타임트라이얼', emoji: '⏱️', label: '타임트라이얼\n(TTST)' },
   { key: 'RSPT', name: '로드스프린터', emoji: '🚀', label: '로드스프린터\n(RSPT)' },
   { key: 'TSPT', name: '트랙스프린터', emoji: '🔥', label: '트랙스프린터\n(TSPT)' },

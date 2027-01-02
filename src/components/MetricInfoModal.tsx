@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { Info, X } from 'lucide-react';
 import { METRICS_GLOSSARY } from '../data/metricsGlossary';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface MetricInfoButtonProps {
   metricId: string;
@@ -35,24 +37,29 @@ interface MetricInfoModalProps {
 }
 
 export function MetricInfoModal({ metricId, onClose }: MetricInfoModalProps) {
-  if (!metricId) return null;
-  const guide = METRICS_GLOSSARY[metricId];
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const guide = metricId ? METRICS_GLOSSARY[metricId] : null;
+
+  useBodyScrollLock(Boolean(guide), overlayRef, scrollBodyRef, onClose);
+
   if (!guide) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-0 sm:p-4"
+      ref={overlayRef}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-0 sm:p-4 overscroll-contain"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="metric-info-title"
-        className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] shadow-2xl p-5 safe-bottom animate-in fade-in slide-in-from-bottom-4 duration-150"
+        className="w-full sm:max-w-md max-h-[86vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] shadow-2xl p-5 safe-bottom animate-in fade-in slide-in-from-bottom-4 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border-color)] sm:hidden" />
-        <div className="flex items-start justify-between gap-3">
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border-color)] sm:hidden shrink-0" />
+        <div className="flex items-start justify-between gap-3 shrink-0">
           <div>
             <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] mb-1.5">
               {guide.categoryLabel}
@@ -71,7 +78,10 @@ export function MetricInfoModal({ metricId, onClose }: MetricInfoModalProps) {
           </button>
         </div>
 
-        <div className="mt-4 space-y-3.5 text-sm">
+        <div
+          ref={scrollBodyRef}
+          className="mt-4 space-y-3.5 text-sm overflow-y-auto overscroll-contain pr-0.5"
+        >
           <div>
             <div className="text-xs font-semibold text-[var(--text-muted)] mb-1">
               무엇을 뜻하나요?
@@ -109,7 +119,7 @@ export function MetricInfoModal({ metricId, onClose }: MetricInfoModalProps) {
         <button
           type="button"
           onClick={onClose}
-          className="mt-5 w-full py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--border-color)] text-sm font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+          className="mt-5 w-full py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--border-color)] text-sm font-semibold text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
         >
           확인
         </button>

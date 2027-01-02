@@ -43,6 +43,8 @@ import {
   setViewModeBannerDismissed,
   type ViewMode,
 } from './types/viewMode';
+import { computeCrewRelations, type CrewFilterMode } from './utils/crewRelation';
+import { getKstDefaultSeasonYear } from './utils/kstDate';
 import { normalizeCrewOrderAndColors } from './utils/riderColors';
 import { scrollToPageTop } from './utils/scrollTop';
 
@@ -57,6 +59,7 @@ const IDLE_OVERVIEW_RESET_MS = 30 * 60 * 1000; // 30 minutes of inactivity reset
 const LAST_ACTIVE_STORAGE_KEY = 'rcl.lastActiveAt';
 import {
   CURRENT_USER_UID,
+  DEFAULT_PREVIEW_CREW_SELECTION,
   INITIAL_FEEDBACK,
   INITIAL_GRAN_FONDOS,
   INITIAL_GRAN_FONDOS_2025,
@@ -327,31 +330,53 @@ function buildEmptyRiderFromUserDoc(
       weekdayHourMatrix: [],
       monthlyHourMatrix: [],
     },
-    sensor: sSensor ?? {
-      hasPower: false,
-      hasHr: false,
-      avgNpWatts: null,
-      avgWatts: null,
-      vi: null,
-      peakRatio: null,
-      totalKj: null,
-      wPerKg: null,
-      ftpWPerKg: null,
-      avgIf: null,
-      currentCtl: null,
-      currentAtl: null,
-      currentTsb: null,
-      totalRelativeEffort: null,
-      hrZonePct: null,
-      peakHrSessions: null,
-      avgEfPower: null,
-      efGrowthPct: null,
-      avgEfSpeedHr: null,
-      recent8WLongestKm: 0,
-      recent8WMaxElevM: 0,
-      recent8WAvgWeeklyKm: 0,
-      recent8WAvgWeeklyElevM: 0,
-    },
+    sensor: (() => {
+      const baseSensor: RiderProfile['sensor'] = sSensor ?? {
+        hasPower: false,
+        hasHr: false,
+        avgNpWatts: null,
+        avgWatts: null,
+        vi: null,
+        peakRatio: null,
+        totalKj: null,
+        wPerKg: null,
+        ftpWPerKg: null,
+        avgIf: null,
+        currentCtl: null,
+        currentAtl: null,
+        currentTsb: null,
+        totalRelativeEffort: null,
+        hrZonePct: null,
+        peakHrSessions: null,
+        avgEfPower: null,
+        efGrowthPct: null,
+        avgEfSpeedHr: null,
+        recent8WLongestKm: 0,
+        recent8WMaxElevM: 0,
+        recent8WAvgWeeklyKm: 0,
+        recent8WAvgWeeklyElevM: 0,
+      };
+      // Owner-only client fallback: Firestore seasonSummaries omits W/kg when shareWkg=false to keep peers from seeing it,
+      // but the owner (whose `priv` doc is loaded exclusively for self) can still see their own W/kg locally.
+      if (priv && baseSensor.hasPower) {
+        const effWeight = priv.weightKg ?? priv.stravaProfileWeightKg ?? null;
+        const effFtp = priv.ftpWatts ?? priv.stravaProfileFtpWatts ?? null;
+        const localFtpWkg =
+          baseSensor.ftpWPerKg ??
+          (effWeight && effWeight > 0 && effFtp && effFtp > 0
+            ? Math.round((effFtp / effWeight) * 100) / 100
+            : null);
+        const localWkg =
+          baseSensor.wPerKg ??
+          (effWeight && effWeight > 0 && baseSensor.avgNpWatts && baseSensor.avgNpWatts > 0
+            ? Math.round((baseSensor.avgNpWatts / effWeight) * 100) / 100
+            : null);
+        if (localFtpWkg !== baseSensor.ftpWPerKg || localWkg !== baseSensor.wPerKg) {
+          return { ...baseSensor, ftpWPerKg: localFtpWkg, wPerKg: localWkg };
+        }
+      }
+      return baseSensor;
+    })(),
     indoorOutdoor: summary?.indoorOutdoor as RiderProfile['indoorOutdoor'] | undefined,
     monthly: (summary?.monthly as RiderProfile['monthly']) ?? defaultMonthly,
     weekly: (summary?.weekly as RiderProfile['weekly']) ?? defaultWeekly,
@@ -399,7 +424,7 @@ function parsePrivateSettingsDoc(d: Record<string, unknown>): {
 }
 
 function getDefaultSeasonYear(): SeasonYear {
-  return new Date().getFullYear() >= 2027 ? 2027 : 2026;
+  return getKstDefaultSeasonYear();
 }
 
 export function App() {
@@ -1040,8 +1065,23 @@ export function App() {
     scrollToPageTop();
   }, [activeTab]);
 
+  const [crewFilterPreset, setCrewFilterPreset] = useState<CrewFilterMode | null>(null);
+
   const handleChangeTab = useCallback((nextTab: TabId) => {
+    setCrewFilterPreset(null);
     setActiveTab(nextTab);
+    setTabReloadKey((k) => k + 1);
+    scrollToPageTop();
+    try {
+      localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(Date.now()));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleOpenRegisteredMeCrew = useCallback(() => {
+    setCrewFilterPreset('registered_me');
+    setActiveTab('crew');
     setTabReloadKey((k) => k + 1);
     scrollToPageTop();
     try {
@@ -1335,8 +1375,8 @@ export function App() {
       // ignore
     }
     return {
-      selectedUids: [],
-      hasSaved: false,
+      selectedUids: DEFAULT_PREVIEW_CREW_SELECTION,
+      hasSaved: true,
     };
   });
 
@@ -1409,6 +1449,14 @@ export function App() {
     isLiveMode,
     previewCrewState.selectedUids,
   ]);
+
+  const myRegisteredMeCount = useMemo(() => {
+    const sharedPool = effectiveRiders.filter(
+      (r) => r.uid === currentUser.uid || r.shareInCrew
+    );
+    return computeCrewRelations(sharedPool, currentUser.uid, effectiveSelectedCrewUids)
+      .registeredMeCount;
+  }, [currentUser.uid, effectiveRiders, effectiveSelectedCrewUids]);
 
   // Auto-persist deselection if a previously selected Strava-unconnected peer connects Strava
   // and has 0 cumulative co-rides with currentUser since 2025.
@@ -2327,6 +2375,7 @@ export function App() {
                 onToggleRsvp={handleToggleRsvp}
                 onUpdateRsvpCourse={handleUpdateRsvpCourse}
                 onSwitchToDetailed={() => handleChangeViewMode('detailed')}
+                onSelectMetricInfo={setActiveMetricInfoId}
               />
             ) : (
               <Suspense fallback={detailedFallback}>
@@ -2372,6 +2421,7 @@ export function App() {
                 currentUserUid={currentUser.uid}
                 seasonYear={seasonYear}
                 onSwitchToDetailed={() => handleChangeViewMode('detailed')}
+                onSelectMetricInfo={setActiveMetricInfoId}
               />
             ) : (
               <Suspense fallback={detailedFallback}>
@@ -2417,6 +2467,9 @@ export function App() {
                 seasonYear={seasonYear}
                 coRidesSince2025ByUid={coRidesSince2025ByUid}
                 savedSelectedUids={effectiveSelectedCrewUids}
+                hasSavedSelection={effectiveHasSavedCrewSelection}
+                initialFilter={crewFilterPreset ?? 'all'}
+                onConsumeInitialFilter={() => setCrewFilterPreset(null)}
                 onSaveCrewSelection={handleSaveCrewSelection}
                 onSyncStrava={handleManualSync}
                 onOpenSettings={() => setActiveTab('myride')}
@@ -2431,6 +2484,8 @@ export function App() {
                 coRidesSince2025ByUid={coRidesSince2025ByUid}
                 savedSelectedUids={effectiveSelectedCrewUids}
                 hasSavedSelection={effectiveHasSavedCrewSelection}
+                initialFilter={crewFilterPreset ?? 'all'}
+                onConsumeInitialFilter={() => setCrewFilterPreset(null)}
                 onSaveCrewSelection={handleSaveCrewSelection}
                 onSelectMetricInfo={setActiveMetricInfoId}
                 onSyncStrava={handleManualSync}
@@ -2468,6 +2523,8 @@ export function App() {
               onRejectUser={handleRejectUser}
               onRefreshPendingUsers={handleRefreshPendingUsers}
               crewMembers={effectiveRiders}
+              registeredMeCount={myRegisteredMeCount}
+              onOpenRegisteredMeCrew={handleOpenRegisteredMeCrew}
               onRemoveCrewMember={async (uid) => {
                 if (!(await ensureSignedInForWrite())) return;
                 await api.removeCrewMember(uid);
@@ -2601,6 +2658,7 @@ export function App() {
         platform={homeInstall.platform}
         isInAppBrowser={homeInstall.isInAppBrowser}
         overviewDismissed={homeInstall.overviewDismissed}
+        viewMode={viewMode}
         onClose={homeInstall.closeGuide}
         onMarkAdded={() => {
           homeInstall.dismissOverviewBanner();

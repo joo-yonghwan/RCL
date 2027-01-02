@@ -1,4 +1,5 @@
-import { computeGoalAttainmentForecast, type GoalAttainmentForecast } from './goalProbability';
+import { computeGoalAttainmentForecast, formatGoalPct, type GoalAttainmentForecast } from './goalProbability';
+import { getKstCurrentYear, getKstTodayIso } from './kstDate';
 import { computeRiderClassProfiles, type RiderClassMeta } from './riderClass';
 import type { RiderProfile, SeasonYear } from '../types';
 
@@ -93,8 +94,7 @@ export interface CrewCategoryRanking {
 }
 
 function getKstDateString(nowDate: Date = new Date()): string {
-  const kst = new Date(nowDate.getTime() + 9 * 3600 * 1000);
-  return kst.toISOString().slice(0, 10);
+  return getKstTodayIso(nowDate);
 }
 
 function deterministicPick<T>(items: readonly T[], seedKey: string): T {
@@ -113,11 +113,11 @@ function computeTrafficLight(
 ): TrafficLightStatus {
   if (isFinishedSeason) {
     if (forecast.actual >= forecast.goal) {
-      return { emoji: '🏆', label: '목표 달성', tone: 'gold' };
+      return { emoji: '🏆', label: '성공', tone: 'gold' };
     }
-    return { emoji: '👏', label: '시즌 완주', tone: 'slate' };
+    return { emoji: '😢', label: '실패', tone: 'slate' };
   }
-  if (forecast.achievedPct >= 100) {
+  if (forecast.actual >= forecast.goal) {
     return { emoji: '🏆', label: '목표 달성', tone: 'gold' };
   }
   const prob = forecast.probabilityPct ?? 0;
@@ -195,14 +195,14 @@ export function getSeasonBriefing(
       ] as const;
       return {
         headline: deterministicPick(pool, seed),
-        subline: `최종 누적 ${distKmFmt}km (${distForecast.achievedPct}%) · 획득고도 ↑${Math.round(rider.totals.elevationM).toLocaleString()}m`,
+        subline: `최종 누적 ${distKmFmt}km (${formatGoalPct(distForecast.achievedPct)}%) · 획득고도 ↑${Math.round(rider.totals.elevationM).toLocaleString()}m`,
         distForecast,
         elevForecast,
         distTraffic,
         elevTraffic,
         weeklyNeededKm: 0,
         weeklyNeededElevM: 0,
-        actionGuide: `${year}년 시즌 결산 완료! 내년엔 한 단계 더 높은 목표도 충분해요.`,
+        actionGuide: '내년에는 더 높은 목표로! 멋진 완주 기록을 남겼어요.',
         isFinishedSeason: true,
         hasRecentGap14d: false,
       };
@@ -212,18 +212,18 @@ export function getSeasonBriefing(
       const pool = [
         `👏 목표엔 살짝 못 미쳤지만, 값진 ${distKmFmt}km를 쌓은 ${year}년이었어요!`,
         `🚴 숫자보다 소중한 ${rider.totals.rides}번의 라이딩 추억을 남긴 ${year}년이었어요!`,
-        `🌟 괜찮아요, 이만큼도 충분해요! 무려 ${distKmFmt}km를 달린 뜻깊은 ${year}년이었어요.`,
+        `🌟 괜찮아, 이만큼도 충분해! 무려 ${distKmFmt}km를 달린 뜻깊은 ${year}년이었어요.`,
       ] as const;
       return {
         headline: deterministicPick(pool, seed),
-        subline: `최종 누적 ${distKmFmt}km (목표의 ${distForecast.achievedPct}%) · 총 ${rider.totals.rides}회 라이딩`,
+        subline: `최종 누적 ${distKmFmt}km (목표의 ${formatGoalPct(distForecast.achievedPct)}%) · 총 ${rider.totals.rides}회 라이딩`,
         distForecast,
         elevForecast,
         distTraffic,
         elevTraffic,
         weeklyNeededKm: 0,
         weeklyNeededElevM: 0,
-        actionGuide: `${year}년의 페달링이 밑거름이 되어 다음 시즌은 더 가벼울 거예요!`,
+        actionGuide: '괜찮아, 이만큼도 충분해 — 다음 시즌은 더 가벼울 거예요!',
         isFinishedSeason: true,
         hasRecentGap14d: false,
       };
@@ -253,7 +253,7 @@ export function getSeasonBriefing(
       '✨ 가벼운 동네 한 바퀴로 올해 첫 라이딩 테이프를 끊어보세요!',
     ] as const;
     headline = deterministicPick(pool, seed);
-  } else if (distForecast.achievedPct >= 100) {
+  } else if (distForecast.actual >= safeDistGoal) {
     const pool = [
       '🎉 올해 목표 조기 달성! 이제부턴 보너스 라이딩 타임이에요!',
       '🏆 벌써 올해 목표 골인! 남은 시즌은 부담 없이 즐기기만 하면 돼요!',
@@ -291,7 +291,7 @@ export function getSeasonBriefing(
   }
 
   const actionGuide =
-    distForecast.achievedPct >= 100
+    distForecast.actual >= safeDistGoal
       ? '올해 거리 목표를 이미 달성했어요! 안전하고 즐거운 보너스 라이딩을 즐겨보세요.'
       : `남은 기간 매주 약 ${weeklyNeededKm.toLocaleString()}km씩 타면 ${year}년 목표 성공!`;
 
@@ -299,7 +299,7 @@ export function getSeasonBriefing(
     headline,
     subline:
       distForecast.actual > 0
-        ? `올해 목표의 ${distForecast.achievedPct}% 달성 중 · 총 ${rider.totals.rides}번 안장에 올랐어요`
+        ? `올해 목표의 ${formatGoalPct(distForecast.achievedPct)}% 달성 중 · 총 ${rider.totals.rides}번 안장에 올랐어요`
         : `${year}년 목표 ${safeDistGoal.toLocaleString()}km · 언제든 첫 라이딩을 시작해 보세요`,
     distForecast,
     elevForecast,
@@ -455,7 +455,7 @@ export function getConditionBattery(
   isSelf = true,
   options?: { seasonYear?: SeasonYear; isFinishedSeason?: boolean }
 ): ConditionBatteryResult {
-  const curYr = new Date(Date.now() + 9 * 3600 * 1000).getUTCFullYear();
+  const curYr = getKstCurrentYear();
   const isFinished =
     options?.isFinishedSeason ??
     (options?.seasonYear !== undefined ? options.seasonYear < curYr : false);
@@ -494,7 +494,7 @@ export function getConditionBattery(
         ? '심박 대비 속도 효율'
         : '주간 주행 거리';
 
-  // Compute EF headline
+  // Compute EF headline (unified ±3% threshold with Strava auto summary)
   let efHeadline = isFinished
     ? `${yrLabel}엔 효율 추이를 계산할 심박·파워 기록이 충분하지 않았어요`
     : '꾸준히 타면 내 심폐 효율 변화를 한눈에 알려드려요';
@@ -511,14 +511,14 @@ export function getConditionBattery(
   }
 
   if (computedTrendPct !== null && Number.isFinite(computedTrendPct)) {
-    if (computedTrendPct >= 2) {
+    if (computedTrendPct >= 3) {
       efHeadline = isFinished
         ? `${yrLabel} 시즌 동안 같은 심박에서 더 효율적으로 성장했어요 (+${computedTrendPct.toFixed(1)}% ▲)`
         : `최근 같은 심박에서 더 효율적으로 달리고 있어요 (+${computedTrendPct.toFixed(1)}% ▲)`;
       efSubline = isFinished
         ? `${yrLabel} 꾸준한 페달링으로 심폐 엔진을 한층 단단하게 키운 시즌이었어요.`
         : '심폐 엔진이 한층 단단해졌어요! 같은 힘으로 더 멀리·빨리 갈 수 있는 상태예요.';
-    } else if (computedTrendPct <= -2) {
+    } else if (computedTrendPct <= -3) {
       efHeadline = isFinished
         ? `${yrLabel} 시즌 후반에는 심박 대비 효율이 완만하게 쉬어갔어요 (${computedTrendPct.toFixed(1)}% ▼)`
         : `최근 심박 대비 효율이 살짝 쉬어가는 중이에요 (${computedTrendPct.toFixed(1)}% ▼)`;
@@ -640,11 +640,12 @@ export function getConditionBattery(
       : '🌤️ 다리가 가볍게 쉬어 있어요! 가벼운 예열 라이딩으로 리듬을 깨워볼까요?';
   }
 
+  // Unified Z4+ >= 22% threshold with Detailed EngineTab
   const hrFallbackStyle =
     !hasPower && hasHr && rider.sensor.hrZonePct
       ? rider.sensor.hrZonePct.z2 >= 55
         ? `편안한 유산소(Z2 ${rider.sensor.hrZonePct.z2}%) 위주로 탄탄하게 체력을 쌓는 스타일`
-        : rider.sensor.hrZonePct.z4Plus >= 25
+        : rider.sensor.hrZonePct.z4Plus >= 22
           ? `심장이 뛰는 고강도(Z4+ ${rider.sensor.hrZonePct.z4Plus}%) 구간을 즐기는 열정파`
           : `유산소와 중강도 템포(Z3 ${rider.sensor.hrZonePct.z3}%)를 균형 있게 타는 스타일`
       : null;
@@ -702,7 +703,7 @@ export function buildCrewRankings(
   myUid: string,
   options?: { seasonYear?: SeasonYear; isFinishedSeason?: boolean }
 ): Record<CrewRankingCategory, CrewCategoryRanking> {
-  const curYr = new Date(Date.now() + 9 * 3600 * 1000).getUTCFullYear();
+  const curYr = getKstCurrentYear();
   const isFinished =
     options?.isFinishedSeason ??
     (options?.seasonYear !== undefined ? options.seasonYear < curYr : false);
@@ -816,7 +817,7 @@ export function buildCrewRankings(
   return {
     distance: makeCategory(
       'distance',
-      '거리',
+      '거리왕',
       '거리왕',
       'km',
       (r) => Math.round(r.totals.distanceKm || 0),
@@ -826,7 +827,7 @@ export function buildCrewRankings(
     ),
     elevation: makeCategory(
       'elevation',
-      '업힐',
+      '업힐왕',
       '업힐왕',
       'm',
       (r) => Math.round(r.totals.elevationM || 0),
@@ -846,8 +847,8 @@ export function buildCrewRankings(
     ),
     consistency: makeCategory(
       'consistency',
-      '꾸준함',
-      '꾸준함왕',
+      '꾸준왕',
+      '꾸준왕',
       'E',
       (r) => Math.round(r.rhythm.eddingtonE || 0),
       (v) => `E${v}`,

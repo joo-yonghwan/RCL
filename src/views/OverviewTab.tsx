@@ -3,7 +3,6 @@ import type * as echarts from 'echarts';
 import {
   ArrowRight,
   Award,
-  Calendar,
   CheckCircle2,
   Clock,
   Flame,
@@ -22,10 +21,9 @@ import {
   computePaceOvertakeAlerts,
   daysBetween,
 } from '../data/mock2027Data';
-import { computeGoalAttainmentForecast } from '../utils/goalProbability';
+import { computeGoalAttainmentForecast, formatGoalPct } from '../utils/goalProbability';
+import { getKstCurrentYear, getKstTodayIso } from '../utils/kstDate';
 import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode } from '../types';
-
-const OVERVIEW_SEASONS: SeasonYear[] = [2025, 2026, 2027];
 
 interface OverviewTabProps {
   riders: RiderProfile[];
@@ -33,7 +31,7 @@ interface OverviewTabProps {
   currentUser: RiderProfile;
   granFondos: GranFondoEvent[];
   seasonYear: SeasonYear;
-  onChangeSeasonYear: (year: SeasonYear) => void;
+  onChangeSeasonYear?: (year: SeasonYear) => void;
   theme: ThemeMode;
   onSelectMetricInfo: (metricId: string) => void;
   onToggleRsvp: (eventId: string, courseId: string) => void;
@@ -46,7 +44,6 @@ export function OverviewTab({
   currentUser,
   granFondos,
   seasonYear,
-  onChangeSeasonYear,
   theme,
   onSelectMetricInfo,
   onToggleRsvp,
@@ -66,10 +63,7 @@ export function OverviewTab({
   const [raceGranularity, setRaceGranularity] = useState<'weekly' | 'monthly'>('weekly');
   const [hiddenUids, setHiddenUids] = useState<string[]>([]);
 
-  const todayIso = useMemo(() => {
-    const kst = new Date(Date.now() + 9 * 3600 * 1000);
-    return kst.toISOString().slice(0, 10);
-  }, []);
+  const todayIso = useMemo(() => getKstTodayIso(), []);
 
   // Featured upcoming Gran Fondo
   const featuredEvent = useMemo(() => {
@@ -86,7 +80,7 @@ export function OverviewTab({
     ? featuredEvent.rsvps.filter((r) => r.attending && attendancePoolIds.has(r.uid))
     : [];
 
-  const currentCalendarYear = useMemo(() => new Date().getFullYear(), []);
+  const currentCalendarYear = useMemo(() => getKstCurrentYear(), []);
   const isCompletedSeason = seasonYear < currentCalendarYear;
 
   // My annual goal & year-end attainment probability
@@ -147,7 +141,7 @@ export function OverviewTab({
 
   const overtakeAlerts = useMemo(
     () => (isCompletedSeason ? [] : computePaceOvertakeAlerts(activeRiders, todayIso, currentUser.uid)),
-    [activeRiders, isCompletedSeason, todayIso]
+    [activeRiders, currentUser.uid, isCompletedSeason, todayIso]
   );
 
   const toggleSeriesUid = (uid: string) => {
@@ -160,7 +154,7 @@ export function OverviewTab({
     );
   };
 
-  // Chart 1: 2027 Cumulative Race Line Chart
+  // Chart 1: Cumulative Race Line Chart
   const raceChartOption = useMemo<echarts.EChartsOption>(() => {
     const ct = getChartTheme(theme);
     const visible = activeRiders.filter((r) => !hiddenUids.includes(r.uid));
@@ -170,7 +164,11 @@ export function OverviewTab({
     const series: echarts.SeriesOption[] = [];
 
     if (raceGranularity === 'weekly') {
-      xLabels = activeRiders[0]?.weekly.map((w) => w.dateLabel) ?? [];
+      const longestWeekly = activeRiders.reduce(
+        (best, r) => (r.weekly.length > best.length ? r.weekly : best),
+        activeRiders[0]?.weekly ?? []
+      );
+      xLabels = longestWeekly.map((w) => w.dateLabel);
       for (const r of visible) {
         series.push({
           name: r.name,
@@ -348,64 +346,6 @@ export function OverviewTab({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* 0. Season Year Switcher Bar (Overview Top — 2025 / 2026 / 2027) */}
-      <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] flex items-center justify-center shrink-0">
-            <Calendar className="w-4 h-4" />
-          </div>
-          <p className="text-xs text-[var(--text-secondary)] leading-snug">
-            {(() => {
-              const curYr = Math.min(2027, Math.max(2025, currentCalendarYear)) as SeasonYear;
-              const otherYrs = `${OVERVIEW_SEASONS.filter((y) => y !== curYr)
-                .map((y) => String(y).slice(-2))
-                .join('~')}년`;
-              return seasonYear === curYr ? (
-                <>
-                  지금은 <strong className="text-[var(--text-primary)]">{curYr}년</strong>입니다.{' '}
-                  <strong className="text-[var(--brand)]">{otherYrs}</strong> 기록도 확인해 보세요!{' '}
-                  <span className="text-[var(--text-muted)]">
-                    (다른 메뉴에서는 상단 헤더의 연도 버튼을 눌러 전환할 수 있어요)
-                  </span>
-                </>
-              ) : (
-                <>
-                  지금은 <strong className="text-[var(--brand)]">{seasonYear}년</strong> 기록을 보고 있습니다.{' '}
-                  <span className="text-[var(--text-muted)]">
-                    (다른 메뉴에서도 상단 헤더의 연도 버튼을 눌러 전환할 수 있어요)
-                  </span>
-                </>
-              );
-            })()}
-          </p>
-        </div>
-        <div
-          role="tablist"
-          aria-label="시즌 연도 전환"
-          className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-color)] self-stretch sm:self-auto shrink-0"
-        >
-          {OVERVIEW_SEASONS.map((yr) => {
-            const active = yr === seasonYear;
-            return (
-              <button
-                key={yr}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onChangeSeasonYear(yr)}
-                className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-extrabold num whitespace-nowrap transition-all cursor-pointer ${
-                  active
-                    ? 'bg-[#FC4C02] text-white shadow-sm'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {yr}년
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
       {/* 0.5. My Annual Goal & Dec 31 Attainment Probability Card */}
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -480,7 +420,7 @@ export function OverviewTab({
                   {isCompleted ? (
                     <div
                       data-goal-result
-                      aria-label={`${achieved ? '성공' : '실패'} ${fc.achievedPct}%`}
+                      aria-label={`${achieved ? '성공' : '실패'} ${formatGoalPct(fc.achievedPct)}%`}
                       className="flex flex-col items-end gap-1 shrink-0"
                     >
                       <div className="flex items-center gap-2">
@@ -502,7 +442,7 @@ export function OverviewTab({
                                 : 'bg-slate-500/12 text-slate-600 dark:text-slate-300'
                             }`}
                           >
-                            {fc.achievedPct}%
+                            {formatGoalPct(fc.achievedPct)}%
                           </span>
                         </div>
                         {achieved ? (
@@ -612,7 +552,7 @@ export function OverviewTab({
                       {prefix}
                       {fc.actual.toLocaleString()} {unit}
                     </strong>{' '}
-                    ({fc.achievedPct}%)
+                    ({formatGoalPct(fc.achievedPct)}%)
                   </span>
                   {!isCompleted && (
                     <span>

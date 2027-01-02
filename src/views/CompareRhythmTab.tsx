@@ -8,6 +8,7 @@ import { RiderChip } from '../components/RiderChip';
 import { computePairwiseOvertake } from '../data/mock2027Data';
 import { computeCrewCoRidingSummary } from '../utils/coRiding';
 import { computeRiderClassProfiles, RIDER_CLASS_META } from '../utils/riderClass';
+import { getKstCurrentYear } from '../utils/kstDate';
 import { scrollToPageTop } from '../utils/scrollTop';
 import type { CompareSubTab, RiderProfile, SeasonYear, ThemeMode } from '../types';
 
@@ -269,7 +270,11 @@ export function CompareRhythmTab({
         });
       }
     } else {
-      const sample = activeRiders[0]?.weekly.slice(-12) ?? [];
+      const longestWeekly = selectedRiders.reduce(
+        (best, r) => (r.weekly.length > best.length ? r.weekly : best),
+        activeRiders[0]?.weekly ?? []
+      );
+      const sample = longestWeekly.slice(-12);
       labels = sample.map((w) => w.dateLabel);
       for (const r of selectedRiders) {
         const { io } = getRiderIndoorOutdoor(r);
@@ -1973,7 +1978,7 @@ export function CompareRhythmTab({
 
           {/* Eddington Mission Board */}
           {(() => {
-            const isPastRhythmSeason = seasonYear < new Date().getFullYear();
+            const isPastRhythmSeason = seasonYear < getKstCurrentYear();
             return (
               <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center gap-1.5">
@@ -2288,7 +2293,7 @@ export function CompareRhythmTab({
 
             {/* 2. 개인 목표 달성률 & 연말 페이스 예측 */}
             {(() => {
-              const isPastSeason = seasonYear < new Date().getFullYear();
+              const isPastSeason = seasonYear < getKstCurrentYear();
               return (
                 <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -2386,7 +2391,7 @@ export function CompareRhythmTab({
                   </h3>
                   <MetricInfoButton metricId="paceForecast" onSelect={onSelectMetricInfo} />
                 </div>
-                {seasonYear < new Date().getFullYear() ? (
+                {seasonYear < getKstCurrentYear() ? (
                   <p className="text-xs text-[var(--text-muted)] py-2">
                     {seasonYear}년은 종료된 시즌입니다. 최종 누적 거리 순위가 확정되었습니다.
                   </p>

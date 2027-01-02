@@ -35,7 +35,7 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export const DEFAULT_FORCE_LOGOUT_NOTICE =
-  'RCL v0.92.9b 업데이트(간편·상세 보기 도입) 적용을 위해 다시 로그인해 주세요.';
+  'RCL 최신 업데이트 적용을 위해 다시 로그인해 주세요.';
 
 const LAST_LOGIN_PREFIX = 'rcl.lastLoginAt.';
 

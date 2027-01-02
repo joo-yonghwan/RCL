@@ -1,18 +1,21 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Calendar,
   CheckCircle2,
   Clock,
   Flag,
+  Gauge,
   MapPin,
   Minus,
   Plus,
   Trophy,
   Users,
 } from 'lucide-react';
-import { daysBetween, formatMinutes } from '../../data/mock2027Data';
+import { computeGranFondoReadiness, daysBetween, formatMinutes } from '../../data/mock2027Data';
+import { getKstTodayIso } from '../../utils/kstDate';
 import { MeBadge } from '../MeBadge';
+import { MetricInfoButton } from '../MetricInfoModal';
 import type { GranFondoEvent, RiderProfile, SeasonYear } from '../../types';
 
 interface EasyGranFondoViewProps {
@@ -26,6 +29,7 @@ interface EasyGranFondoViewProps {
   onToggleRsvp: (eventId: string, courseId: string) => void;
   onUpdateRsvpCourse: (eventId: string, courseId: string, targetTimeMin: number) => void;
   onSwitchToDetailed: () => void;
+  onSelectMetricInfo?: (metricId: string) => void;
 }
 
 const TARGET_PRESETS_MIN = [270, 300, 330, 360, 420];
@@ -41,7 +45,10 @@ export function EasyGranFondoView({
   onToggleRsvp,
   onUpdateRsvpCourse,
   onSwitchToDetailed,
+  onSelectMetricInfo,
 }: EasyGranFondoViewProps) {
+  const [crewScope, setCrewScope] = useState<'all' | 'crew'>('all');
+
   const approvedEvents = useMemo(
     () => events.filter((e) => e.approvalStatus !== 'pending'),
     [events]
@@ -52,16 +59,23 @@ export function EasyGranFondoView({
     [approvedEvents, selectedEventId]
   );
 
-  const todayIso = useMemo(
-    () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10),
-    []
-  );
+  const todayIso = useMemo(() => getKstTodayIso(), []);
 
-  const riderPool = useMemo(
-    () => (allRiders && allRiders.length > 0 ? allRiders : riders),
-    [allRiders, riders]
-  );
+  const riderPool = useMemo(() => {
+    if (crewScope === 'crew') return riders;
+    return allRiders && allRiders.length > 0 ? allRiders : riders;
+  }, [allRiders, crewScope, riders]);
+
   const riderByUid = useMemo(() => new Map(riderPool.map((r) => [r.uid, r])), [riderPool]);
+
+  const myReadiness = useMemo(() => {
+    if (!event) return null;
+    const myRsvpRow = event.rsvps.find((r) => r.uid === currentUser.uid);
+    const course =
+      event.courses.find((c) => c.id === myRsvpRow?.courseId) ?? event.courses[0];
+    if (!course) return null;
+    return computeGranFondoReadiness(currentUser, course.distanceKm, course.elevationM);
+  }, [currentUser, event]);
 
   if (!event) {
     return (
@@ -92,7 +106,7 @@ export function EasyGranFondoView({
   const defaultCourse = event.courses[0];
   const selectedCourse =
     event.courses.find((c) => c.id === myRsvp?.courseId) ?? defaultCourse;
-  const targetTimeMin = myRsvp?.targetTimeMin ?? 330;
+  const targetTimeMin = myRsvp?.targetTimeMin ?? 300;
 
   const attendees = event.rsvps
     .filter((r) => r.attending && riderByUid.has(r.uid))
@@ -108,7 +122,7 @@ export function EasyGranFondoView({
     <div className="space-y-4">
       {/* Event Switcher Pills (if multiple events) */}
       {approvedEvents.length > 1 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           {approvedEvents.map((ev) => {
             const active = ev.id === event.id;
             return (
@@ -190,6 +204,37 @@ export function EasyGranFondoView({
           </button>
         </div>
 
+        {/* My 1-Line Readiness Summary (upcoming & attending) */}
+        {!isFinished && isAttending && myReadiness && (
+          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)]/70 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
+              <Gauge className="w-4 h-4 text-[#FC4C02] shrink-0 mt-0.5 sm:mt-0" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-extrabold text-[var(--text-primary)]">내 대회 준비도</span>
+                  <span
+                    className={`num px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap ${
+                      myReadiness.totalScore >= 80
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : myReadiness.totalScore >= 60
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                    }`}
+                  >
+                    {myReadiness.totalScore}점 / 100
+                  </span>
+                  {onSelectMetricInfo && (
+                    <MetricInfoButton metricId="granFondoReadiness" onSelect={onSelectMetricInfo} />
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                  {myReadiness.advice}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Completed Race Celebration Card */}
         {isFinished && (myResult || allResults.length > 0) && (
           <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-3">
@@ -199,7 +244,7 @@ export function EasyGranFondoView({
                 <div className="text-sm font-black text-[var(--text-primary)]">
                   {myResult
                     ? `🎉 완주 축하합니다! ${formatMinutes(myResult.movingTimeMin)}에 골인했어요!`
-                    : `👏 크루원 ${allResults.length}명이 멋지게 완주한 대회예요!`}
+                    : `👏 ${crewScope === 'crew' ? '내 크루원' : '크루원'} ${allResults.length}명이 멋지게 완주한 대회예요!`}
                 </div>
                 {myResult && (
                   <div className="num text-xs text-[var(--text-secondary)] mt-0.5">
@@ -353,18 +398,46 @@ export function EasyGranFondoView({
         )}
       </section>
 
-      {/* 2. Attending Crew Avatar List Card */}
+      {/* 2. Attending Crew Avatar List Card (with 전체 RCL / 내 크루 Scope Switcher) */}
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 shadow-xs space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-[#FC4C02]" />
             <h3 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)]">
               참가 크루원 ({attendees.length}명)
             </h3>
           </div>
-          <span className="text-xs text-[var(--text-muted)]">
-            {attendees.length > 0 ? '함께 달리면 더 든든해요!' : '첫 참가자가 되어보세요!'}
-          </span>
+
+          <div
+            role="tablist"
+            aria-label="참가자 표시 범위"
+            className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-color)]"
+          >
+            {(
+              [
+                { id: 'all', label: '전체 RCL' },
+                { id: 'crew', label: '내 크루' },
+              ] as const
+            ).map((opt) => {
+              const active = crewScope === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setCrewScope(opt.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#FC4C02] text-white shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {attendees.length > 0 ? (
@@ -412,7 +485,9 @@ export function EasyGranFondoView({
           </div>
         ) : (
           <div className="rounded-xl bg-[var(--bg-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">
-            아직 참가 신청한 크루원이 없어요. 위 버튼으로 가장 먼저 신청해 보세요!
+            {crewScope === 'crew'
+              ? '내 크루 중 아직 참가 신청한 라이더가 없어요. 전체 RCL로 바꿔 보거나 먼저 신청해 보세요!'
+              : '아직 참가 신청한 크루원이 없어요. 위 버튼으로 가장 먼저 신청해 보세요!'}
           </div>
         )}
       </section>

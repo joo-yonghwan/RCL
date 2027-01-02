@@ -10,6 +10,13 @@ import type {
 
 export const SIMULATED_TODAY = '2027-04-25';
 export const CURRENT_USER_UID = 'rider-doyun';
+export const DEFAULT_PREVIEW_CREW_SELECTION: string[] = [
+  'rider-seoyeon',
+  'rider-junho',
+  'rider-minjae',
+  'rider-haeun',
+  'rider-taehoon',
+];
 export const PILOT_STRAVA_LIMIT = 10;
 
 // Deterministic PRNG so mock 2027 time-series stays reproducible and consistent across reloads
@@ -691,6 +698,22 @@ function buildRider(cfg: RiderSeedConfig): RiderProfile {
       cfg.uid === 'rider-minsu'
         ? ['rider-seoyeon', 'rider-junho', 'rider-doyun', 'rider-haeun']
         : undefined,
+    selectedCrewUids: (() => {
+      // Mock bidirectional "My Crew" relations for preview mode:
+      // - rider-seoyeon, rider-junho: default-selected -> 'mutual' (맞크루)
+      // - rider-jiwoo, rider-yujin: default-unselected -> 'registered_me' (나를 등록함)
+      // - rider-taehoon: intentionally omitted (undefined) to verify safe handling
+      const map: Record<string, string[] | undefined> = {
+        'rider-seoyeon': [CURRENT_USER_UID, 'rider-junho', 'rider-haeun'],
+        'rider-junho': [CURRENT_USER_UID, 'rider-seoyeon', 'rider-minjae'],
+        'rider-minjae': ['rider-seoyeon', 'rider-haeun'],
+        'rider-haeun': ['rider-seoyeon', 'rider-minjae'],
+        'rider-jiwoo': [CURRENT_USER_UID, 'rider-seoyeon'],
+        'rider-yujin': [CURRENT_USER_UID, 'rider-haeun'],
+        'rider-taehoon': undefined,
+      };
+      return map[cfg.uid];
+    })(),
     shareInCrew: true,
     shareWkg: cfg.shareWkg,
     lastSyncedAt: '2027-04-25T08:15:00+09:00',
@@ -1105,7 +1128,7 @@ export function computeGranFondoReadiness(
   ].sort((a, b) => a.score - b.score)[0];
 
   const advice =
-    totalScore >= 82
+    totalScore >= 80
       ? '준비 완료! 대회 1주일 전 컨디션 조절(테이퍼링)과 보급 전략만 점검하세요.'
       : weakest.msg;
 

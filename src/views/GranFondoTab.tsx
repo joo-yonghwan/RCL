@@ -21,6 +21,7 @@ import {
   daysBetween,
   formatMinutes,
 } from '../data/mock2027Data';
+import { getKstTodayIso } from '../utils/kstDate';
 import { scrollToPageTop } from '../utils/scrollTop';
 import type { GranFondoEvent, RiderProfile, SeasonYear, ThemeMode, UserRole } from '../types';
 
@@ -88,13 +89,10 @@ export function GranFondoTab({
     [approvedEvents, selectedEventId]
   );
 
-  const todayIso = useMemo(() => {
-    const kst = new Date(Date.now() + 9 * 3600 * 1000);
-    return kst.toISOString().slice(0, 10);
-  }, []);
+  const todayIso = useMemo(() => getKstTodayIso(), []);
 
   const dDay = event ? daysBetween(todayIso, event.eventDate) : 0;
-  const isCompleted = Boolean(event && dDay < 0 && event.results.length > 0);
+  const isCompleted = Boolean(event && dDay < 0);
   const [viewMode, setViewMode] = useState<'readiness' | 'results'>(
     isCompleted ? 'results' : 'readiness'
   );
@@ -627,23 +625,29 @@ export function GranFondoTab({
                   {myRsvp?.attending ? '✓ 참석 확정' : myRsvp ? '미참석' : '미응답'}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  onToggleRsvp(event.id, myRsvp?.courseId ?? event.courses[0].id)
-                }
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
-                  myRsvp?.attending
-                    ? 'border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400'
-                    : 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-xs'
-                }`}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                {myRsvp?.attending ? '참석 취소' : '참석 신청'}
-              </button>
+              {!isCompleted ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onToggleRsvp(event.id, myRsvp?.courseId ?? event.courses[0].id)
+                  }
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                    myRsvp?.attending
+                      ? 'border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400'
+                      : 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-xs'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {myRsvp?.attending ? '참석 취소' : '참석 신청'}
+                </button>
+              ) : (
+                <span className="text-[11px] font-semibold text-[var(--text-muted)] whitespace-nowrap">
+                  종료된 대회
+                </span>
+              )}
             </div>
 
-            {myRsvp?.attending && (
+            {!isCompleted && myRsvp?.attending && (
               <div className="grid grid-cols-[1fr_110px] gap-2 pt-2.5 border-t border-[var(--border-color)]/80 text-xs">
                 <div className="min-w-0">
                   <label className="block text-[10px] font-semibold text-[var(--text-muted)] mb-1">
@@ -901,10 +905,14 @@ export function GranFondoTab({
           {sortedResults.length === 0 ? (
             <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-8 text-center space-y-2">
               <p className="text-sm font-bold text-[var(--text-primary)]">
-                아직 대회가 진행되지 않았습니다 ({event.eventDate} 개최 예정)
+                {isCompleted
+                  ? `종료된 대회입니다 (${event.eventDate}) · 아직 매칭된 완주 기록이 없습니다`
+                  : `아직 대회가 진행되지 않았습니다 (${event.eventDate} 개최 예정)`}
               </p>
               <p className="text-xs text-[var(--text-muted)]">
-                대회 종료 후 Strava를 동기화하면 당일 라이딩 기록이 자동 매칭되어 크루원별 완주시간·보급시간·파워/심박 결과가 비교됩니다.
+                {isCompleted
+                  ? '참가 크루원이 설정에서 Strava 동기화를 실행하면 대회 당일 라이딩 기록이 자동 매칭되어 완주 결과가 표시됩니다.'
+                  : '대회 종료 후 Strava를 동기화하면 당일 라이딩 기록이 자동 매칭되어 크루원별 완주시간·보급시간·파워/심박 결과가 비교됩니다.'}
               </p>
             </div>
           ) : (

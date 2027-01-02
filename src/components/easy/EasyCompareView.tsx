@@ -7,6 +7,8 @@ import {
   getRiderPersona,
   type CrewRankingCategory,
 } from '../../utils/humanInsight';
+import { getKstCurrentYear } from '../../utils/kstDate';
+import { MetricInfoButton } from '../MetricInfoModal';
 import {
   EasyDotCalendar28,
   EasyHorizontalRankBars,
@@ -19,13 +21,14 @@ interface EasyCompareViewProps {
   currentUserUid: string;
   seasonYear: SeasonYear;
   onSwitchToDetailed: () => void;
+  onSelectMetricInfo?: (metricId: string) => void;
 }
 
 const RANK_TABS: { id: CrewRankingCategory; label: string; emoji: string }[] = [
-  { id: 'distance', label: '거리', emoji: '🛣️' },
-  { id: 'elevation', label: '업힐', emoji: '⛰️' },
+  { id: 'distance', label: '거리왕', emoji: '🛣️' },
+  { id: 'elevation', label: '업힐왕', emoji: '⛰️' },
   { id: 'activeDays', label: '출석왕', emoji: '📅' },
-  { id: 'consistency', label: '꾸준함', emoji: '🔥' },
+  { id: 'consistency', label: '꾸준왕', emoji: '🔥' },
 ];
 
 export function EasyCompareView({
@@ -33,13 +36,11 @@ export function EasyCompareView({
   currentUserUid,
   seasonYear,
   onSwitchToDetailed,
+  onSelectMetricInfo,
 }: EasyCompareViewProps) {
   const [category, setCategory] = useState<CrewRankingCategory>('distance');
 
-  const currentCalYear = useMemo(
-    () => new Date(Date.now() + 9 * 3600 * 1000).getUTCFullYear(),
-    []
-  );
+  const currentCalYear = useMemo(() => getKstCurrentYear(), []);
   const isFinishedSeason = seasonYear < currentCalYear;
 
   const currentUser = useMemo(
@@ -79,7 +80,10 @@ export function EasyCompareView({
 
   const overtakeAlerts = useMemo(() => {
     if (isFinishedSeason) return [];
-    const all = computePaceOvertakeAlerts(riders, undefined, currentUserUid);
+    const connectedRiders = riders.filter(
+      (r) => r.stravaConnected && (r.uid === currentUserUid || r.shareInCrew)
+    );
+    const all = computePaceOvertakeAlerts(connectedRiders, undefined, currentUserUid);
     const mine = all.filter(
       (a) => a.chaser.uid === currentUserUid || a.target.uid === currentUserUid
     );
@@ -134,7 +138,7 @@ export function EasyCompareView({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setCategory(tab.id)}
-                className={`py-1.5 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                className={`py-1.5 px-1.5 sm:px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
                   active
                     ? 'bg-[#FC4C02] text-white shadow-xs'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -146,6 +150,19 @@ export function EasyCompareView({
             );
           })}
         </div>
+
+        {/* Easy Explanation Strip for 꾸준왕 (E · Eddington Number) with (i) Button */}
+        {category === 'consistency' && (
+          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <div className="min-w-0 leading-snug text-[var(--text-secondary)]">
+              <strong className="text-[var(--text-primary)]">🔥 꾸준왕 점수(E)란?</strong>{' '}
+              예: <strong className="num text-[var(--brand)]">E50</strong> = 하루에 50km 이상 탄 날이 50일 이상!
+            </div>
+            {onSelectMetricInfo && (
+              <MetricInfoButton metricId="eddington" onSelect={onSelectMetricInfo} size="md" />
+            )}
+          </div>
+        )}
 
         {/* Top 3 Podium */}
         {activeRank.podium.length > 0 && (
@@ -369,7 +386,7 @@ export function EasyCompareView({
                           : `👀 ${al.chaser.name}님이 ${al.target.name}님을 추격 중!`}
                     </span>
                     <div className="num text-[11px] text-[var(--text-muted)] mt-0.5">
-                      현재 {al.gapKm.toLocaleString()}km 차이 · 약 {al.weeksToOvertake}주 뒤 ({al.estDateLabel}) 예상
+                      현재 {al.gapKm.toLocaleString()}km 차이 · 약 {al.weeksToOvertake.toFixed(1)}주 뒤 ({al.estDateLabel}) 예상
                     </div>
                   </div>
                 </div>

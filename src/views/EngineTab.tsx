@@ -103,7 +103,11 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
       (r) => r.uid === currentUser.uid || !hiddenGrowthUids.includes(r.uid)
     );
     const visibleList = filteredList.length > 0 ? filteredList : growthEligibleRiders;
-    const xLabels = activeRiders[0]?.weekly.map((w) => w.dateLabel) ?? [];
+    const longestWeekly = activeRiders.reduce(
+      (best, r) => (r.weekly.length > best.length ? r.weekly : best),
+      activeRiders[0]?.weekly ?? []
+    );
+    const xLabels = longestWeekly.map((w) => w.dateLabel);
     const unit = efMode === 'power' ? 'W/bpm' : 'km/h/bpm';
 
     return {
@@ -481,7 +485,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
             <MetricInfoButton metricId="efPower" onSelect={onSelectMetricInfo} />
           </div>
           <p className="text-xs text-[var(--text-muted)]">
-            시즌 초반 대비 최근 4주 평균 EF 변화율 — 심박계가 있어야 계산됩니다
+            유효 EF 주차 기준 시즌 전반부 대비 후반부 평균 EF 변화율 — 심박계가 있어야 계산됩니다
           </p>
           <div className="space-y-2">
             {[...activeRiders]
@@ -508,9 +512,11 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                       className={`num font-extrabold whitespace-nowrap ${
                         g === null
                           ? 'text-[var(--text-muted)]'
-                          : g >= 0
-                            ? 'text-[var(--up,#e11d48)]'
-                            : 'text-[var(--down,#2563eb)]'
+                          : g >= 3
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : g <= -3
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-[var(--text-secondary)]'
                       }`}
                     >
                       {g === null ? '—' : `${g > 0 ? '+' : g < 0 ? '−' : ''}${Math.abs(g).toFixed(1)}%`}
@@ -585,7 +591,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
           <div className="rounded-xl bg-[var(--bg-subtle)] p-6 text-center text-xs text-[var(--text-muted)] flex flex-col items-center gap-1.5">
             <ShieldAlert className="w-5 h-5 text-amber-500" />
             <span>
-              {focusRider?.name}님은 실측 파워미터 기록이 없어 CTL/ATL/TSB를 계산할 수 없습니다. 상단에서 <strong>심박 노력도</strong> 탭으로 전환해 보세요!
+              {focusRider?.name}님은 실측 파워미터 기록이 없어 CTL/ATL/TSB를 계산할 수 없습니다. 상단에서 <strong>심박 강도</strong> 탭으로 전환해 보세요!
             </span>
           </div>
         ) : (
@@ -640,8 +646,9 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
 
           <div className="space-y-2.5">
             {activeRiders.map((r) => {
-              const gukbap = r.sensor.totalKj ? Math.round(r.sensor.totalKj / 650) : null;
-              const chicken = r.sensor.totalKj ? Math.round(r.sensor.totalKj / 1800) : null;
+              const gukbap = r.sensor.totalKj ? (r.sensor.totalKj / 650).toFixed(1) : null;
+              const chicken = r.sensor.totalKj ? (r.sensor.totalKj / 1800).toFixed(1) : null;
+              const isSelfRow = r.uid === currentUser.uid;
               return (
                 <div
                   key={r.uid}
@@ -653,7 +660,7 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                         className="w-2.5 h-2.5 rounded-full"
                         style={{ backgroundColor: r.color }}
                       />
-                      {r.uid === currentUser.uid && <MeBadge />}
+                      {isSelfRow && <MeBadge />}
                       <span className="text-xs font-bold text-[var(--text-primary)]">{r.name}</span>
                       {!r.sensor.hasPower && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)]">
@@ -664,8 +671,8 @@ export function EngineTab({ riders, currentUser, seasonYear, theme, onSelectMetr
                     <span className="num text-xs font-extrabold text-[var(--brand)]">
                       {!r.sensor.hasPower
                         ? '—'
-                        : r.shareWkg && r.sensor.ftpWPerKg
-                          ? `FTP ${r.sensor.ftpWPerKg.toFixed(2)} W/kg`
+                        : (isSelfRow || r.shareWkg) && r.sensor.ftpWPerKg
+                          ? `FTP ${r.sensor.ftpWPerKg.toFixed(2)} W/kg${isSelfRow && !r.shareWkg ? ' (나만 보기)' : ''}`
                           : 'W/kg 비공개'}
                     </span>
                   </div>

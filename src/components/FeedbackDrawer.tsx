@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Heart, MessageSquarePlus, ThumbsUp, X } from 'lucide-react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import type { FeedbackCategory, FeedbackItem, FeedbackStatus, UserRole } from '../types';
 
 const CATEGORY_LABELS: Record<FeedbackCategory, string> = {
@@ -358,11 +359,17 @@ interface FeedbackDrawerProps extends FeedbackBoardProps {
 }
 
 export function FeedbackDrawer({ open, onClose, ...boardProps }: FeedbackDrawerProps) {
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useBodyScrollLock(open, overlayRef, scrollBodyRef, onClose);
+
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px]"
+      ref={overlayRef}
+      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px] overscroll-contain"
       onClick={onClose}
     >
       <div
@@ -390,7 +397,7 @@ export function FeedbackDrawer({ open, onClose, ...boardProps }: FeedbackDrawerP
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-4">
+        <div ref={scrollBodyRef} className="flex-1 overflow-y-auto overscroll-contain p-4">
           <FeedbackBoard {...boardProps} compact />
         </div>
       </div>

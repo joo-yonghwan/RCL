@@ -133,9 +133,18 @@ export function aggregateSeasonActivities(rawActivities, options = {}) {
   });
 
   const yearStartMs = Date.UTC(seasonYear, 0, 1);
-  const effectiveEndMs = Math.max(yearStartMs, Math.min(nowDate.getTime(), Date.UTC(seasonYear, 11, 31)));
+  const kstNow = new Date(nowDate.getTime() + 9 * 3600 * 1000);
+  const kstTodayUtcMs = Date.UTC(
+    kstNow.getUTCFullYear(),
+    kstNow.getUTCMonth(),
+    kstNow.getUTCDate()
+  );
+  const effectiveEndMs = Math.max(
+    yearStartMs,
+    Math.min(kstTodayUtcMs, Date.UTC(seasonYear, 11, 31))
+  );
   const effectiveEndIso = new Date(effectiveEndMs).toISOString().slice(0, 10);
-  const isCompletedSeason = seasonYear < nowDate.getUTCFullYear();
+  const isCompletedSeason = seasonYear < kstNow.getUTCFullYear();
   const elapsedDays = Math.max(1, Math.floor((effectiveEndMs - yearStartMs) / 86400000) + 1);
   const weekCount = Math.min(53, Math.max(1, Math.ceil(elapsedDays / 7)));
 

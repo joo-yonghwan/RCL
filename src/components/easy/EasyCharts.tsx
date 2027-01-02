@@ -1,5 +1,7 @@
 import { MeBadge } from '../MeBadge';
+import { formatGoalPct } from '../../utils/goalProbability';
 import type { CrewRankingRow, TrafficLightStatus } from '../../utils/humanInsight';
+import { getKstCurrentYear, getKstTodayIso } from '../../utils/kstDate';
 import type { DailyActivityBucket, SeasonYear } from '../../types';
 import type { RiderClassMeta } from '../../utils/riderClass';
 
@@ -159,7 +161,7 @@ export function EasyCircularGauge({
   probabilityText?: string | null;
   status: TrafficLightStatus;
 }) {
-  const safePct = Math.max(0, Math.round(pct || 0));
+  const safePct = Math.max(0, Math.round((pct || 0) * 10) / 10);
   const clamped = Math.min(100, safePct);
   const r = 33;
   const c = 2 * Math.PI * r;
@@ -191,8 +193,8 @@ export function EasyCircularGauge({
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="num text-sm font-extrabold text-[var(--text-primary)] leading-none">
-            {safePct}%
+          <span className="num text-[13px] font-extrabold text-[var(--text-primary)] leading-none">
+            {formatGoalPct(safePct)}%
           </span>
         </div>
       </div>
@@ -338,6 +340,8 @@ export function EasyMiniSparkline({
   );
 }
 
+const EASY_WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'] as const;
+
 export function EasyDotCalendar28({
   daily,
   seasonYear,
@@ -345,9 +349,8 @@ export function EasyDotCalendar28({
   daily: DailyActivityBucket[];
   seasonYear: SeasonYear;
 }) {
-  const kstNow = new Date(Date.now() + 9 * 3600 * 1000);
-  const currentYear = kstNow.getUTCFullYear();
-  const todayIso = kstNow.toISOString().slice(0, 10);
+  const currentYear = getKstCurrentYear();
+  const todayIso = getKstTodayIso();
 
   // Pick anchor end date: for completed seasons or mock data whose latest date differs, anchor to latest recorded day or today
   const sortedDates = daily
@@ -367,33 +370,43 @@ export function EasyDotCalendar28({
     byDate.set(d.date, d);
   }
 
-  const anchorMs = new Date(`${anchorIso}T00:00:00Z`).getTime();
-  const days: { date: string; km: number; label: string }[] = [];
-  for (let offset = 27; offset >= 0; offset--) {
-    const dt = new Date(anchorMs - offset * 86400000);
+  // Align the 4-week grid strictly to Mon(0)..Sun(6) so every column matches the weekday label below
+  const anchorDt = new Date(`${anchorIso}T00:00:00Z`);
+  const anchorMs = anchorDt.getTime();
+  const anchorDowMon0 = (anchorDt.getUTCDay() + 6) % 7;
+  const thisWeekMonMs = anchorMs - anchorDowMon0 * 86400000;
+  const gridStartMs = thisWeekMonMs - 3 * 7 * 86400000;
+
+  const days: { date: string; km: number; label: string; isFuture: boolean; weekday: string }[] = [];
+  for (let i = 0; i < 28; i++) {
+    const dt = new Date(gridStartMs + i * 86400000);
     const iso = dt.toISOString().slice(0, 10);
-    const item = byDate.get(iso);
+    const isFuture = iso > anchorIso;
+    const item = isFuture ? undefined : byDate.get(iso);
     days.push({
       date: iso,
       km: Math.round(item?.km || 0),
       label: `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`,
+      isFuture,
+      weekday: EASY_WEEKDAYS[i % 7],
     });
   }
 
-  const activeCount = days.filter((d) => d.km > 0).length;
+  const activeCount = days.filter((d) => !d.isFuture && d.km > 0).length;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-        <span>최근 28일 라이딩 발자국</span>
+        <span>최근 4주 라이딩 발자국</span>
         <span className="num font-bold text-[var(--text-primary)]">
-          28일 중 <strong className="text-[var(--brand)]">{activeCount}일</strong> 라이딩
+          최근 4주 중 <strong className="text-[var(--brand)]">{activeCount}일</strong> 라이딩
         </span>
       </div>
       <div className="grid grid-cols-7 gap-1.5">
         {days.map((d) => {
-          const level =
-            d.km >= 80
+          const level = d.isFuture
+            ? 'bg-transparent text-[var(--text-muted)]/45 border-dashed border-[var(--border-color)]/60'
+            : d.km >= 80
               ? 'bg-[#FC4C02] text-white border-[#FC4C02]'
               : d.km >= 40
                 ? 'bg-[#FC4C02]/75 text-white border-[#FC4C02]/60'
@@ -403,14 +416,41 @@ export function EasyDotCalendar28({
           return (
             <div
               key={d.date}
-              title={d.km > 0 ? `${d.date}: ${d.km}km` : `${d.date}: 휴식`}
+              title={
+                d.isFuture
+                  ? `${d.date} (${d.weekday}) · 예정`
+                  : d.km > 0
+                    ? `${d.date} (${d.weekday}): ${d.km}km`
+                    : `${d.date} (${d.weekday}): 휴식`
+              }
               className={`h-8 rounded-lg border flex flex-col items-center justify-center leading-none ${level}`}
             >
               <span className="num text-[9px] font-semibold opacity-85">{d.label}</span>
-              {d.km > 0 && <span className="num text-[9px] font-extrabold mt-0.5">{d.km}k</span>}
+              {!d.isFuture && d.km > 0 && (
+                <span className="num text-[9px] font-extrabold mt-0.5">{d.km}k</span>
+              )}
             </div>
           );
         })}
+      </div>
+      <div
+        aria-label="요일"
+        className="grid grid-cols-7 gap-1.5 pt-0.5 text-center"
+      >
+        {EASY_WEEKDAYS.map((dow, idx) => (
+          <span
+            key={dow}
+            className={`text-[10px] font-bold leading-none ${
+              idx === 5
+                ? 'text-sky-600 dark:text-sky-400'
+                : idx === 6
+                  ? 'text-rose-500 dark:text-rose-400'
+                  : 'text-[var(--text-muted)]'
+            }`}
+          >
+            {dow}
+          </span>
+        ))}
       </div>
     </div>
   );

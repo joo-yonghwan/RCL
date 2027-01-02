@@ -6,6 +6,7 @@ import {
   getRiderPersona,
   getSeasonBriefing,
 } from '../../utils/humanInsight';
+import { getKstCurrentYear, getKstTodayIso } from '../../utils/kstDate';
 import { EasyCircularGauge, PersonaAvatarSvg } from './EasyCharts';
 import type { GranFondoEvent, RiderProfile, SeasonYear } from '../../types';
 
@@ -28,10 +29,7 @@ export function EasyOverviewView({
   onGoToCompare,
   onGoToGranFondo,
 }: EasyOverviewViewProps) {
-  const currentCalYear = useMemo(
-    () => new Date(Date.now() + 9 * 3600 * 1000).getUTCFullYear(),
-    []
-  );
+  const currentCalYear = useMemo(() => getKstCurrentYear(), []);
   const isFinishedSeason = seasonYear < currentCalYear;
 
   const myGoals = useMemo(() => {
@@ -73,7 +71,7 @@ export function EasyOverviewView({
   }, [currentUser.uid, riders]);
 
   const upcomingEvent = useMemo(() => {
-    const todayIso = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    const todayIso = getKstTodayIso();
     const future = granFondos
       .filter((e) => e.eventDate >= todayIso)
       .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
@@ -82,16 +80,16 @@ export function EasyOverviewView({
 
   const distProbText = isFinishedSeason
     ? briefing.distForecast.actual >= briefing.distForecast.goal
-      ? '성공 🎉'
-      : '시즌 결산'
+      ? '내년에는 더 높은 목표로'
+      : '괜찮아, 이만큼도 충분해'
     : briefing.distForecast.probabilityPct === null || briefing.distForecast.probabilityPct === 0
       ? '성공 가능성 알수없음'
       : `성공 가능성 ${briefing.distForecast.probabilityPct}%`;
 
   const elevProbText = isFinishedSeason
     ? briefing.elevForecast.actual >= briefing.elevForecast.goal
-      ? '성공 🎉'
-      : '시즌 결산'
+      ? '내년에는 더 높은 목표로'
+      : '괜찮아, 이만큼도 충분해'
     : briefing.elevForecast.probabilityPct === null || briefing.elevForecast.probabilityPct === 0
       ? '성공 가능성 알수없음'
       : `성공 가능성 ${briefing.elevForecast.probabilityPct}%`;
@@ -238,8 +236,8 @@ export function EasyOverviewView({
           {distRanking.myRow && (
             <span className="num px-3 py-1 rounded-full bg-[#FC4C02] text-white text-xs font-extrabold whitespace-nowrap">
               {isFinishedSeason
-                ? `최종 거리 순위 ${distRanking.myRow.rank}위 / ${distRanking.totalCount}명`
-                : `내 거리 순위 ${distRanking.myRow.rank}위 / ${distRanking.totalCount}명`}
+                ? `거리왕 최종 ${distRanking.myRow.rank}위 / ${distRanking.totalCount}명`
+                : `거리왕 ${distRanking.myRow.rank}위 / ${distRanking.totalCount}명`}
             </span>
           )}
         </div>
@@ -326,7 +324,7 @@ export function EasyOverviewView({
             <div className="text-lg">🗼</div>
             <div className="text-[11px] font-semibold text-[var(--text-muted)]">남산 등반 (262m)</div>
             <div className="num text-base font-black text-[var(--text-primary)] whitespace-nowrap">
-              {funStats.namsan.toLocaleString()}번
+              {funStats.namsan.toLocaleString()}회
             </div>
             <div className="text-[10px] text-[var(--text-muted)]">연속으로 오른 높이</div>
           </div>
@@ -335,7 +333,7 @@ export function EasyOverviewView({
             <div className="text-lg">🏔️</div>
             <div className="text-[11px] font-semibold text-[var(--text-muted)]">에베레스트 (8,848m)</div>
             <div className="num text-base font-black text-[var(--text-primary)] whitespace-nowrap">
-              {funStats.everest}배
+              {funStats.everest}회
             </div>
             <div className="text-[10px] text-[var(--text-muted)]">세계 최고봉 기준</div>
           </div>

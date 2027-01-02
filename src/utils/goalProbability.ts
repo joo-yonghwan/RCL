@@ -30,6 +30,12 @@ function isLeapYear(year: number): boolean {
  *      Prob(%) = clamp(1, 99, round(100 / (1 + exp(-1.7 * z))))
  *    (A >= G => 100%, A <= 0 => 0%)
  */
+export function formatGoalPct(pct: number): string {
+  const safe = Math.max(0, Math.round((Number(pct) || 0) * 10) / 10);
+  if (safe === 100 || safe === 0) return String(safe);
+  return safe.toFixed(1);
+}
+
 export function computeGoalAttainmentForecast(
   actual: number,
   goal: number,
@@ -38,7 +44,10 @@ export function computeGoalAttainmentForecast(
 ): GoalAttainmentForecast {
   const safeGoal = Math.max(1, Math.round(Number(goal) || 1));
   const safeActual = Math.max(0, Math.round(Number(actual) || 0));
-  const achievedPct = Math.round((safeActual / safeGoal) * 100);
+  const rawPct = (safeActual / safeGoal) * 100;
+  const rounded1 = Math.round(rawPct * 10) / 10;
+  // Never display 100% until the goal is actually reached (e.g., 6,977 / 7,000 => 99.7%).
+  const achievedPct = safeActual >= safeGoal ? rounded1 : Math.min(99.9, rounded1);
   const totalDays = isLeapYear(seasonYear) ? 366 : 365;
 
   // Evaluate calendar year/date in KST (UTC+9)

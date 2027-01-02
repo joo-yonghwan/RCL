@@ -4,11 +4,13 @@ import {
   Calendar,
   Check,
   Clock,
+  Handshake,
   Info,
   MapPin,
   RefreshCw,
   Save,
   Trophy,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import {
@@ -18,6 +20,7 @@ import {
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
 import { computeVerifiedCoRideCount } from '../utils/coRiding';
+import { computeCrewRelations, type CrewFilterMode } from '../utils/crewRelation';
 import type { RiderProfile, SeasonYear } from '../types';
 
 export const MAX_CREW_SELECTION = 9; // 나 포함 최대 10명
@@ -84,9 +87,8 @@ function formatAllTimeRecordLine(rider: RiderProfile): string {
 }
 
 /**
- * Returns true when both self and peer are Strava-connected and they have zero
- * cumulative verified co-rides across 2025~2027 (so the peer cannot be selected).
- * Strava-unconnected peers remain selectable until they connect Strava.
+ * Returns true when either self or peer is Strava-unconnected, or when both are
+ * connected and have zero cumulative verified co-rides across 2025~2027.
  */
 export function isPeerBlockedByCoRide(
   selfRider: RiderProfile | undefined,
@@ -94,7 +96,7 @@ export function isPeerBlockedByCoRide(
   coRidesSince2025ByUid?: Record<string, number>
 ): boolean {
   if (!selfRider || selfRider.uid === peer.uid) return false;
-  if (!selfRider.stravaConnected || !peer.stravaConnected) return false;
+  if (!selfRider.stravaConnected || !peer.stravaConnected) return true;
   if (!coRidesSince2025ByUid) return false;
   return (coRidesSince2025ByUid[peer.uid] ?? 0) <= 0;
 }
@@ -134,10 +136,18 @@ export function computeDefaultTop5Crew(
 
   const reasonText =
     peers.length === 0
-      ? '아직 선택 가능한 다른 크루원이 없습니다. 2025년 이후 함께 라이딩한 크루원(또는 Strava 미연동 크루원)을 본인 포함 최대 10명까지 선택할 수 있습니다.'
-      : `초기 기본 선택 근거: 2025년 이후 나와 시간·코스가 겹쳐 함께 달린 합동·팩 라이딩 횟수가 많은 순서로 TOP ${topPeers.length}명이 자동 선택되었습니다. 원하는 크루원(본인 포함 최대 10명)을 선택 후 하단의 [내 크루 저장] 버튼을 눌러주세요.`;
+      ? '아직 선택 가능한 다른 크루원이 없습니다. Strava가 연동되어 있고 2025년 이후 함께 라이딩한 크루원을 본인 포함 최대 10명까지 선택할 수 있습니다.'
+      : `초기 기본 선택 근거: 2025년 이후 나와 시간·코스가 겹쳐 함께 달린 합동·팩 라이딩 횟수가 많은 순서로 TOP ${topPeers.length}명이 자동 선택되었습니다. 원하는 크루원(본인 포함 최대 10명)을 선택 후 상단의 [내 크루 저장] 버튼을 눌러주세요.`;
 
   return { selectedUids: topPeers, reasonText };
+}
+
+export function doesSelfNeedSync(rider: RiderProfile): boolean {
+  return (
+    !rider.stravaConnected ||
+    rider.lastSyncedAt === '미연동' ||
+    (rider.stravaConnected && rider.totals.rides === 0 && !Array.isArray(rider.rideSessions))
+  );
 }
 
 interface MyCrewTabProps {
@@ -147,6 +157,8 @@ interface MyCrewTabProps {
   coRidesSince2025ByUid: Record<string, number>;
   savedSelectedUids: string[];
   hasSavedSelection: boolean;
+  initialFilter?: CrewFilterMode;
+  onConsumeInitialFilter?: () => void;
   onSaveCrewSelection: (selectedUids: string[]) => Promise<void> | void;
   onSelectMetricInfo?: (metricId: string) => void;
   onSyncStrava?: () => Promise<void> | void;
@@ -160,6 +172,8 @@ export function MyCrewTab({
   coRidesSince2025ByUid,
   savedSelectedUids,
   hasSavedSelection,
+  initialFilter = 'all',
+  onConsumeInitialFilter,
   onSaveCrewSelection,
   onSelectMetricInfo,
   onSyncStrava,
@@ -176,18 +190,15 @@ export function MyCrewTab({
   );
 
   const [draftSelected, setDraftSelected] = useState<string[]>(effectiveInitialSelection);
+  const [filterMode, setFilterMode] = useState<CrewFilterMode>(initialFilter);
   const [sortBy, setSortBy] = useState<
-    'selected' | 'coRide' | 'joined' | 'distance' | 'elevation' | 'tenure' | 'name'
+    'selected' | 'registeredMe' | 'coRide' | 'joined' | 'distance' | 'elevation' | 'tenure' | 'name'
   >('selected');
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const selfNeedsSync =
-    !currentUser.stravaConnected ||
-    (currentUser.stravaConnected &&
-      currentUser.totals.rides === 0 &&
-      !Array.isArray(currentUser.rideSessions));
+  const selfNeedsSync = doesSelfNeedSync(currentUser);
 
   const showToast = (msg: string, durationMs = 2800) => {
     setNotice(msg);
@@ -207,6 +218,13 @@ export function MyCrewTab({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (initialFilter && initialFilter !== 'all') {
+      setFilterMode(initialFilter);
+      onConsumeInitialFilter?.();
+    }
+  }, [initialFilter, onConsumeInitialFilter]);
 
   const handleSyncClick = async () => {
     if (!currentUser.stravaConnected || !onSyncStrava) {
@@ -230,19 +248,38 @@ export function MyCrewTab({
 
   const selectedSet = useMemo(() => new Set(draftSelected), [draftSelected]);
 
+  const sharedPool = useMemo(
+    () => allRiders.filter((r) => r.shareInCrew || r.uid === currentUser.uid),
+    [allRiders, currentUser.uid]
+  );
+
+  const relations = useMemo(
+    () => computeCrewRelations(sharedPool, currentUser.uid, draftSelected),
+    [sharedPool, currentUser.uid, draftSelected]
+  );
+
   const riderClassMap = useMemo(() => {
-    const cohort = allRiders.filter((r) => r.shareInCrew || r.uid === currentUser.uid);
     const profiles = computeRiderClassProfiles(
-      cohort.length > 0 ? cohort : [currentUser],
+      sharedPool.length > 0 ? sharedPool : [currentUser],
       undefined,
       seasonYear
     );
     return new Map(profiles.map((p) => [p.rider.uid, p.topClass]));
-  }, [allRiders, currentUser, seasonYear]);
+  }, [sharedPool, currentUser, seasonYear]);
+
+  const allPeersCount = useMemo(
+    () => sharedPool.filter((r) => r.uid !== currentUser.uid).length,
+    [sharedPool, currentUser.uid]
+  );
 
   const peers = useMemo(() => {
-    const others = allRiders.filter((r) => r.shareInCrew && r.uid !== currentUser.uid);
-    return others
+    const others = sharedPool.filter((r) => r.uid !== currentUser.uid);
+    const filteredOthers = others.filter((peer) => {
+      if (filterMode === 'selected') return selectedSet.has(peer.uid);
+      if (filterMode === 'registered_me') return relations.isRegisteredMe(peer.uid);
+      return true;
+    });
+    return filteredOthers
       .map((peer, idx) => {
         const coRides = computeCoRideCount(currentUser, peer);
         const packRides = computePackRideCount(peer);
@@ -250,9 +287,30 @@ export function MyCrewTab({
         const parsedJoinMs = peer.createdAt ? Date.parse(peer.createdAt) : Number.NaN;
         const joinTs = Number.isFinite(parsedJoinMs) ? parsedJoinMs : Number.MAX_SAFE_INTEGER;
         const blockedByCoRide = isPeerBlockedByCoRide(currentUser, peer, coRidesSince2025ByUid);
-        return { peer, coRides, packRides, tenureYears, joinTs, joinFallbackIdx: idx, blockedByCoRide };
+        const relation = relations.getStatus(peer.uid);
+        return {
+          peer,
+          coRides,
+          packRides,
+          tenureYears,
+          joinTs,
+          joinFallbackIdx: idx,
+          blockedByCoRide,
+          relation,
+        };
       })
       .sort((a, b) => {
+        if (sortBy === 'registeredMe') {
+          const aReg = a.relation === 'mutual' || a.relation === 'registered_me' ? 1 : 0;
+          const bReg = b.relation === 'mutual' || b.relation === 'registered_me' ? 1 : 0;
+          if (bReg !== aReg) return bReg - aReg;
+          const aSel = selectedSet.has(a.peer.uid) ? 1 : 0;
+          const bSel = selectedSet.has(b.peer.uid) ? 1 : 0;
+          if (bSel !== aSel) return bSel - aSel;
+          if (b.coRides !== a.coRides) return b.coRides - a.coRides;
+          if (a.joinTs !== b.joinTs) return a.joinTs - b.joinTs;
+          return a.peer.name.localeCompare(b.peer.name, 'ko');
+        }
         if (sortBy === 'selected') {
           const aSel = selectedSet.has(a.peer.uid) ? 1 : 0;
           const bSel = selectedSet.has(b.peer.uid) ? 1 : 0;
@@ -276,7 +334,7 @@ export function MyCrewTab({
         if (b.packRides !== a.packRides) return b.packRides - a.packRides;
         return (b.peer.totals.distanceKm || 0) - (a.peer.totals.distanceKm || 0);
       });
-  }, [allRiders, coRidesSince2025ByUid, currentUser, selectedSet, sortBy]);
+  }, [coRidesSince2025ByUid, currentUser, filterMode, relations, selectedSet, sharedPool, sortBy]);
 
   const isDirty = useMemo(() => {
     const aSel = [...draftSelected].sort().join(',');
@@ -291,7 +349,13 @@ export function MyCrewTab({
       return;
     }
     if (blockedByCoRide) {
-      showToast('2025년 이후 나와 함께 라이딩한 기록이 없어 내 크루로 선택할 수 없습니다.', 3200);
+      if (!peer.stravaConnected) {
+        showToast('Strava 미연동 크루원은 크루 ON 할 수 없습니다.', 3200);
+      } else if (!currentUser.stravaConnected) {
+        showToast('Strava 연동 및 동기화 후 함께 라이딩한 크루원을 선택할 수 있습니다.', 3200);
+      } else {
+        showToast('2025년 이후 나와 함께 라이딩한 기록이 없어 내 크루로 선택할 수 없습니다.', 3200);
+      }
       return;
     }
     if (draftSelected.length >= MAX_CREW_SELECTION) {
@@ -314,7 +378,7 @@ export function MyCrewTab({
   };
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-20">
+    <div className="space-y-4 sm:space-y-5 pb-4">
       {notice && (
         <div
           role="status"
@@ -325,53 +389,113 @@ export function MyCrewTab({
         </div>
       )}
 
-      {/* Header & Selection Summary */}
-      <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#FC4C02]" />
-              <h2 className="text-base font-extrabold text-[var(--text-primary)]">내 크루 관리</h2>
-              <span className="num whitespace-nowrap text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
+      {/* Sticky Top Save Bar (unified across Easy & Detailed modes) */}
+      <div
+        data-sticky-crew-save-bar
+        className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.35rem)] z-30 rounded-2xl border border-[#FC4C02]/35 bg-[var(--bg-card)]/95 backdrop-blur-md shadow-md px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] shrink-0">
+            <Users className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] whitespace-nowrap">
+                내 크루
+              </span>
+              <span className="num whitespace-nowrap text-[11px] sm:text-xs font-extrabold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
                 나 포함 {draftSelected.length + 1} / {MAX_CREW_SELECTION + 1}명
               </span>
+              {isDirty && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold whitespace-nowrap">
+                  변경됨
+                </span>
+              )}
             </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              여기서 선택한 <strong className="text-[var(--text-primary)]">본인 포함 최대 10명(다른 크루원 최대 9명)</strong>이 오버뷰 · 비교·리듬 · 엔진 메뉴에 표시됩니다. (2025년 이후 함께 라이딩한 크루원 및 Strava 미연동 크루원 선택 가능)
-            </p>
+            <div className="text-[11px] text-[var(--text-muted)] truncate">
+              {isDirty ? '선택을 마친 뒤 저장 버튼을 눌러주세요' : '현재 선택이 대시보드에 반영 중입니다'}
+            </div>
           </div>
-
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className={`hidden sm:inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              isDirty
-                ? 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-xs'
-                : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-color)]'
-            } disabled:opacity-50`}
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>{saving ? '저장 중...' : '내 크루 저장'}</span>
-          </button>
         </div>
 
+        <button
+          type="button"
+          disabled={saving}
+          onClick={handleSave}
+          className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            isDirty
+              ? 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-sm shadow-[#FC4C02]/30'
+              : 'bg-[var(--text-primary)] text-[var(--bg-card)] hover:opacity-90'
+          } disabled:opacity-50`}
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>{saving ? '저장 중...' : '내 크루 저장'}</span>
+        </button>
+      </div>
+
+      {/* Header Info, Filter Chips & Sort Controls */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+          여기서 선택한 <strong className="text-[var(--text-primary)]">본인 포함 최대 10명(다른 크루원 최대 9명)</strong>이 오버뷰 · 비교·리듬 · 엔진 메뉴에 표시됩니다. (2025년 이후 함께 라이딩한 크루원 및 Strava 미연동 크루원 선택 가능)
+        </p>
+
         {/* Auto-selection rationale banner */}
-        {!hasSavedSelection && peers.length > 0 && (
+        {!hasSavedSelection && allPeersCount > 0 && (
           <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 flex items-start gap-2 text-xs text-sky-800 dark:text-sky-200">
             <Info className="w-4 h-4 shrink-0 mt-0.5 text-sky-500" />
             <p className="leading-relaxed">{defaultTop5.reasonText}</p>
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-[var(--border-color)]/70">
+        {/* Filter Chips */}
+        <div
+          role="tablist"
+          aria-label="크루원 관계 필터"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2 border-t border-[var(--border-color)]/70 pb-0.5"
+        >
+          {(
+            [
+              { id: 'all', label: `전체 (${allPeersCount})` },
+              { id: 'selected', label: `내 선택 (${draftSelected.length}/${MAX_CREW_SELECTION})` },
+              {
+                id: 'registered_me',
+                label: `나를 등록한 크루 (${relations.registeredMeCount})`,
+                highlight: relations.registeredMeCount > 0,
+              },
+            ] as const
+          ).map((f) => {
+            const active = filterMode === f.id;
+            const highlight = 'highlight' in f && f.highlight && !active;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFilterMode(f.id)}
+                className={`num px-3 py-1.5 rounded-full text-[11px] font-extrabold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[var(--text-primary)] text-[var(--bg-card)] border-transparent shadow-xs'
+                    : highlight
+                      ? 'bg-[var(--brand-soft)] text-[var(--brand)] border-[#FC4C02]/35 hover:border-[#FC4C02]'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--brand)]/50'
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[var(--border-color)]/60">
           <div className="text-[11px] text-[var(--text-muted)] whitespace-nowrap">
-            전체 RCL 크루원 <strong className="num text-[var(--text-secondary)]">{peers.length}명</strong> (본인 제외)
+            맞크루 <strong className="num text-emerald-600 dark:text-emerald-400">{relations.mutualCount}명</strong> · 전체 RCL 크루원 <strong className="num text-[var(--text-secondary)]">{allPeersCount}명</strong>
           </div>
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {(
               [
                 { id: 'selected', label: '선택됨 우선' },
+                { id: 'registeredMe', label: '나를 등록한 순' },
                 { id: 'coRide', label: '함께 탄 순' },
                 { id: 'joined', label: '가입 순' },
                 { id: 'distance', label: '누적 거리 순' },
@@ -594,13 +718,35 @@ export function MyCrewTab({
         {peers.length === 0 ? (
           <section className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-card)] p-8 text-center flex flex-col items-center justify-center space-y-2">
             <Users className="w-7 h-7 text-[var(--text-muted)] opacity-60" />
-            <p className="text-sm font-bold text-[var(--text-primary)]">아직 다른 크루원이 없습니다</p>
-            <p className="text-xs text-[var(--text-muted)]">
-              크루원이 RCL에 가입하고 승인되면 이곳에서 비교할 크루원(본인 포함 최대 10명)을 선택할 수 있습니다.
-            </p>
+            {filterMode === 'registered_me' ? (
+              <>
+                <p className="text-sm font-bold text-[var(--text-primary)]">
+                  아직 나를 '내 크루'로 등록한 크루원이 없어요.
+                </p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  함께 라이딩하고 서로 크루를 등록해 보세요!
+                </p>
+              </>
+            ) : filterMode === 'selected' ? (
+              <>
+                <p className="text-sm font-bold text-[var(--text-primary)]">
+                  선택된 크루원이 없습니다
+                </p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  '전체' 필터에서 함께 라이딩한 크루원을 선택해 보세요.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-bold text-[var(--text-primary)]">아직 다른 크루원이 없습니다</p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  크루원이 RCL에 가입하고 승인되면 이곳에서 비교할 크루원(본인 포함 최대 10명)을 선택할 수 있습니다.
+                </p>
+              </>
+            )}
           </section>
         ) : (
-          peers.map(({ peer, coRides, blockedByCoRide }) => {
+          peers.map(({ peer, coRides, blockedByCoRide, relation }) => {
             const isSelected = selectedSet.has(peer.uid);
             return (
               <div
@@ -611,27 +757,40 @@ export function MyCrewTab({
                     : 'border-[var(--border-color)] bg-[var(--bg-card)]'
                 }`}
               >
-                {/* Top Row: Real Co-ride Badge / Unconnected Status + Select Button */}
+                {/* Top Row: Real Co-ride Badge / Unconnected Status + Relation Badge + Select Button */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {!peer.stravaConnected ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold border whitespace-nowrap rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]">
-                      Strava 미연동
-                    </span>
-                  ) : !selfNeedsSync && (coRides > 0 || Array.isArray(currentUser.rideSessions)) ? (
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold border whitespace-nowrap ${
-                        coRides > 0
-                          ? 'rounded-full bg-[#FC4C02]/15 text-[#FC4C02] border-[#FC4C02]/35'
-                          : 'rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
-                      }`}
-                    >
-                      {coRides > 0
-                        ? `나와 ${seasonYear}년에 함께 탄 횟수 : ${coRides}회`
-                        : `나와 ${seasonYear}년에 라이딩 한 적 없음`}
-                    </span>
-                  ) : (
-                    <span />
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    {!peer.stravaConnected ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold border whitespace-nowrap rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]">
+                        Strava 미연동
+                      </span>
+                    ) : !selfNeedsSync && (coRides > 0 || Array.isArray(currentUser.rideSessions)) ? (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold border whitespace-nowrap ${
+                          coRides > 0
+                            ? 'rounded-full bg-[#FC4C02]/15 text-[#FC4C02] border-[#FC4C02]/35'
+                            : 'rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
+                        }`}
+                      >
+                        {coRides > 0
+                          ? `나와 ${seasonYear}년에 함께 탄 횟수 : ${coRides}회`
+                          : `나와 ${seasonYear}년에 라이딩 한 적 없음`}
+                      </span>
+                    ) : null}
+
+                    {relation === 'mutual' && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+                        <Handshake className="w-3 h-3 shrink-0" />
+                        <span>맞크루</span>
+                      </span>
+                    )}
+                    {relation === 'registered_me' && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap bg-[var(--brand-soft)]/60 text-[var(--brand)] border-[#FC4C02]/35">
+                        <UserPlus className="w-3 h-3 shrink-0" />
+                        <span>나를 등록함</span>
+                      </span>
+                    )}
+                  </div>
 
                   <button
                     type="button"
@@ -808,41 +967,6 @@ export function MyCrewTab({
             );
           })
         )}
-      </div>
-
-      {/* Floating Sticky Bottom Action Bar: Always visible while scrolling */}
-      <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-lg pointer-events-none">
-        <div className="pointer-events-auto rounded-2xl border border-[#FC4C02]/40 bg-[var(--bg-card)]/95 backdrop-blur-md shadow-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--text-primary)]">
-              <span className="num whitespace-nowrap">
-                나 포함 {draftSelected.length + 1} / {MAX_CREW_SELECTION + 1}명
-              </span>
-              {isDirty && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-bold whitespace-nowrap">
-                  변경됨
-                </span>
-              )}
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)] truncate">
-              {isDirty ? '선택을 마친 뒤 저장 버튼을 눌러주세요' : '현재 선택이 대시보드에 반영 중입니다'}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-              isDirty
-                ? 'bg-[#FC4C02] hover:bg-[#e54400] text-white shadow-md shadow-[#FC4C02]/30'
-                : 'bg-[var(--text-primary)] text-[var(--bg-card)] hover:opacity-90'
-            } disabled:opacity-50`}
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>{saving ? '저장 중...' : '내 크루 저장'}</span>
-          </button>
-        </div>
       </div>
     </div>
   );

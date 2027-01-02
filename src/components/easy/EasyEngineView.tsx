@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Activity, ArrowUpRight, BatteryCharging, Heart, TrendingUp, Zap } from 'lucide-react';
 import { getConditionBattery } from '../../utils/humanInsight';
+import { getKstCurrentYear } from '../../utils/kstDate';
 import { EasyBatteryGauge, EasyMiniSparkline } from './EasyCharts';
 import type { RiderProfile, SeasonYear } from '../../types';
 
@@ -17,10 +18,7 @@ export function EasyEngineView({
   onSwitchToDetailed,
   onOpenSettings,
 }: EasyEngineViewProps) {
-  const currentCalYear = useMemo(
-    () => new Date(Date.now() + 9 * 3600 * 1000).getUTCFullYear(),
-    []
-  );
+  const currentCalYear = useMemo(() => getKstCurrentYear(), []);
   const isFinishedSeason = seasonYear < currentCalYear;
 
   const battery = useMemo(
@@ -130,15 +128,15 @@ export function EasyEngineView({
           {battery.efTrendPct !== null && (
             <span
               className={`num px-2.5 py-0.5 rounded-full text-xs font-extrabold whitespace-nowrap ${
-                battery.efTrendPct >= 2
+                battery.efTrendPct >= 3
                   ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                  : battery.efTrendPct <= -2
+                  : battery.efTrendPct <= -3
                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                     : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
               }`}
             >
               {battery.efTrendPct > 0 ? '+' : ''}
-              {battery.efTrendPct.toFixed(1)}% {battery.efTrendPct >= 2 ? '▲' : battery.efTrendPct <= -2 ? '▼' : '━'}
+              {battery.efTrendPct.toFixed(1)}% {battery.efTrendPct >= 3 ? '▲' : battery.efTrendPct <= -3 ? '▼' : '━'}
             </span>
           )}
         </div>
@@ -147,9 +145,9 @@ export function EasyEngineView({
           <EasyMiniSparkline
             values={battery.efSparkline}
             color={
-              battery.efTrendPct !== null && battery.efTrendPct >= 2
+              battery.efTrendPct !== null && battery.efTrendPct >= 3
                 ? '#10B981'
-                : battery.efTrendPct !== null && battery.efTrendPct <= -2
+                : battery.efTrendPct !== null && battery.efTrendPct <= -3
                   ? '#F59E0B'
                   : '#FC4C02'
             }

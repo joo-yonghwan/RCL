@@ -1,7 +1,8 @@
 import { NoticeText } from './NoticeText';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { Megaphone, X } from 'lucide-react';
 import type { NoticeEntry } from '../data/notices';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface NoticeModalProps {
   notice: NoticeEntry | null;
@@ -20,83 +21,8 @@ export function NoticeModal({
 }: NoticeModalProps) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
-  const touchStartYRef = useRef<number>(0);
 
-  useEffect(() => {
-    if (!open || !notice) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-
-    // Lock background page scroll (desktop + mobile)
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-
-    const overlayEl = overlayRef.current;
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1) {
-        touchStartYRef.current = e.touches[0].clientY;
-      }
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (!e.cancelable) return;
-      const bodyEl = scrollBodyRef.current;
-      const target = e.target as Node | null;
-      if (!bodyEl || !target || !bodyEl.contains(target)) {
-        e.preventDefault();
-        return;
-      }
-      if (bodyEl.scrollHeight <= bodyEl.clientHeight) {
-        e.preventDefault();
-        return;
-      }
-      const currentY = e.touches[0]?.clientY ?? touchStartYRef.current;
-      const dy = currentY - touchStartYRef.current;
-      const atTop = bodyEl.scrollTop <= 0;
-      const atBottom = bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 1;
-      if ((atTop && dy > 0) || (atBottom && dy < 0)) {
-        e.preventDefault();
-      }
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (!e.cancelable) return;
-      const bodyEl = scrollBodyRef.current;
-      const target = e.target as Node | null;
-      if (!bodyEl || !target || !bodyEl.contains(target)) {
-        e.preventDefault();
-        return;
-      }
-      if (bodyEl.scrollHeight <= bodyEl.clientHeight) {
-        e.preventDefault();
-        return;
-      }
-      const atTop = bodyEl.scrollTop <= 0;
-      const atBottom = bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 1;
-      if ((atTop && e.deltaY < 0) || (atBottom && e.deltaY > 0)) {
-        e.preventDefault();
-      }
-    };
-
-    if (overlayEl) {
-      overlayEl.addEventListener('touchstart', onTouchStart, { passive: true });
-      overlayEl.addEventListener('touchmove', onTouchMove, { passive: false });
-      overlayEl.addEventListener('wheel', onWheel, { passive: false });
-    }
-
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      if (overlayEl) {
-        overlayEl.removeEventListener('touchstart', onTouchStart);
-        overlayEl.removeEventListener('touchmove', onTouchMove);
-        overlayEl.removeEventListener('wheel', onWheel);
-      }
-    };
-  }, [open, notice, onClose]);
+  useBodyScrollLock(Boolean(open && notice), overlayRef, scrollBodyRef, onClose);
 
   if (!open || !notice) return null;
 

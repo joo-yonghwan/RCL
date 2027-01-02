@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { BookOpen, Search, X } from 'lucide-react';
 import { METRICS_LIST } from '../data/metricsGlossary';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import type { MetricCategory } from '../types';
 
 interface GlossaryDrawerProps {
@@ -23,6 +24,10 @@ const CATEGORIES: { id: 'all' | MetricCategory; label: string }[] = [
 export function GlossaryDrawer({ open, onClose }: GlossaryDrawerProps) {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<'all' | MetricCategory>('all');
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useBodyScrollLock(open, overlayRef, scrollBodyRef, onClose);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -31,8 +36,10 @@ export function GlossaryDrawer({ open, onClose }: GlossaryDrawerProps) {
       if (!q) return true;
       return (
         m.name.toLowerCase().includes(q) ||
+        m.shortLabel.toLowerCase().includes(q) ||
         m.meaning.toLowerCase().includes(q) ||
-        m.formula.toLowerCase().includes(q)
+        m.formula.toLowerCase().includes(q) ||
+        m.interpretation.some((line) => line.toLowerCase().includes(q))
       );
     });
   }, [query, cat]);
@@ -41,7 +48,8 @@ export function GlossaryDrawer({ open, onClose }: GlossaryDrawerProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px]"
+      ref={overlayRef}
+      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px] overscroll-contain"
       onClick={onClose}
     >
       <div
@@ -78,7 +86,7 @@ export function GlossaryDrawer({ open, onClose }: GlossaryDrawerProps) {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="지표명, 공식, 키워드 검색 (예: 에딩턴, EF, VI, 보정)"
+              placeholder="지표명, 키워드 검색 (예: 꾸준왕, 에딩턴, 국밥, 신호등, EF)"
               className="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)]"
             />
           </div>
@@ -100,7 +108,7 @@ export function GlossaryDrawer({ open, onClose }: GlossaryDrawerProps) {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div ref={scrollBodyRef} className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3">
           {filtered.length === 0 ? (
             <div className="text-center py-10 text-sm text-[var(--text-muted)]">
               검색 조건에 맞는 지표가 없습니다.

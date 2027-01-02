@@ -1,12 +1,15 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import { AlertCircle, Share, Smartphone, X } from 'lucide-react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import type { MobilePlatform } from '../hooks/useHomeScreenInstall';
+import type { ViewMode } from '../types/viewMode';
 
 interface HomeScreenGuideModalProps {
   open: boolean;
   platform: MobilePlatform;
   isInAppBrowser: boolean;
   overviewDismissed: boolean;
+  viewMode?: ViewMode;
   onClose: () => void;
   onMarkAdded: () => void;
 }
@@ -16,26 +19,25 @@ export function HomeScreenGuideModal({
   platform,
   isInAppBrowser,
   overviewDismissed,
+  viewMode = 'easy',
   onClose,
   onMarkAdded,
 }: HomeScreenGuideModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const homeTabName = viewMode === 'easy' ? '홈' : '오버뷰';
+
+  useBodyScrollLock(open, overlayRef, scrollBodyRef, onClose);
 
   if (!open) return null;
 
   return (
     <div
+      ref={overlayRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="rcl-a2hs-title"
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4 overscroll-contain"
       onClick={onClose}
     >
       <div
@@ -74,7 +76,10 @@ export function HomeScreenGuideModal({
         </div>
 
         {/* Body */}
-        <div className="px-5 py-4 overflow-y-auto space-y-3 text-xs sm:text-sm leading-relaxed text-[var(--text-secondary)]">
+        <div
+          ref={scrollBodyRef}
+          className="px-5 py-4 overflow-y-auto overscroll-contain space-y-3 text-xs sm:text-sm leading-relaxed text-[var(--text-secondary)]"
+        >
           {isInAppBrowser && (
             <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
@@ -166,7 +171,7 @@ export function HomeScreenGuideModal({
               onClick={onMarkAdded}
               className="px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-[var(--brand)]/50 text-[11px] sm:text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
             >
-              이미 추가했어요 (오버뷰에서 닫기)
+              이미 추가했어요 ({homeTabName}에서 닫기)
             </button>
           ) : (
             <span className="text-[11px] text-[var(--text-muted)]">

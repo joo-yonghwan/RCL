@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatLocalSyncTime } from '../utils/formatTime';
+import { getKstCurrentYear } from '../utils/kstDate';
 import {
   Activity,
   BarChart3,
@@ -341,7 +342,7 @@ export function Shell({
                 >
                   {SEASON_OPTIONS.map((yr) => {
                     const active = yr === seasonYear;
-                    const currentCalYr = Math.min(2027, Math.max(2025, new Date().getFullYear()));
+                    const currentCalYr = Math.min(2027, Math.max(2025, getKstCurrentYear()));
                     return (
                       <button
                         key={yr}
@@ -394,14 +395,43 @@ export function Shell({
             })}
           </nav>
 
-          {/* Right: Theme (sm+), Feedback, Glossary (detailed only), [간편|상세] Switch, Settings */}
+          {/* Right Controls:
+              - Mobile (< lg): Theme, [간편|상세], Settings ONLY (Feedback & Glossary live inside Settings)
+              - PC (>= lg): Feedback, Glossary (both modes), Theme, [간편|상세], Settings (+ Sign-in when previewing) */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              aria-label="RCL 개선 요청 & 칭찬하기"
+              title="RCL 개선 요청 & 칭찬하기"
+              className="hidden lg:inline-flex relative items-center justify-center gap-1 h-9 px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <MessageSquarePlus className="w-4 h-4 text-[var(--brand)]" />
+              <span className="hidden xl:inline">개선·칭찬</span>
+              {openFeedbackCount > 0 && (
+                <span className="num inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--brand)] text-white text-[10px] font-bold">
+                  {openFeedbackCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenGlossary}
+              aria-label="지표 사전 열기"
+              title="전체 지표 사전"
+              className="hidden lg:inline-flex items-center justify-center gap-1 h-9 px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-[var(--accent-blue)]" />
+              <span className="hidden xl:inline">지표사전</span>
+            </button>
+
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
               title={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
-              className="hidden sm:inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-[30px] h-[30px] sm:w-9 sm:h-9 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 text-amber-400" />
@@ -409,35 +439,6 @@ export function Shell({
                 <Moon className="w-4 h-4 text-slate-700" />
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={onOpenFeedback}
-              aria-label="RCL 개선 요청 & 칭찬하기"
-              title="RCL 개선 요청 & 칭찬하기"
-              className="relative inline-flex items-center justify-center gap-1 w-[30px] h-[30px] sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
-            >
-              <MessageSquarePlus className="w-4 h-4 text-[var(--brand)]" />
-              <span className="hidden xl:inline">개선·칭찬</span>
-              {openFeedbackCount > 0 && (
-                <span className="num absolute -top-1 -right-1 sm:static inline-flex items-center justify-center min-w-[15px] h-[15px] sm:min-w-[16px] sm:h-[16px] px-1 rounded-full bg-[var(--brand)] text-white text-[9px] sm:text-[10px] font-bold">
-                  {openFeedbackCount}
-                </span>
-              )}
-            </button>
-
-            {viewMode === 'detailed' && (
-              <button
-                type="button"
-                onClick={onOpenGlossary}
-                aria-label="지표 사전 열기"
-                title="전체 지표 사전"
-                className="inline-flex items-center justify-center gap-1 w-[30px] h-[30px] sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4 text-[var(--accent-blue)]" />
-                <span className="hidden xl:inline">지표사전</span>
-              </button>
-            )}
 
             <ViewModeToggle viewMode={viewMode} onChange={onChangeViewMode} size="header" />
 
@@ -476,7 +477,7 @@ export function Shell({
               <button
                 type="button"
                 onClick={onSignIn}
-                className="hidden sm:inline-flex items-center gap-1 h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-[11px] sm:text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden lg:inline-flex items-center gap-1 h-9 px-3 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>로그인</span>

@@ -1,6 +1,7 @@
 import { NoticeText } from '../components/NoticeText';
 import { useEffect, useMemo, useState } from 'react';
 import { formatLocalSyncTime } from '../utils/formatTime';
+import { getKstCurrentYear, getKstTodayIso } from '../utils/kstDate';
 import {
   Bike,
   BookOpen,
@@ -101,6 +102,8 @@ interface MyRideTabProps {
   onRefreshPendingUsers: () => Promise<void> | void;
   crewMembers: RiderProfile[];
   onRemoveCrewMember: (uid: string) => Promise<void> | void;
+  registeredMeCount?: number;
+  onOpenRegisteredMeCrew?: () => void;
   onOpenOnboardingPreview: () => void;
   feedbackItems: FeedbackItem[];
   onCreateFeedback: (payload: {
@@ -180,6 +183,8 @@ export function MyRideTab({
   onResetHomeShortcutBanner,
   appPolicy,
   onUpdateAppPolicy,
+  registeredMeCount = 0,
+  onOpenRegisteredMeCrew,
 }: MyRideTabProps) {
   const [policyMinVersion, setPolicyMinVersion] = useState(appPolicy?.minSupportedVersion || '');
   const [policyNotice, setPolicyNotice] = useState(appPolicy?.updateNotice || '');
@@ -190,11 +195,9 @@ export function MyRideTab({
     setPolicyNotice(appPolicy?.updateNotice || '');
   }, [appPolicy?.minSupportedVersion, appPolicy?.updateNotice]);
 
-  const todayKst = useMemo(() => {
-    const kst = new Date(Date.now() + 9 * 3600 * 1000);
-    return kst.toISOString().slice(0, 10);
-  }, []);
-  const currentCalendarYear = useMemo(() => new Date().getFullYear(), []);
+  const todayKst = useMemo(() => getKstTodayIso(), []);
+  const currentCalendarYear = useMemo(() => getKstCurrentYear(), []);
+  const homeTabName = viewMode === 'easy' ? '홈' : '오버뷰';
 
   const [goalYear, setGoalYear] = useState<SeasonYear>(seasonYear);
   const activeYearGoal = currentUser.goalsByYear?.[goalYear] ?? currentUser.goals2027;
@@ -577,73 +580,221 @@ export function MyRideTab({
         </div>
       </section>
 
-      {/* 0.5. View Mode (간편 / 상세) & Theme Card */}
-      <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] shrink-0 mt-0.5">
-              <Sparkles className="w-4 h-4" />
-            </span>
+      {/* 1. Display & App Preferences (화면 보기 모드 · 테마 · 모바일 글꼴 · 홈 화면 바로가기 통합) */}
+      <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] shrink-0">
+            <Sparkles className="w-4 h-4" />
+          </span>
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+              화면 · 앱 표시 설정
+            </h3>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              보기 모드, 테마, 모바일 글꼴 크기와 앱 바로가기를 한곳에서 설정합니다
+            </p>
+          </div>
+        </div>
+
+        {/* 1-1. View Mode */}
+        <div className="pt-3 border-t border-[var(--border-color)]/70 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+              <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
                 화면 보기 모드 (간편 / 상세)
-              </h3>
+              </div>
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                 {viewMode === 'easy'
                   ? '간편 보기: 핵심 숫자·응원 메시지·크루 순위를 쉬운 카드 형태로 가볍게 보여드립니다.'
                   : '상세 보기: 파워(NP·IF·VI·CTL/TSB), 심박 강도, DNA 6축 등 모든 전문 분석 차트를 보여드립니다.'}
               </p>
             </div>
+            <div className="shrink-0 self-start sm:self-center">
+              <ViewModeToggle viewMode={viewMode} onChange={onChangeViewMode} size="settings" />
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <ViewModeToggle viewMode={viewMode} onChange={onChangeViewMode} size="settings" />
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-bold text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
-            >
-              {theme === 'dark' ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  <span>라이트 테마</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-slate-700" />
-                  <span>다크 테마</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-[var(--border-color)]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-          <span>
-            상단 [간편 | 상세] 스위치로 언제든 바꿀 수 있으며, 스트라바 자동 업로드 요약 문구도 선택한 모드에 맞춰 자동 연동됩니다.
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+            <span>
+              상단 [간편 | 상세] 스위치로 언제든 바꿀 수 있으며, 스트라바 자동 업로드 요약 문구도 선택한 모드에 맞춰 자동 연동됩니다.
+            </span>
             {viewModeBannerDismissed && (
               <button
                 type="button"
                 onClick={() => {
                   onResetViewModeBanner();
-                  showNotice('홈 상단의 모드 상태 안내 배너가 다시 펼쳐집니다.');
+                  showNotice(`${homeTabName} 상단의 모드 상태 안내 배너가 다시 펼쳐집니다.`);
                 }}
                 className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
               >
                 상단 모드 안내 펼치기
               </button>
             )}
-            <button
-              type="button"
-              onClick={onOpenGlossary}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
-            >
-              <BookOpen className="w-3 h-3 text-[var(--accent-blue)]" />
-              <span>RCL 지표 사전 열기</span>
-            </button>
           </div>
+        </div>
+
+        {/* 1-2. Theme (Light / Dark) */}
+        <div className="pt-3 border-t border-[var(--border-color)]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-primary)] shrink-0 mt-0.5">
+              {theme === 'dark' ? (
+                <Moon className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Sun className="w-4 h-4 text-[#FC4C02]" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                화면 테마 (라이트 / 다크)
+              </div>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                현재 기기(모바일/PC)에 맞춰 밝은 화면 또는 어두운 화면으로 전환합니다.
+              </p>
+            </div>
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-label="화면 테마"
+            className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-color)] self-stretch sm:self-auto shrink-0"
+          >
+            {(
+              [
+                { id: 'light', label: '라이트', icon: Sun },
+                { id: 'dark', label: '다크', icon: Moon },
+              ] as const
+            ).map((opt) => {
+              const active = theme === opt.id;
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => {
+                    if (!active) onToggleTheme();
+                  }}
+                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#FC4C02] text-white shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 1-3. Mobile-only Font Size */}
+        <div className="pt-3 border-t border-[var(--border-color)]/70 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[var(--bg-subtle)] text-[var(--brand)] shrink-0 mt-0.5">
+                <Type className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                  모바일 화면 글꼴 크기
+                </div>
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                  모바일 화면 전용 설정입니다 (PC·태블릿 화면에는 적용되지 않습니다).
+                </p>
+              </div>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="모바일 화면 글꼴 크기"
+              className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-color)] self-stretch sm:self-auto shrink-0"
+            >
+              {(
+                [
+                  { id: 'small', label: '작게 (기본)' },
+                  { id: 'large', label: '크게' },
+                ] as const
+              ).map((opt) => {
+                const active = mobileFontSize === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => onChangeMobileFontSize(opt.id)}
+                    className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[var(--bg-page)]/70 border border-[var(--border-color)] px-3.5 py-2 text-xs text-[var(--text-secondary)] leading-relaxed">
+            <span className="font-bold text-[var(--text-primary)]">미리보기:</span> 오늘도 안전한 라이딩 되세요! {seasonYear} 시즌 누적 거리 · 획득고도
+          </div>
+        </div>
+
+        {/* 1-4. Mobile Home Screen Shortcut */}
+        <div className="pt-3 border-t border-[var(--border-color)]/70 space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[var(--bg-subtle)] text-[var(--brand)] shrink-0 mt-0.5">
+                <Smartphone className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                  홈 화면에 바로가기 추가
+                </div>
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                  모바일 바탕화면에 RCL 앱 아이콘을 추가해 한 번에 실행할 수 있습니다. (모바일 전용 · PC 제외)
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isStandaloneApp ? (
+                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold whitespace-nowrap">
+                  <Check className="w-3.5 h-3.5" />
+                  홈 화면 앱으로 실행 중
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    Promise.resolve(onTriggerHomeInstall()).catch(() => {});
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer shadow-xs transition-colors"
+                >
+                  홈 화면에 추가
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!isStandaloneApp && homeShortcutOverviewDismissed && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+              <span>{homeTabName} 상단의 바로가기 추가 안내는 닫힌 상태입니다.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetHomeShortcutBanner();
+                  showNotice(`${homeTabName} 상단의 홈 화면 추가 안내가 다시 표시됩니다.`);
+                }}
+                className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+              >
+                {homeTabName} 안내 다시 보이기
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -1099,6 +1250,30 @@ export function MyRideTab({
               />
             </label>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]/70">
+              <div className="flex items-center gap-2 min-w-0 text-[11px] sm:text-xs text-[var(--text-secondary)]">
+                <Users className="w-3.5 h-3.5 text-[#FC4C02] shrink-0" />
+                {registeredMeCount > 0 ? (
+                  <span className="leading-snug">
+                    현재 <strong className="text-[var(--text-primary)]">{registeredMeCount}명의 크루원</strong>이 나를 '내 크루'로 등록해 함께 보고 있어요.
+                  </span>
+                ) : (
+                  <span className="text-[var(--text-muted)] leading-snug">
+                    아직 나를 '내 크루'로 등록한 크루원이 없어요.
+                  </span>
+                )}
+              </div>
+              {registeredMeCount > 0 && onOpenRegisteredMeCrew && (
+                <button
+                  type="button"
+                  onClick={onOpenRegisteredMeCrew}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--brand-soft)]/70 hover:bg-[var(--brand-soft)] text-[var(--brand)] border border-[#FC4C02]/30 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  <span>내 크루에서 보기 →</span>
+                </button>
+              )}
+            </div>
+
             <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--bg-subtle)] cursor-pointer">
               <div>
                 <div className="font-semibold text-[var(--text-primary)]">
@@ -1351,7 +1526,148 @@ export function MyRideTab({
         </div>
       </section>
 
-      {/* 4. Admin Only: Pending Member Approvals & Pilot Capacity */}
+      {/* 4. Glossary (지표 사전 — 모바일 상단 헤더에서 설정으로 통합) */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-blue-500/12 text-[var(--accent-blue)] shrink-0 mt-0.5">
+              <BookOpen className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                RCL 지표 사전
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                꾸준왕(E), 목표 신호등, 국밥·치킨 환산부터 파워(NP·IF·VI·CTL/TSB)·심박·EF까지 모든 지표의 의미와 계산식을 한눈에 찾아볼 수 있습니다. (PC에서는 상단 아이콘으로도 바로 열 수 있습니다)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenGlossary}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 border border-[var(--border-color)] text-xs font-extrabold text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-blue)]" />
+            <span>지표 사전 열기</span>
+          </button>
+        </div>
+      </section>
+
+      {/* 5. Crew App Feedback Board (inline) */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div>
+          <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+            RCL 개선 요청 & 칭찬하기
+          </h3>
+          <p className="text-xs text-[var(--text-muted)]">
+            <NoticeText text="개선 아이디어나 응원·칭찬 한마디를 남겨주세요 (PC에서는 화면 상단 {FEEDBACK_ICON} 아이콘으로도 바로 열 수 있습니다)" />
+          </p>
+        </div>
+        <FeedbackBoard
+          items={feedbackItems}
+          currentUid={currentUser.uid}
+          currentRole={currentRole}
+          onCreate={onCreateFeedback}
+          onToggleUpvote={onToggleFeedbackUpvote}
+          onUpdateStatus={onUpdateFeedbackStatus}
+        />
+      </section>
+
+      {/* 6. Notice Archive (Newest expanded by default, older collapsed, dated) */}
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[#FC4C02]/15 text-[#FC4C02] shrink-0">
+              <Megaphone className="w-4 h-4" />
+            </span>
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                공지사항 ({RCL_NOTICES.length})
+              </h3>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                최신 공지는 펼쳐져 있으며, 이전 공지는 날짜를 눌러 확인할 수 있습니다
+              </p>
+            </div>
+          </div>
+          {LATEST_NOTICE && latestNoticeDismissState !== 'visible' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!LATEST_NOTICE) return;
+                resetNoticeDismissal(LATEST_NOTICE.id);
+                setLatestNoticeDismissState('visible');
+                setSavedNotice('다음 접속부터 공지 팝업이 다시 표시됩니다.');
+                window.setTimeout(() => setSavedNotice(''), 2600);
+              }}
+              className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+            >
+              {latestNoticeDismissState === 'forever' ? '팝업 숨김 해제' : '오늘 숨김 해제'}
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          {RCL_NOTICES.map((notice, idx) => {
+            const isLatest = idx === 0;
+            const isOpen = !!expandedNoticeIds[notice.id];
+            return (
+              <div
+                key={notice.id}
+                className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() =>
+                    setExpandedNoticeIds((prev) => ({ ...prev, [notice.id]: !prev[notice.id] }))
+                  }
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-subtle)]/70 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="num text-[11px] font-bold text-[var(--text-muted)] shrink-0">
+                      {notice.date.replace(/-/g, '.')}
+                    </span>
+                    {isLatest && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-extrabold shrink-0">
+                        최신
+                      </span>
+                    )}
+                    <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                      {notice.title}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform ${
+                      isOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {isOpen && (
+                  <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[var(--border-color)]/70 space-y-2 text-xs sm:text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                    {notice.paragraphs.map((p, pIdx) => (
+                      <p
+                        key={pIdx}
+                        className={
+                          pIdx >= notice.paragraphs.length - 2
+                            ? 'text-[var(--text-primary)] font-medium'
+                            : undefined
+                        }
+                      >
+                        <NoticeText text={p} />
+                      </p>
+                    ))}
+                    <div className="pt-2 border-t border-dashed border-[var(--border-color)] text-right text-[11px] font-bold text-[var(--text-primary)]">
+                      {notice.signature}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 7. Admin Only: Pending Member Approvals & Pilot Capacity */}
       {currentRole === 'admin' && (
         <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1656,27 +1972,7 @@ export function MyRideTab({
         </section>
       )}
 
-      {/* 5. Crew App Feedback Board (inline) */}
-      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-        <div>
-          <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-            RCL 개선 요청 & 칭찬하기
-          </h3>
-          <p className="text-xs text-[var(--text-muted)]">
-            <NoticeText text="화면 상단 오른쪽에서 3번째 아이콘 {FEEDBACK_ICON} 으로도 언제든 바로 열 수 있습니다" />
-          </p>
-        </div>
-        <FeedbackBoard
-          items={feedbackItems}
-          currentUid={currentUser.uid}
-          currentRole={currentRole}
-          onCreate={onCreateFeedback}
-          onToggleUpvote={onToggleFeedbackUpvote}
-          onUpdateStatus={onUpdateFeedbackStatus}
-        />
-      </section>
-
-      {/* 6. Preview Controls (Only when browsing unauthenticated demo) */}
+      {/* 8. Preview Controls (Only when browsing unauthenticated demo) */}
       {!isLiveAuthenticated && (
         <section className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-card)]/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-[var(--text-secondary)]">
@@ -1707,209 +2003,7 @@ export function MyRideTab({
         </section>
       )}
 
-      {/* 7. Notice Archive (Newest expanded by default, older collapsed, dated) */}
-      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[#FC4C02]/15 text-[#FC4C02] shrink-0">
-              <Megaphone className="w-4 h-4" />
-            </span>
-            <div>
-              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                공지사항 ({RCL_NOTICES.length})
-              </h3>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                최신 공지는 펼쳐져 있으며, 이전 공지는 날짜를 눌러 확인할 수 있습니다
-              </p>
-            </div>
-          </div>
-          {LATEST_NOTICE && latestNoticeDismissState !== 'visible' && (
-            <button
-              type="button"
-              onClick={() => {
-                if (!LATEST_NOTICE) return;
-                resetNoticeDismissal(LATEST_NOTICE.id);
-                setLatestNoticeDismissState('visible');
-                setSavedNotice('다음 접속부터 공지 팝업이 다시 표시됩니다.');
-                window.setTimeout(() => setSavedNotice(''), 2600);
-              }}
-              className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
-            >
-              {latestNoticeDismissState === 'forever' ? '팝업 숨김 해제' : '오늘 숨김 해제'}
-            </button>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          {RCL_NOTICES.map((notice, idx) => {
-            const isLatest = idx === 0;
-            const isOpen = !!expandedNoticeIds[notice.id];
-            return (
-              <div
-                key={notice.id}
-                className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 overflow-hidden"
-              >
-                <button
-                  type="button"
-                  aria-expanded={isOpen}
-                  onClick={() =>
-                    setExpandedNoticeIds((prev) => ({ ...prev, [notice.id]: !prev[notice.id] }))
-                  }
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-subtle)]/70 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="num text-[11px] font-bold text-[var(--text-muted)] shrink-0">
-                      {notice.date.replace(/-/g, '.')}
-                    </span>
-                    {isLatest && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-extrabold shrink-0">
-                        최신
-                      </span>
-                    )}
-                    <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
-                      {notice.title}
-                    </span>
-                  </div>
-                  <ChevronDown
-                    className={`w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform ${
-                      isOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-                {isOpen && (
-                  <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[var(--border-color)]/70 space-y-2 text-xs sm:text-[13px] leading-relaxed text-[var(--text-secondary)]">
-                    {notice.paragraphs.map((p, pIdx) => (
-                      <p
-                        key={pIdx}
-                        className={
-                          pIdx >= notice.paragraphs.length - 2
-                            ? 'text-[var(--text-primary)] font-medium'
-                            : undefined
-                        }
-                      >
-                        <NoticeText text={p} />
-                      </p>
-                    ))}
-                    <div className="pt-2 border-t border-dashed border-[var(--border-color)] text-right text-[11px] font-bold text-[var(--text-primary)]">
-                      {notice.signature}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 7.4. Mobile Home Screen Shortcut (always accessible above font size, even if Overview banner dismissed) */}
-      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] shrink-0 mt-0.5">
-              <Smartphone className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                홈 화면에 바로가기 추가
-              </h3>
-              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                모바일 바탕화면에 RCL 앱 아이콘을 추가해 한 번에 실행할 수 있습니다. (모바일 전용 · PC 제외)
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isStandaloneApp ? (
-              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold whitespace-nowrap">
-                <Check className="w-3.5 h-3.5" />
-                홈 화면 앱으로 실행 중
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  Promise.resolve(onTriggerHomeInstall()).catch(() => {});
-                }}
-                className="px-3.5 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer shadow-xs transition-colors"
-              >
-                홈 화면에 추가
-              </button>
-            )}
-          </div>
-        </div>
-
-        {!isStandaloneApp && homeShortcutOverviewDismissed && (
-          <div className="pt-2 border-t border-[var(--border-color)]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-            <span>오버뷰 상단의 바로가기 추가 안내는 닫힌 상태입니다.</span>
-            <button
-              type="button"
-              onClick={() => {
-                onResetHomeShortcutBanner();
-                showNotice('오버뷰 상단의 홈 화면 추가 안내가 다시 표시됩니다.');
-              }}
-              className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
-            >
-              오버뷰 안내 다시 보이기
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* 7.5. Mobile-only Font Size Setting (below Notice Archive) */}
-      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] shrink-0 mt-0.5">
-              <Type className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                모바일 화면 글꼴 크기
-              </h3>
-              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                모바일 화면 전용 설정입니다 (PC·태블릿 화면에는 적용되지 않습니다).
-              </p>
-            </div>
-          </div>
-
-          <div
-            role="radiogroup"
-            aria-label="모바일 화면 글꼴 크기"
-            className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-color)] self-stretch sm:self-auto shrink-0"
-          >
-            {(
-              [
-                { id: 'small', label: '작게 (기본)' },
-                { id: 'large', label: '크게' },
-              ] as const
-            ).map((opt) => {
-              const active = mobileFontSize === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => onChangeMobileFontSize(opt.id)}
-                  className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-[#FC4C02] text-white shadow-xs'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="rounded-xl bg-[var(--bg-page)]/70 border border-[var(--border-color)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-          <span className="font-bold text-[var(--text-primary)]">미리보기:</span> 오늘도 안전한 라이딩 되세요! {seasonYear} 시즌 누적 거리 · 획득고도
-        </div>
-      </section>
-
-      {/* 8. App Version & Developer Info */}
+      {/* 9. App Version & Developer Info */}
       <footer className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)]/60 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
         <div className="flex items-center gap-2">
           <img
