@@ -330,12 +330,7 @@ export function MyRideTab({
     currentUser.autoPostStravaDescription !== false
   );
   const [stravaDescPreviewOpen, setStravaDescPreviewOpen] = useState(false);
-  const [stravaPreviewMode, setStravaPreviewMode] = useState<ViewMode>(viewMode);
   const [savingPrivate, setSavingPrivate] = useState(false);
-
-  useEffect(() => {
-    setStravaPreviewMode(viewMode);
-  }, [viewMode]);
 
   // Collapsible dated biometric history state (Option 1)
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -610,7 +605,7 @@ export function MyRideTab({
                 </h2>
                 {currentRole === 'admin' && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] whitespace-nowrap">
-                    크루장
+                    관리자
                   </span>
                 )}
               </div>
@@ -735,7 +730,7 @@ export function MyRideTab({
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
             <span>
-              상단 [간편 | 상세] 스위치로 언제든 바꿀 수 있으며, 스트라바 자동 업로드 요약 문구도 선택한 모드에 맞춰 자동 연동됩니다.
+              상단 [간편 | 상세] 스위치로 언제든 자유롭게 전환할 수 있습니다.
             </span>
             {viewModeBannerDismissed && (
               <button
@@ -1418,13 +1413,11 @@ export function MyRideTab({
                       스트라바 활동 설명에 RCL 요약 자동 추가
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] whitespace-nowrap">
-                      {viewMode === 'easy'
-                        ? '간편 보기 연동 · 쉬운 요약'
-                        : '상세 보기 연동 · 전문 지표'}
+                      통합 요약 자동 연동
                     </span>
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    선택한 <strong>화면 보기 모드(간편/상세)</strong>에 맞춰 쉬운 일상어 요약 또는 전문 지표 요약이 자동 연동됩니다 · 체중·W/kg·FTP 미포함 · 중복 방지 적용
+                    업로드 시 누구나 읽기 쉬운 통합 RCL 요약이 활동 설명에 자동 추가됩니다 · 체중·W/kg·FTP 미포함 · 중복 방지 적용
                   </div>
                 </div>
                 <input
@@ -1443,57 +1436,22 @@ export function MyRideTab({
                   <span>{stravaDescPreviewOpen ? '요약 문구 미리보기 닫기' : '요약 문구 미리보기'}</span>
                 </button>
                 {stravaDescPreviewOpen && (
-                  <div className="mt-2 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <div className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-card)] p-0.5 border border-[var(--border-color)] text-[10px] font-bold">
-                        <button
-                          type="button"
-                          onClick={() => setStravaPreviewMode('easy')}
-                          className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${
-                            stravaPreviewMode === 'easy'
-                              ? 'bg-[#FC4C02] text-white'
-                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          간편 보기 문구{viewMode === 'easy' ? ' (적용 중)' : ''}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStravaPreviewMode('detailed')}
-                          className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${
-                            stravaPreviewMode === 'detailed'
-                              ? 'bg-[#FC4C02] text-white'
-                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          상세 보기 문구{viewMode === 'detailed' ? ' (적용 중)' : ''}
-                        </button>
-                      </div>
-                      <span className="text-[10px] text-[var(--text-muted)]">
-                        상단 [간편 | 상세] 전환 시 다음 업로드부터 자동 반영
-                      </span>
+                  <div className="mt-2 space-y-1.5">
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      간편·상세 보기 모두 동일한 통합 요약 포맷으로 Strava 활동 설명에 자동 추가됩니다.
                     </div>
                     <pre className="p-2.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] text-[11px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words font-sans">
-                      {stravaPreviewMode === 'easy'
-                        ? `──────────────
-🏁 ${seasonYear}년 시즌 현황
-📊 올해 누적: 1,240km (목표 21%) · 오르막 ↑14,800m
-🎯 연말 목표 신호등: 🟢 순항 중 (달성 확률 72%)
+                      {`💡 라이드크루 리그 ${seasonYear}
+
+🏁 목표: 6,000km · ↑60,000m
+📊 누적: 1,240km (21%) · ↑14,800m (25%)
+🎯 목표 신호등: 🟢 순항 중 (달성 가능성 72%)
 🔥 오늘 코스는: 오르막 보통(12.4m/km) · 쉬어감 14% · 밸런스형 주행
 ⚡ 오늘 컨디션: 기분 좋은 중강도 페이스 · 심폐 효율 평소보다 상승 ▲
 🍖 태운 칼로리: 1,620kcal (🍲 국밥 2.5그릇 · 🍗 치킨 0.9마리)
 📈 최근 흐름: 최근 4주 라이딩 상승세 🔥
-🚴 RCL · RideCrew League ${seasonYear} (베타)
-👉 https://rcl2027.cloud.run`
-                        : `──────────────
-🏁 ${seasonYear}년 시즌 현황
-📊 시즌 누적: 1,240km (21%) · ↑14,800m (21%)
-🎯 성공 가능성: 거리 72% · 고도 65% · 에딩턴 E58
-🔥 오늘 성향: 업힐밀도 12.4m/km · 휴식 14% · VI 1.09 (밸런스형)
-⚡ 퍼포먼스: IF 0.82 (템포) · EF 1.48 (효율 상승 ▲)
-🍖 소모 에너지: 1,620kcal (🍲 국밥 2.5그릇 · 🍗 치킨 0.9마리)
-📈 모멘텀: 최근 4주 1.24x (급상승)
-🚴 RCL · RideCrew League ${seasonYear}
+
+🚴 RCL · RideCrew League ${seasonYear} (일부 사용자를 대상으로 베타테스트 중입니다.)
 👉 https://rcl2027.cloud.run`}
                     </pre>
                   </div>
@@ -1664,9 +1622,9 @@ export function MyRideTab({
           <button
             type="button"
             onClick={onOpenGlossary}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 border border-[var(--border-color)] text-xs font-extrabold text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] dark:bg-[#FF5A1F] dark:hover:bg-[#ff703d] text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FC4C02]/60"
           >
-            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-blue)]" />
+            <BookOpen className="w-3.5 h-3.5 text-white" />
             <span>지표 사전 열기</span>
           </button>
         </div>
@@ -1792,7 +1750,7 @@ export function MyRideTab({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
-                크루장 전용 관리
+                관리자 전용 관리
               </span>
               <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-1">
                 크루원 가입 승인 & 파일럿 인원 현황
@@ -1956,7 +1914,7 @@ export function MyRideTab({
                         </span>
                         {m.role === 'admin' && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] shrink-0">
-                            크루장
+                            관리자
                           </span>
                         )}
                         <span
@@ -2150,7 +2108,7 @@ export function MyRideTab({
                           </span>
                           {log.role === 'admin' && (
                             <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--brand-soft)] text-[var(--brand)] font-bold">
-                              크루장
+                              관리자
                             </span>
                           )}
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[var(--text-secondary)] font-semibold whitespace-nowrap">
@@ -2316,7 +2274,7 @@ export function MyRideTab({
             <span>
               둘러보기 모드 권한 체험:{' '}
               <strong className="text-[var(--text-primary)]">
-                {currentRole === 'admin' ? '크루장 (Admin)' : '일반 크루원 (Member)'}
+                {currentRole === 'admin' ? '관리자 (Admin)' : '일반 크루원 (Member)'}
               </strong>
             </span>
           </div>
@@ -2326,7 +2284,7 @@ export function MyRideTab({
               onClick={onToggleRolePreview}
               className="px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-[var(--brand)] font-semibold text-[var(--text-primary)] cursor-pointer"
             >
-              {currentRole === 'admin' ? '일반 크루원 시점으로 보기' : '크루장 시점으로 복귀'}
+              {currentRole === 'admin' ? '일반 크루원 시점으로 보기' : '관리자 시점으로 복귀'}
             </button>
             <button
               type="button"

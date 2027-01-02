@@ -256,14 +256,14 @@ export function EasyCrewView({
 
       {/* Sub-header: Filter Chips, Sort Chips, Auto-selection Rationale & Detailed Bridge */}
       <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-3.5 sm:p-4 shadow-xs space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-[var(--text-muted)]">
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed">
             순위·기록을 함께 볼 크루원을 <strong className="text-[var(--text-primary)]">크루 ON</strong>으로 켜고 상단에서 저장하세요
           </p>
           <button
             type="button"
             onClick={onSwitchToDetailed}
-            className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--brand)] whitespace-nowrap cursor-pointer"
+            className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 hover:bg-[var(--brand-soft)]/70 text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             <span>상세 프로필 보기</span>
             <ArrowUpRight className="w-3.5 h-3.5" />

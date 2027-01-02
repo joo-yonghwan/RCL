@@ -25,8 +25,8 @@ import { InviteRedeemModal } from './components/InviteRedeemModal';
 import { LandingGate } from './components/LandingGate';
 import { MetricInfoModal } from './components/MetricInfoModal';
 import { NoticeModal } from './components/NoticeModal';
+import { OnboardingWizard, type OnboardingStep } from './components/OnboardingWizard';
 import { Shell } from './components/Shell';
-import { StravaPromptModal } from './components/StravaPromptModal';
 import { ViewModeBanner } from './components/ViewModeBanner';
 import {
   LATEST_NOTICE,
@@ -277,6 +277,12 @@ function buildEmptyRiderFromUserDoc(
     shareWkg: Boolean(u.shareWkg),
     autoPostStravaDescription: u.autoPostStravaDescription !== false,
     preferredViewMode: isValidViewMode(u.preferredViewMode) ? u.preferredViewMode : undefined,
+    onboardingCompletedAt:
+      typeof u.onboardingCompletedAt === 'string' && u.onboardingCompletedAt
+        ? u.onboardingCompletedAt
+        : undefined,
+    onboardingStep2Confirmed: Boolean(u.onboardingStep2Confirmed),
+    onboardingStep3SkippedNoCoRiders: Boolean(u.onboardingStep3SkippedNoCoRiders),
     createdAt:
       typeof u.createdAt === 'string' && u.createdAt
         ? u.createdAt
@@ -462,13 +468,8 @@ export function App() {
   const [liveRole, setLiveRole] = useState<UserRole>('member');
   const [stravaConfigured, setStravaConfigured] = useState(false);
   const [needsStravaReauth, setNeedsStravaReauth] = useState(false);
-  const [stravaReauthReason, setStravaReauthReason] = useState<
-    'token_missing' | 'token_revoked' | 'scope_upgrade' | ''
-  >('');
-  const [stravaReauthPromptDismissed, setStravaReauthPromptDismissed] = useState(false);
   const [overviewSyncNoticeDismissed, setOverviewSyncNoticeDismissed] = useState(false);
   const [overviewSyncing, setOverviewSyncing] = useState(false);
-  const [stravaPromptDismissed, setStravaPromptDismissed] = useState(false);
   const [authBanner, setAuthBanner] = useState<{
     message: string;
     externalUrl?: string;
@@ -491,6 +492,8 @@ export function App() {
   // Live Firestore collections (only populated after auth + crew approval)
   const [liveUsersLoaded, setLiveUsersLoaded] = useState(false);
   const [liveSummariesLoaded, setLiveSummariesLoaded] = useState(false);
+  const [livePrivateLoaded, setLivePrivateLoaded] = useState(false);
+  const [onboardingUrlStep, setOnboardingUrlStep] = useState<OnboardingStep | null>(null);
   const [appPolicy, setAppPolicy] = useState<AppRuntimePolicy | null>(null);
   const [softUpdateVersion, setSoftUpdateVersion] = useState<string | null>(null);
   const [mandatoryUpdate, setMandatoryUpdate] = useState<{
@@ -615,7 +618,10 @@ export function App() {
     } else if (st === 'error' || st === 'invalid_state') {
       setAuthBanner({ message: 'Strava 연동 처리 중 오류가 발생했습니다. 다시 시도해 주세요.' });
     }
-    if (params.has('strava') || params.has('tab')) {
+    const obParam = params.get('onboarding');
+    if (obParam === 'step2') setOnboardingUrlStep(2);
+    else if (obParam === 'step1') setOnboardingUrlStep(1);
+    if (params.has('strava') || params.has('tab') || params.has('onboarding')) {
       try {
         window.history.replaceState({}, '', window.location.pathname);
       } catch {
@@ -651,7 +657,6 @@ export function App() {
     }
     setStravaConfigured(Boolean(res.stravaConfigured));
     setNeedsStravaReauth(Boolean(res.needsStravaReauth));
-    setStravaReauthReason(res.stravaReauthReason || '');
     const st: ApprovalStatus = res.approvalStatus || (res.needsInvite ? 'code_required' : 'approved');
     setApprovalStatus(st);
     setNeedsInvite(st !== 'approved');
@@ -677,7 +682,7 @@ export function App() {
 
     if (res.bootstrappedAsAdmin) {
       setAuthBanner({
-        message: '첫 크루원으로 로그인되어 자동으로 RCL 크루장(Admin) 권한이 부여되었습니다!',
+        message: '첫 크루원으로 로그인되어 자동으로 RCL 관리자(Admin) 권한이 부여되었습니다!',
       });
     }
     return res;
@@ -717,10 +722,8 @@ export function App() {
             setLiveResults([]);
             setLiveFeedback([]);
             setPendingUsers([]);
-            setStravaPromptDismissed(false);
-            setStravaReauthPromptDismissed(false);
+            setLivePrivateLoaded(false);
             setNeedsStravaReauth(false);
-            setStravaReauthReason('');
             setActiveTab('overview');
             setNoticeClosedOnOverview(false);
             setAuthReady(true);
@@ -738,16 +741,7 @@ export function App() {
           initialStravaCallbackRef.current = false;
           setLiveUsersLoaded(false);
           setLiveSummariesLoaded(false);
-          try {
-            const dismissed = sessionStorage.getItem(`rcl.welcomeConfirmed.${user.uid}`) === '1';
-            setStravaPromptDismissed(dismissed);
-            const reauthDismissed =
-              sessionStorage.getItem(`rcl.reauthDismissed.${user.uid}`) === '1';
-            setStravaReauthPromptDismissed(reauthDismissed);
-          } catch {
-            setStravaPromptDismissed(false);
-            setStravaReauthPromptDismissed(false);
-          }
+          setLivePrivateLoaded(false);
           setAuthReady(false);
           try {
             await runBootstrap();
@@ -825,6 +819,7 @@ export function App() {
           } else {
             setLiveMyPrivate({});
           }
+          setLivePrivateLoaded(true);
         },
         (err) => handleFirestoreError(err, OperationType.GET, `userPrivateSettings/${fbUser.uid}`)
       )
@@ -1656,7 +1651,7 @@ export function App() {
     }
     if (auth.currentUser && isCrewApproved) return true;
     if (auth.currentUser && needsInvite) {
-      setAuthBanner({ message: '초대 코드 인증 및 크루장 승인을 먼저 완료해 주세요.' });
+      setAuthBanner({ message: '초대 코드 인증 및 관리자 승인을 먼저 완료해 주세요.' });
       return false;
     }
     const res = await signInWithGoogle();
@@ -1777,7 +1772,7 @@ export function App() {
     const res = await api.createGranFondo(payload);
     if (res.event?.approvalStatus === 'pending') {
       setAuthBanner({
-        message: '그란폰도 등록 요청이 접수되었습니다. 크루장 승인 후 크루 전체에 공개됩니다.',
+        message: '그란폰도 등록 요청이 접수되었습니다. 관리자 승인 후 크루 전체에 공개됩니다.',
       });
     } else if (res.event?.id) {
       setSelectedEventId(String(res.event.id));
@@ -1854,9 +1849,9 @@ export function App() {
     return { resynced: Boolean(res.resynced) };
   };
 
-  const handleConnectStrava = async () => {
+  const handleConnectStrava = async (onboarding?: boolean) => {
     if (!(await ensureSignedInForWrite())) return;
-    const { url } = await api.getStravaConnectUrl();
+    const { url } = await api.getStravaConnectUrl(onboarding === true);
     window.location.assign(url);
   };
 
@@ -1968,45 +1963,85 @@ export function App() {
     setPendingUsers((prev) => prev.filter((p) => p.uid !== uid));
   };
 
-  const showStravaReauthPrompt = Boolean(
+  // 4-step Onboarding Wizard & Blind Gate
+  const step1Complete = Boolean(currentUser.stravaConnected && !needsStravaReauth);
+  const step2Complete = Boolean(
+    currentUser.privateSettings.weightKg &&
+      currentUser.privateSettings.weightKg > 0 &&
+      (currentUser.onboardingStep2Confirmed ||
+        (typeof currentUser.privateSettings.ftpWatts === 'number' &&
+          currentUser.privateSettings.ftpWatts > 0))
+  );
+  const step3Complete = Boolean(
+    effectiveSelectedCrewUids.length > 0 || currentUser.onboardingStep3SkippedNoCoRiders
+  );
+  const isOnboardingComplete = Boolean(
+    step1Complete && step2Complete && step3Complete && currentUser.onboardingCompletedAt
+  );
+  const needsOnboardingWizard = Boolean(
     isLiveMode &&
       fbUser &&
       liveUsersLoaded &&
-      currentUser.stravaConnected &&
-      needsStravaReauth &&
-      !stravaReauthPromptDismissed
+      livePrivateLoaded &&
+      !isOnboardingComplete
   );
+  const isBlindedByOnboarding = Boolean(needsOnboardingWizard && activeTab !== 'myride');
 
-  const dismissStravaPrompt = () => {
-    if (showStravaReauthPrompt) {
-      setStravaReauthPromptDismissed(true);
-      if (fbUser) {
-        try {
-          sessionStorage.setItem(`rcl.reauthDismissed.${fbUser.uid}`, '1');
-        } catch {
-          // ignore
-        }
-      }
-      return;
+  const initialOnboardingStep = useMemo<OnboardingStep>(() => {
+    if (!step1Complete) return 1;
+    if (onboardingUrlStep && onboardingUrlStep >= 1 && onboardingUrlStep <= 4) {
+      return onboardingUrlStep;
     }
-    setStravaPromptDismissed(true);
-    if (fbUser) {
-      try {
-        sessionStorage.setItem(`rcl.welcomeConfirmed.${fbUser.uid}`, '1');
-      } catch {
-        // ignore
-      }
+    if (!step2Complete) return 2;
+    if (!step3Complete) return 3;
+    return 4;
+  }, [step1Complete, step2Complete, step3Complete, onboardingUrlStep]);
+
+  const handleOnboardingSaveStep2 = async (payload: {
+    weightKg: number;
+    ftpWatts: number | null;
+    shareWkg: boolean;
+  }) => {
+    if (!(await ensureSignedInForWrite())) return;
+    const res = await api.updatePrivateSettings({
+      weightKg: payload.weightKg,
+      ftpWatts: payload.ftpWatts,
+      maxHr:
+        typeof currentUser.privateSettings.maxHr === 'number'
+          ? currentUser.privateSettings.maxHr
+          : null,
+      shareWkg: payload.shareWkg,
+      shareInCrew: currentUser.shareInCrew,
+    });
+    if (res.privateSettings) {
+      setLiveMyPrivate(res.privateSettings);
     }
+    await api.updateProfile({
+      shareWkg: payload.shareWkg,
+      onboardingStep2Confirmed: true,
+    });
   };
 
-  const showStravaPrompt = Boolean(
-    (isLiveMode &&
-      fbUser &&
-      liveUsersLoaded &&
-      !currentUser.stravaConnected &&
-      !stravaPromptDismissed) ||
-      showStravaReauthPrompt
-  );
+  const handleOnboardingSaveStep3 = async (payload: {
+    selectedCrewUids: string[];
+    skippedNoCoRiders: boolean;
+  }) => {
+    if (!(await ensureSignedInForWrite())) return;
+    await api.updateProfile({
+      selectedCrewUids: payload.selectedCrewUids,
+      onboardingStep3SkippedNoCoRiders: payload.skippedNoCoRiders,
+    });
+  };
+
+  const handleCompleteOnboarding = async () => {
+    if (!(await ensureSignedInForWrite())) return;
+    await api.updateProfile({
+      onboardingCompleted: true,
+    });
+    setOnboardingUrlStep(null);
+    setActiveTab('overview');
+    scrollToPageTop();
+  };
 
   // Notice layer popup: shown on initial Landing Gate (login/preview) AND on Overview after approved sign-in
   const noticePopupEligible = useMemo(
@@ -2018,7 +2053,7 @@ export function App() {
     isLiveMode &&
       liveUsersLoaded &&
       activeTab === 'overview' &&
-      !showStravaPrompt &&
+      !needsOnboardingWizard &&
       !showInviteGate &&
       noticePopupEligible &&
       !noticeClosedOnOverview
@@ -2356,6 +2391,26 @@ export function App() {
             </div>
           ) : null}
 
+          {isBlindedByOnboarding ? (
+            <OnboardingWizard
+              initialStep={initialOnboardingStep}
+              currentUser={currentUser}
+              allRiders={effectiveRiders}
+              coRidesSince2025ByUid={coRidesSince2025ByUid}
+              summariesLoaded={liveSummariesLoaded}
+              needsStravaReauth={needsStravaReauth}
+              stravaConfigured={stravaConfigured}
+              onConnectStrava={() => handleConnectStrava(true)}
+              onSaveStep2={handleOnboardingSaveStep2}
+              onSaveStep3={handleOnboardingSaveStep3}
+              onCompleteOnboarding={handleCompleteOnboarding}
+              onEnterPreview={() => {
+                setPreviewMode(true);
+                setActiveTab('overview');
+              }}
+              onOpenSettings={() => setActiveTab('myride')}
+            />
+          ) : (<>
           {activeTab === 'overview' && (
             <>
               <ViewModeBanner
@@ -2641,6 +2696,7 @@ export function App() {
                 onOpenSettings={() => setActiveTab('myride')}
               />
             ))}
+          </>)}
 
           {activeTab === 'myride' && (
             <MyRideTab
@@ -2776,25 +2832,6 @@ export function App() {
         }}
         onSignOut={() => {
           signOutUser().catch(() => {});
-        }}
-      />
-
-      <StravaPromptModal
-        open={showStravaPrompt}
-        userName={currentUser.name}
-        stravaConnected={currentUser.stravaConnected}
-        needsStravaReauth={needsStravaReauth}
-        reauthReason={stravaReauthReason}
-        onConfirm={dismissStravaPrompt}
-        onGoToMyRide={() => {
-          dismissStravaPrompt();
-          setActiveTab('myride');
-        }}
-        onConnectStrava={handleConnectStrava}
-        onPreview={() => {
-          dismissStravaPrompt();
-          setPreviewMode(true);
-          setActiveTab('overview');
         }}
       />
 

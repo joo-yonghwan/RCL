@@ -137,9 +137,9 @@ function getEasyTrafficLight(dProb, totDist, goalDist) {
   }
   if (dProb === null || !Number.isFinite(dProb) || dProb <= 0) return '';
   if (dProb >= 100) return '🏆 목표 달성! (100%)';
-  if (dProb >= 65) return `🟢 순항 중 (달성 확률 ${dProb}%)`;
-  if (dProb >= 30) return `🟡 분발 필요 (달성 확률 ${dProb}%)`;
-  return `🔵 시동 걸기 (달성 확률 ${dProb}%)`;
+  if (dProb >= 65) return `🟢 순항 중 (달성 가능성 ${dProb}%)`;
+  if (dProb >= 30) return `🟡 분발 필요 (달성 가능성 ${dProb}%)`;
+  return `🔵 시동 걸기 (달성 가능성 ${dProb}%)`;
 }
 
 function getEasyClimbLabel(climbIdx) {
@@ -204,9 +204,7 @@ function fmtInt(n) {
 }
 
 /**
- * Formats the RCL summary block for Strava activity description, linked to viewMode ('easy' | 'detailed').
- * - First content line: `🏁 {year}년 시즌 현황`
- * - Brand line placed right above the bottom URL (`🚴 RCL · RideCrew League {year} (베타)` for easy, without `(베타)` for detailed)
+ * Formats the unified RCL summary block for Strava activity description (identical for easy & detailed viewMode).
  * - NEVER includes weightKg, W/kg, or raw FTP.
  * - Omits unavailable metrics gracefully.
  */
@@ -216,12 +214,10 @@ export function formatRclStravaSummary({
   summary,
   userGoals,
   privateSettings,
-  viewMode = 'detailed',
   nowDate = new Date(),
 }) {
-  const isEasy = viewMode === 'easy';
   const year = Number(seasonYear) || new Date(nowDate.getTime() + 9 * 3600 * 1000).getUTCFullYear();
-  const lines = ['──────────────', `🏁 ${year}년 시즌 현황`];
+  const lines = [`💡 라이드크루 리그 ${year}`, ''];
 
   const totDist = Number(summary?.totals?.distanceKm);
   const totElev = Number(summary?.totals?.elevationM);
@@ -229,7 +225,6 @@ export function formatRclStravaSummary({
   const goalElev = Number(userGoals?.elevationM) > 0 ? Number(userGoals.elevationM) : 0;
 
   const dProb = goalDist > 0 ? computeGoalSuccessPct(totDist, goalDist, year, nowDate) : null;
-  const eProb = goalElev > 0 ? computeGoalSuccessPct(totElev, goalElev, year, nowDate) : null;
 
   const actDistKm = Number(activity?.distance) > 0 ? Number(activity.distance) / 1000 : 0;
   const actElevM = Number(activity?.total_elevation_gain) >= 0 ? Number(activity.total_elevation_gain) : 0;
@@ -256,88 +251,15 @@ export function formatRclStravaSummary({
   const kcal = rawKj > 0 ? Math.round(rawKj) : rawCal > 0 ? Math.round(rawCal) : 0;
   const momentum = Number(summary?.rhythm?.momentum4W);
 
-  if (isEasy) {
-    // 1) 올해 누적 (초안 A)
-    if (Number.isFinite(totDist) && Number.isFinite(totElev) && (totDist > 0 || totElev > 0)) {
-      const distPart =
-        goalDist > 0
-          ? `${fmtInt(totDist)}km (목표 ${Math.round((totDist / goalDist) * 100)}%)`
-          : `${fmtInt(totDist)}km`;
-      lines.push(`📊 올해 누적: ${distPart} · 오르막 ↑${fmtInt(totElev)}m`);
-    }
-
-    // 2) 연말 목표 신호등
-    const trafficLight = getEasyTrafficLight(dProb, totDist, goalDist);
-    if (trafficLight) {
-      lines.push(`🎯 연말 목표 신호등: ${trafficLight}`);
-    }
-
-    // 3) 오늘 코스는
-    const courseParts = [];
-    if (actDistKm >= 1) {
-      const climbIdx = Math.round((actElevM / actDistKm) * 10) / 10;
-      const climbLabel = getEasyClimbLabel(climbIdx);
-      if (climbLabel) courseParts.push(climbLabel);
-    }
-    if (elapsedSec > 0 && movingSec > 0 && elapsedSec >= movingSec) {
-      const coffeePct = Math.round(((elapsedSec - movingSec) / elapsedSec) * 100);
-      courseParts.push(`쉬어감 ${coffeePct}%`);
-    }
-    if (npWatts !== null && avgWatts !== null && avgWatts > 0) {
-      const vi = Math.round((npWatts / avgWatts) * 100) / 100;
-      if (Number.isFinite(vi) && vi >= 0.8 && vi <= 2.5) {
-        const easyVi = getEasyViLabel(vi);
-        if (easyVi) courseParts.push(easyVi);
-      }
-    }
-    if (courseParts.length > 0) {
-      lines.push(`🔥 오늘 코스는: ${courseParts.join(' · ')}`);
-    }
-
-    // 4) 오늘 컨디션 (IF/HR 페이스 + EF 효율 일상어)
-    const condParts = [];
-    const ifVal =
-      npWatts !== null && ftpWatts !== null && ftpWatts > 0
-        ? Math.round((npWatts / ftpWatts) * 100) / 100
-        : null;
-    const effortText = getEasyEffortLabel(ifVal, avgHr, maxHr);
-    if (effortText) condParts.push(effortText);
-
-    if (npWatts !== null && avgHr !== null) {
-      const currentEf = npWatts / avgHr;
-      const baselineEf = averageWeeklyField(summary?.weekly, 'efPower');
-      const efText = getEasyEfLabel(currentEf, baselineEf);
-      if (efText) condParts.push(efText);
-    } else if (avgHr !== null && actDistKm > 0 && movingSec > 0) {
-      const avgSpeedKmh = actDistKm / (movingSec / 3600);
-      const currentEf = avgSpeedKmh / avgHr;
-      const baselineEf = averageWeeklyField(summary?.weekly, 'efSpeedHr');
-      const efText = getEasyEfLabel(currentEf, baselineEf);
-      if (efText) condParts.push(efText);
-    }
-    if (condParts.length > 0) {
-      lines.push(`⚡ 오늘 컨디션: ${condParts.join(' · ')}`);
-    }
-
-    // 5) 태운 칼로리
-    if (kcal >= 50) {
-      const gukbap = (kcal / 650).toFixed(1);
-      const chicken = (kcal / 1800).toFixed(1);
-      lines.push(`🍖 태운 칼로리: ${fmtInt(kcal)}kcal (🍲 국밥 ${gukbap}그릇 · 🍗 치킨 ${chicken}마리)`);
-    }
-
-    // 6) 최근 흐름
-    if (Number.isFinite(momentum) && momentum > 0) {
-      const flowText = getEasyMomentumLabel(momentum);
-      if (flowText) lines.push(`📈 최근 흐름: ${flowText}`);
-    }
-
-    lines.push(`🚴 ${RCL_HEADER_MARKER} ${year} (베타)`);
-    lines.push(`👉 ${RCL_SITE_URL}`);
-    return lines.join('\n');
+  // 1) 목표
+  if (goalDist > 0 || goalElev > 0) {
+    const gParts = [];
+    if (goalDist > 0) gParts.push(`${fmtInt(goalDist)}km`);
+    if (goalElev > 0) gParts.push(`↑${fmtInt(goalElev)}m`);
+    lines.push(`🏁 목표: ${gParts.join(' · ')}`);
   }
 
-  // ---------- Detailed Mode (전문 지표 요약) ----------
+  // 2) 누적
   if (Number.isFinite(totDist) && Number.isFinite(totElev) && (totDist > 0 || totElev > 0)) {
     const distPart =
       goalDist > 0
@@ -347,75 +269,77 @@ export function formatRclStravaSummary({
       goalElev > 0
         ? `↑${fmtInt(totElev)}m (${Math.round((totElev / goalElev) * 100)}%)`
         : `↑${fmtInt(totElev)}m`;
-    lines.push(`📊 시즌 누적: ${distPart} · ${elevPart}`);
+    lines.push(`📊 누적: ${distPart} · ${elevPart}`);
   }
 
-  const eddington = Number(summary?.rhythm?.eddingtonE);
-  const probParts = [];
-  if (dProb !== null && dProb > 0) probParts.push(`거리 ${dProb}%`);
-  if (eProb !== null && eProb > 0) probParts.push(`고도 ${eProb}%`);
-  if (Number.isFinite(eddington) && eddington > 0) probParts.push(`에딩턴 E${Math.round(eddington)}`);
-  if (probParts.length > 0) {
-    lines.push(`🎯 성공 가능성: ${probParts.join(' · ')}`);
+  // 3) 목표 신호등
+  const trafficLight = getEasyTrafficLight(dProb, totDist, goalDist);
+  if (trafficLight) {
+    lines.push(`🎯 목표 신호등: ${trafficLight}`);
   }
 
-  const styleParts = [];
+  // 4) 오늘 코스는
+  const courseParts = [];
   if (actDistKm >= 1) {
     const climbIdx = Math.round((actElevM / actDistKm) * 10) / 10;
-    styleParts.push(`업힐밀도 ${climbIdx.toFixed(1)}m/km`);
+    const climbLabel = getEasyClimbLabel(climbIdx);
+    if (climbLabel) courseParts.push(climbLabel);
   }
   if (elapsedSec > 0 && movingSec > 0 && elapsedSec >= movingSec) {
     const coffeePct = Math.round(((elapsedSec - movingSec) / elapsedSec) * 100);
-    styleParts.push(`휴식 ${coffeePct}%`);
+    courseParts.push(`쉬어감 ${coffeePct}%`);
   }
   if (npWatts !== null && avgWatts !== null && avgWatts > 0) {
     const vi = Math.round((npWatts / avgWatts) * 100) / 100;
     if (Number.isFinite(vi) && vi >= 0.8 && vi <= 2.5) {
-      const viLabel = getViLabel(vi);
-      styleParts.push(`VI ${vi.toFixed(2)}${viLabel ? ` (${viLabel})` : ''}`);
+      const easyVi = getEasyViLabel(vi);
+      if (easyVi) courseParts.push(easyVi);
     }
   }
-  if (styleParts.length > 0) {
-    lines.push(`🔥 오늘 성향: ${styleParts.join(' · ')}`);
+  if (courseParts.length > 0) {
+    lines.push(`🔥 오늘 코스는: ${courseParts.join(' · ')}`);
   }
 
-  const perfParts = [];
-  if (npWatts !== null && ftpWatts !== null && ftpWatts > 0) {
-    const ifVal = Math.round((npWatts / ftpWatts) * 100) / 100;
-    if (Number.isFinite(ifVal) && ifVal > 0 && ifVal <= 2.0) {
-      const ifLabel = getIfLabel(ifVal);
-      perfParts.push(`IF ${ifVal.toFixed(2)}${ifLabel ? ` (${ifLabel})` : ''}`);
-    }
-  }
+  // 5) 오늘 컨디션
+  const condParts = [];
+  const ifVal =
+    npWatts !== null && ftpWatts !== null && ftpWatts > 0
+      ? Math.round((npWatts / ftpWatts) * 100) / 100
+      : null;
+  const effortText = getEasyEffortLabel(ifVal, avgHr, maxHr);
+  if (effortText) condParts.push(effortText);
 
   if (npWatts !== null && avgHr !== null) {
     const currentEf = npWatts / avgHr;
     const baselineEf = averageWeeklyField(summary?.weekly, 'efPower');
-    const efLabel = getEfStatusLabel(currentEf, baselineEf);
-    perfParts.push(`EF ${currentEf.toFixed(2)}${efLabel ? ` (${efLabel})` : ''}`);
+    const efText = getEasyEfLabel(currentEf, baselineEf);
+    if (efText) condParts.push(efText);
   } else if (avgHr !== null && actDistKm > 0 && movingSec > 0) {
     const avgSpeedKmh = actDistKm / (movingSec / 3600);
     const currentEf = avgSpeedKmh / avgHr;
     const baselineEf = averageWeeklyField(summary?.weekly, 'efSpeedHr');
-    const efLabel = getEfStatusLabel(currentEf, baselineEf);
-    perfParts.push(`EF ${currentEf.toFixed(3)}${efLabel ? ` (${efLabel})` : ''}`);
+    const efText = getEasyEfLabel(currentEf, baselineEf);
+    if (efText) condParts.push(efText);
   }
-  if (perfParts.length > 0) {
-    lines.push(`⚡ 퍼포먼스: ${perfParts.join(' · ')}`);
+  if (condParts.length > 0) {
+    lines.push(`⚡ 오늘 컨디션: ${condParts.join(' · ')}`);
   }
 
+  // 6) 태운 칼로리
   if (kcal >= 50) {
     const gukbap = (kcal / 650).toFixed(1);
     const chicken = (kcal / 1800).toFixed(1);
-    lines.push(`🍖 소모 에너지: ${fmtInt(kcal)}kcal (🍲 국밥 ${gukbap}그릇 · 🍗 치킨 ${chicken}마리)`);
+    lines.push(`🍖 태운 칼로리: ${fmtInt(kcal)}kcal (🍲 국밥 ${gukbap}그릇 · 🍗 치킨 ${chicken}마리)`);
   }
 
+  // 7) 최근 흐름
   if (Number.isFinite(momentum) && momentum > 0) {
-    const mLabel = getMomentumLabel(momentum);
-    lines.push(`📈 모멘텀: 최근 4주 ${momentum.toFixed(2)}x (${mLabel})`);
+    const flowText = getEasyMomentumLabel(momentum);
+    if (flowText) lines.push(`📈 최근 흐름: ${flowText}`);
   }
 
-  lines.push(`🚴 ${RCL_HEADER_MARKER} ${year}`);
+  lines.push('');
+  lines.push(`🚴 ${RCL_HEADER_MARKER} ${year} (일부 사용자를 대상으로 베타테스트 중입니다.)`);
   lines.push(`👉 ${RCL_SITE_URL}`);
   return lines.join('\n');
 }

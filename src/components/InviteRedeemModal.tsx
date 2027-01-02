@@ -103,7 +103,7 @@ export function InviteRedeemModal({
             <div className="space-y-1.5">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
                 <Clock className="w-3.5 h-3.5" />
-                2단계 · 크루장 승인 대기 중
+                2단계 · 관리자 승인 대기 중
               </span>
               <h3 className="text-base font-extrabold text-[var(--text-primary)]">
                 가입 신청이 접수되었습니다!
@@ -111,7 +111,7 @@ export function InviteRedeemModal({
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 <strong className="text-[var(--text-primary)]">{email}</strong> 계정의 초대 코드 인증이 완료되었습니다.
                 <br />
-                <strong>크루장이 승인</strong>을 완료하면 바로 대시보드와 Strava 연동을 이용하실 수 있습니다.
+                <strong>관리자가 승인</strong>을 완료하면 바로 대시보드와 Strava 연동을 이용하실 수 있습니다.
               </p>
             </div>
 
@@ -138,7 +138,7 @@ export function InviteRedeemModal({
                 가입 신청이 승인되지 않았습니다
               </h3>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                크루장에게 문의하시거나, 아래 버튼으로 초대 코드를 다시 받아 재신청하실 수 있습니다.
+                관리자에게 문의하시거나, 아래 버튼으로 초대 코드를 다시 받아 재신청하실 수 있습니다.
               </p>
             </div>
 
@@ -172,7 +172,7 @@ export function InviteRedeemModal({
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 로그인된 <strong className="text-[var(--text-primary)]">{email}</strong> 주소로 1회용 초대 코드를 받은 뒤 입력해 주세요.
                 <br />
-                코드 확인 후 <strong>크루장의 승인</strong>이 완료되면 입장하실 수 있습니다.
+                코드 확인 후 <strong>관리자의 승인</strong>이 완료되면 입장하실 수 있습니다.
               </p>
             </div>
 

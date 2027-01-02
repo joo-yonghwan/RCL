@@ -187,7 +187,7 @@ async function requireCrew(req, res, next) {
 
 async function requireAdmin(req, res, next) {
   if (req.crewUser?.role !== 'admin') {
-    return res.status(403).json({ error: '크루장(Admin) 전용 기능입니다.' });
+    return res.status(403).json({ error: '관리자(Admin) 전용 기능입니다.' });
   }
   return next();
 }
@@ -770,7 +770,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
           role: 'admin',
           crewMember: true,
           approvalStatus: 'approved',
-          tagline: 'RCL 크루장 · 2027 시즌',
+          tagline: 'RCL 관리자 · 2027 시즌',
         };
         await userRef.set(patch, { merge: true });
         existing = { ...existing, ...patch };
@@ -836,7 +836,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
       initials: makeInitials(displayName),
       photoURL: picture || '',
       color: RIDER_COLORS[allUsersCount % RIDER_COLORS.length],
-      tagline: isFirstAdmin ? 'RCL 크루장 · 2027 시즌' : 'RCL 2027 크루원',
+      tagline: isFirstAdmin ? 'RCL 관리자 · 2027 시즌' : 'RCL 2027 크루원',
       role: isFirstAdmin ? 'admin' : 'member',
       crewMember: isFirstAdmin,
       approvalStatus: isFirstAdmin ? 'approved' : 'code_required',
@@ -845,6 +845,8 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
       shareWkg: false,
       autoPostStravaDescription: true,
       preferredViewMode: 'easy',
+      onboardingStep2Confirmed: false,
+      onboardingStep3SkippedNoCoRiders: false,
       goals2027: { distanceKm: 6000, elevationM: 70000 },
       lastSyncedAt: '미연동',
       cacheExpiresAt: '',
@@ -1012,7 +1014,7 @@ app.post('/api/invites/request-self', requireAuth, async (req, res) => {
 
     if (!mailResult.delivered) {
       return res.status(503).json({
-        error: mailResult.reason || '초대 코드 이메일 발송에 실패했습니다. 크루장에게 문의해 주세요.',
+        error: mailResult.reason || '초대 코드 이메일 발송에 실패했습니다. 관리자에게 문의해 주세요.',
       });
     }
 
@@ -1312,6 +1314,17 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
     }
     if (req.body.preferredViewMode === 'easy' || req.body.preferredViewMode === 'detailed') {
       updates.preferredViewMode = req.body.preferredViewMode;
+    }
+    if (typeof req.body.onboardingStep2Confirmed === 'boolean') {
+      updates.onboardingStep2Confirmed = req.body.onboardingStep2Confirmed;
+    }
+    if (typeof req.body.onboardingStep3SkippedNoCoRiders === 'boolean') {
+      updates.onboardingStep3SkippedNoCoRiders = req.body.onboardingStep3SkippedNoCoRiders;
+    }
+    if (req.body.onboardingCompleted === true) {
+      updates.onboardingCompletedAt = new Date().toISOString();
+    } else if (req.body.onboardingCompleted === false) {
+      updates.onboardingCompletedAt = '';
     }
     if (typeof req.body.tagline === 'string') updates.tagline = req.body.tagline.trim().slice(0, 100);
     if (Array.isArray(req.body.selectedCrewUids)) {
@@ -1660,6 +1673,7 @@ app.get('/api/strava/connect-url', requireAuth, requireCrew, (req, res) => {
   }
   const state = signState({
     uid: req.authUser.uid,
+    onboarding: req.query?.onboarding === '1',
     nonce: crypto.randomBytes(8).toString('hex'),
     ts: Date.now(),
   });
@@ -1677,10 +1691,12 @@ app.get('/api/strava/connect-url', requireAuth, requireCrew, (req, res) => {
 
 app.get('/api/strava/callback', async (req, res) => {
   const { code, state, error: oauthErr } = req.query;
-  if (oauthErr) {
-    return res.redirect(`/?tab=myride&strava=denied`);
-  }
   const parsed = verifyState(String(state || ''));
+  const isOnboarding = Boolean(parsed?.onboarding);
+  const baseRedirect = isOnboarding ? '/?tab=overview' : '/?tab=myride';
+  if (oauthErr) {
+    return res.redirect(`${baseRedirect}&strava=denied${isOnboarding ? '&onboarding=step1' : ''}`);
+  }
   if (!parsed || !code) {
     return res.redirect(`/?tab=myride&strava=invalid_state`);
   }
@@ -1723,10 +1739,12 @@ app.get('/api/strava/callback', async (req, res) => {
     await db.collection('users').doc(parsed.uid).set(callbackUserUpdates, { merge: true });
 
     await syncStravaForUid(parsed.uid, { forceTenureScan: true });
-    return res.redirect(`/?tab=myride&strava=connected`);
+    return res.redirect(
+      `${baseRedirect}&strava=connected${isOnboarding ? '&onboarding=step2' : ''}`
+    );
   } catch (err) {
     console.error('strava callback error:', err);
-    return res.redirect(`/?tab=myride&strava=error`);
+    return res.redirect(`${baseRedirect}&strava=error${isOnboarding ? '&onboarding=step1' : ''}`);
   }
 });
 

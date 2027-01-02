@@ -7,7 +7,9 @@ rules_version = '2';
 //   - /users/{uid}: PII-free approved crew profile (uid, displayName, initials,
 //     photoURL, color, tagline, role, crewMember, stravaConnected, shareInCrew,
 //     shareWkg, autoPostStravaDescription, preferredViewMode ['easy'|'detailed'],
-//     goals2027, goalsByYear, lastSyncedAt, cacheExpiresAt, createdAt).
+//     onboardingCompletedAt, onboardingStep2Confirmed,
+//     onboardingStep3SkippedNoCoRiders, goals2027, goalsByYear, lastSyncedAt,
+//     cacheExpiresAt, createdAt).
 //     Server-only writes via verified Express Admin SDK.
 //   - /userPrivateSettings/{uid}: Owner-only private sensor/biometric settings
 //     (ownerId: string [immutable, == uid], weightKg: number|null [20..250],

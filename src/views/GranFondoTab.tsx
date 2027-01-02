@@ -1051,7 +1051,7 @@ export function GranFondoTab({
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
-                  크루장 전용
+                  관리자 전용
                 </span>
                 <h3 className="text-base font-bold text-[var(--text-primary)] mt-1">
                   새 그란폰도 대회 추가

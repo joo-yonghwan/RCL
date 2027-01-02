@@ -24,15 +24,15 @@ export function LandingGate({
       aria-labelledby="rcl-landing-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md"
     >
-      <div className="w-full max-w-md rounded-3xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xl p-6 sm:p-7 space-y-5 text-center">
+      <div className="w-full max-w-md rounded-3xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xl p-5 sm:p-7 space-y-4 sm:space-y-5 text-center">
         {/* Brand Emblem */}
-        <div className="flex flex-col items-center gap-2.5">
+        <div className="flex flex-col items-center gap-1.5 sm:gap-2">
           <img
             src="/rcl-logo.png"
             alt="RCL"
-            className="w-16 h-16 rounded-2xl shadow-lg shadow-[#FC4C02]/30 object-contain"
+            className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl shadow-lg shadow-[#FC4C02]/30 object-contain"
           />
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide bg-[var(--brand-soft)] text-[var(--brand)]">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide bg-[var(--brand-soft)] text-[var(--brand)] mt-0.5">
             2027 SEASON · PRIVATE CREW
           </span>
           <h1
@@ -41,8 +41,13 @@ export function LandingGate({
           >
             RideCrew League
           </h1>
-          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            우리 크루의 2027 시즌 주행 거리·획득고도·그란폰도·엔진 성장을 한눈에 기록하고 비교하세요.
+          <p className="text-sm font-semibold text-[var(--brand)] tracking-tight leading-snug">
+            함께 달리고, 함께 성장하다.
+          </p>
+          <p className="text-[13px] sm:text-sm text-[var(--text-secondary)] leading-relaxed pt-0.5">
+            우리 크루의 2027 시즌 거리·목표·대회·컨디션을
+            <br />
+            한눈에 기록하고 비교하세요.
           </p>
         </div>
 
@@ -93,12 +98,13 @@ export function LandingGate({
         </div>
 
         {/* Invite code + Admin approval notice */}
-        <div className="rounded-xl bg-[var(--bg-page)]/80 border border-[var(--border-color)] px-3.5 py-2.5 flex items-start gap-2 text-left text-xs text-[var(--text-muted)]">
+        <div className="rounded-xl bg-[var(--bg-page)]/80 border border-[var(--border-color)] px-3.5 py-2.5 flex items-start gap-2 text-left text-xs text-[var(--text-muted)] leading-relaxed">
           <KeyRound className="w-4 h-4 shrink-0 text-[var(--brand)] mt-0.5" />
           <span>
-            비공개 크루 대시보드입니다. Google 로그인 후 본인 이메일로{' '}
-            <strong className="text-[var(--text-secondary)]">초대 코드</strong>를 받아 입력하고,{' '}
-            <strong className="text-[var(--text-secondary)]">크루장의 승인</strong>이 완료되면 입장하실 수 있습니다.
+            현재 <strong className="font-semibold text-[var(--text-secondary)]">최대 10명까지</strong>{' '}
+            참여할 수 있는 데모 버전입니다. Google 로그인 후{' '}
+            <strong className="font-semibold text-[var(--text-secondary)]">초대코드</strong> 입력 및{' '}
+            <strong className="font-semibold text-[var(--text-secondary)]">관리자 승인</strong>이 완료되면 입장 가능하며, 추후 인원을 점차 확대할 예정입니다.
           </span>
         </div>
       </div>

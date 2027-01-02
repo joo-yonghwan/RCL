@@ -159,6 +159,9 @@ export interface RiderProfile {
   shareWkg: boolean;
   autoPostStravaDescription?: boolean;
   preferredViewMode?: 'easy' | 'detailed';
+  onboardingCompletedAt?: string;
+  onboardingStep2Confirmed?: boolean;
+  onboardingStep3SkippedNoCoRiders?: boolean;
   createdAt?: string;
   lastSyncedAt: string;
   cacheExpiresAt: string;

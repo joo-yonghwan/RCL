@@ -279,7 +279,7 @@ export function FeedbackBoard({
 
                 {item.adminNote && (
                   <div className="rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)]">
-                    <span className="font-semibold text-[var(--brand)] mr-1.5">크루장 답변</span>
+                    <span className="font-semibold text-[var(--brand)] mr-1.5">관리자 답변</span>
                     {item.adminNote}
                   </div>
                 )}
@@ -327,7 +327,7 @@ export function FeedbackBoard({
                           type="text"
                           value={noteDraft}
                           onChange={(e) => setNoteDraft(e.target.value)}
-                          placeholder="크루장 코멘트 입력"
+                          placeholder="관리자 코멘트 입력"
                           className="flex-1 px-2.5 py-1 text-xs rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[var(--text-primary)]"
                         />
                         <button

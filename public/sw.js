@@ -1,4 +1,4 @@
-// RCL Service Worker v0.92.16b (no-store passthrough, zero stale asset caching)
+// RCL Service Worker v0.92.17b (no-store passthrough, zero stale asset caching)
 self.addEventListener('install', () => {
   self.skipWaiting();
 });

@@ -131,7 +131,7 @@ export function EasyCompareView({
           <button
             type="button"
             onClick={() => onSwitchToDetailed('rhythm')}
-            className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
+            className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 hover:bg-[var(--brand-soft)]/70 text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             <span>상세 차트 보기</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -245,7 +245,7 @@ export function EasyCompareView({
             <button
               type="button"
               onClick={() => onSwitchToDetailed('style')}
-              className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 hover:bg-[var(--brand-soft)]/70 text-[11px] font-bold text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <span>6축 DNA 상세 보기</span>
               <ArrowUpRight className="w-3.5 h-3.5" />

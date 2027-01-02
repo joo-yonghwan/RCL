@@ -124,6 +124,9 @@ export const api = {
     shareWkg?: boolean;
     autoPostStravaDescription?: boolean;
     preferredViewMode?: 'easy' | 'detailed';
+    onboardingCompleted?: boolean;
+    onboardingStep2Confirmed?: boolean;
+    onboardingStep3SkippedNoCoRiders?: boolean;
     tagline?: string;
     selectedCrewUids?: string[];
     stravaFriendUids?: string[];
@@ -216,8 +219,11 @@ export const api = {
       body: JSON.stringify({ status, adminNote }),
     }),
 
-  getStravaConnectUrl: () =>
-    apiRequest<{ url: string }>('/api/strava/connect-url', { method: 'GET' }),
+  getStravaConnectUrl: (onboarding?: boolean) =>
+    apiRequest<{ url: string }>(
+      onboarding ? '/api/strava/connect-url?onboarding=1' : '/api/strava/connect-url',
+      { method: 'GET' }
+    ),
 
   syncStrava: () => apiRequest<{ ok: boolean }>('/api/strava/sync', { method: 'POST' }),
 

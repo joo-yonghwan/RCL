@@ -28,10 +28,10 @@ function escapeHtml(val) {
 function formatSmtpError(err) {
   const raw = err instanceof Error ? err.message : String(err);
   if (raw.includes('534-5.7.9') || raw.includes('InvalidSecondFactor')) {
-    return 'Gmail 앱 비밀번호(16자리) 설정이 필요합니다. 크루장에게 문의해 주세요.';
+    return 'Gmail 앱 비밀번호(16자리) 설정이 필요합니다. 관리자에게 문의해 주세요.';
   }
   if (raw.includes('535-5.7.8') || raw.includes('BadCredentials')) {
-    return 'Gmail SMTP 인증에 실패했습니다. 크루장에게 문의해 주세요.';
+    return 'Gmail SMTP 인증에 실패했습니다. 관리자에게 문의해 주세요.';
   }
   return raw;
 }
@@ -53,7 +53,7 @@ export async function sendCrewInviteEmail({ toEmail, code, appUrl, expiresMinute
     ``,
     `[가입 절차]`,
     `1. RCL 화면에 위 초대 코드를 입력하고 가입 신청을 제출해 주세요.`,
-    `2. 크루장 승인 완료 후 바로 대시보드와 Strava 연동을 이용하실 수 있습니다.`,
+    `2. 관리자 승인 완료 후 바로 대시보드와 Strava 연동을 이용하실 수 있습니다.`,
   ].join('\n');
 
   const safeCode = escapeHtml(code);
@@ -64,7 +64,7 @@ export async function sendCrewInviteEmail({ toEmail, code, appUrl, expiresMinute
       <h2 style="margin: 14px 0 8px; font-size: 20px; font-weight: 800;">RideCrew League 초대 코드</h2>
       <p style="margin: 0 0 18px; font-size: 14px; color: #475569; line-height: 1.6;">
         아래 1회용 초대 코드를 RCL 가입 화면에 입력해 주세요.<br/>
-        코드 확인 후 <strong>크루장의 승인</strong>이 완료되면 바로 입장하실 수 있습니다.
+        코드 확인 후 <strong>관리자의 승인</strong>이 완료되면 바로 입장하실 수 있습니다.
       </p>
       <div style="background: #fff7ed; border: 1px solid #fdba74; border-radius: 12px; padding: 16px; text-align: center; margin-bottom: 18px;">
         <div style="font-size: 11px; color: #9a3412; font-weight: 700; margin-bottom: 4px;">1회용 초대 코드 (${expiresMinutes}분 유효)</div>
@@ -155,7 +155,7 @@ export async function sendAdminInviteNoticeEmail({
     `■ 발송 시각 (KST): ${issuedKst}`,
     `■ 승인 페이지: ${appUrl}/?tab=myride`,
     ``,
-    `신청자가 초대 코드를 입력하면 설정 > 크루장 전용 관리 > 가입 승인 대기 목록에 표시됩니다.`,
+    `신청자가 초대 코드를 입력하면 설정 > 관리자 전용 관리 > 가입 승인 대기 목록에 표시됩니다.`,
   ].join('\n');
 
   const safeNameHtml = escapeHtml(safeName);
@@ -234,7 +234,7 @@ export async function sendAdminApprovalRequestEmail({
     `■ 인증 완료 시각 (KST): ${verifiedKst}`,
     `■ 승인 페이지: ${appUrl}/?tab=myride`,
     ``,
-    `설정 > 크루장 전용 관리 > 가입 승인 대기 목록에서 승인 또는 보류를 처리하실 수 있습니다.`,
+    `설정 > 관리자 전용 관리 > 가입 승인 대기 목록에서 승인 또는 보류를 처리하실 수 있습니다.`,
   ].join('\n');
 
   const safeNameHtml = escapeHtml(safeName);
@@ -252,7 +252,7 @@ export async function sendAdminApprovalRequestEmail({
         <div><strong>인증 완료 시각:</strong> ${verifiedKst} (KST)</div>
       </div>
       <p style="margin: 0; font-size: 12px; color: #64748b; line-height: 1.5;">
-        <a href="${safeAppUrlHtml}/?tab=myride" style="color: #FC4C02; font-weight: 700;">설정 &gt; 크루장 전용 관리 &gt; 가입 승인 대기 목록</a>에서 바로 승인해 주세요.
+        <a href="${safeAppUrlHtml}/?tab=myride" style="color: #FC4C02; font-weight: 700;">설정 &gt; 관리자 전용 관리 &gt; 가입 승인 대기 목록</a>에서 바로 승인해 주세요.
       </p>
     </div>
   `;
