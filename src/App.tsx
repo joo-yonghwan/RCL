@@ -239,6 +239,7 @@ function buildEmptyRiderFromUserDoc(
     hasSavedGoalsByYear,
     shareInCrew: u.shareInCrew !== false,
     shareWkg: Boolean(u.shareWkg),
+    autoPostStravaDescription: u.autoPostStravaDescription !== false,
     createdAt:
       typeof u.createdAt === 'string' && u.createdAt
         ? u.createdAt
@@ -1595,6 +1596,7 @@ export function App() {
     history?: BiometricHistoryEntry[];
     shareInCrew: boolean;
     shareWkg: boolean;
+    autoPostStravaDescription?: boolean;
   }): Promise<{ resynced: boolean }> => {
     if (!(await ensureSignedInForWrite()) || !auth.currentUser) {
       return { resynced: false };
@@ -1607,6 +1609,9 @@ export function App() {
       history: payload.history,
       shareInCrew: payload.shareInCrew,
       shareWkg: payload.shareWkg,
+      ...(typeof payload.autoPostStravaDescription === 'boolean'
+        ? { autoPostStravaDescription: payload.autoPostStravaDescription }
+        : {}),
     });
     if (res.privateSettings) {
       setLiveMyPrivate(res.privateSettings);

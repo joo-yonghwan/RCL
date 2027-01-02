@@ -89,6 +89,7 @@ export const api = {
     goalsByYear?: Partial<Record<string, { distanceKm: number; elevationM: number }>>;
     shareInCrew?: boolean;
     shareWkg?: boolean;
+    autoPostStravaDescription?: boolean;
     tagline?: string;
     selectedCrewUids?: string[];
     stravaFriendUids?: string[];
@@ -111,6 +112,7 @@ export const api = {
     }>;
     shareInCrew?: boolean;
     shareWkg?: boolean;
+    autoPostStravaDescription?: boolean;
   }) =>
     apiRequest<{
       ok: boolean;

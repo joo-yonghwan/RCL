@@ -76,6 +76,7 @@ interface MyRideTabProps {
     history?: BiometricHistoryEntry[];
     shareInCrew: boolean;
     shareWkg: boolean;
+    autoPostStravaDescription?: boolean;
   }) => Promise<{ resynced: boolean } | void> | void;
   onManualSync: () => Promise<void> | void;
   onConnectStrava: () => Promise<void> | void;
@@ -201,6 +202,10 @@ export function MyRideTab({
   );
   const [shareInCrew, setShareInCrew] = useState(currentUser.shareInCrew);
   const [shareWkg, setShareWkg] = useState(currentUser.shareWkg);
+  const [autoPostStravaDesc, setAutoPostStravaDesc] = useState(
+    currentUser.autoPostStravaDescription !== false
+  );
+  const [stravaDescPreviewOpen, setStravaDescPreviewOpen] = useState(false);
   const [savingPrivate, setSavingPrivate] = useState(false);
 
   // Collapsible dated biometric history state (Option 1)
@@ -240,6 +245,7 @@ export function MyRideTab({
     setMaxHr(currentUser.privateSettings.maxHr?.toString() ?? '');
     setShareInCrew(currentUser.shareInCrew);
     setShareWkg(currentUser.shareWkg);
+    setAutoPostStravaDesc(currentUser.autoPostStravaDescription !== false);
   }, [
     currentUser.uid,
     currentUser.privateSettings.weightKg,
@@ -247,6 +253,7 @@ export function MyRideTab({
     currentUser.privateSettings.maxHr,
     currentUser.shareInCrew,
     currentUser.shareWkg,
+    currentUser.autoPostStravaDescription,
   ]);
 
   const sortedHistoryDesc = useMemo(() => {
@@ -298,6 +305,7 @@ export function MyRideTab({
         effectiveDate: todayKst,
         shareInCrew,
         shareWkg,
+        autoPostStravaDescription: autoPostStravaDesc,
       });
       if (res && res.resynced) {
         showNotice('신체·센서 설정 저장 및 날짜별 W/kg·IF 재집계가 완료되었습니다!');
@@ -354,6 +362,7 @@ export function MyRideTab({
         history: nextHistory,
         shareInCrew,
         shareWkg,
+        autoPostStravaDescription: autoPostStravaDesc,
       });
       setNewHistWeight('');
       setNewHistFtp('');
@@ -389,6 +398,7 @@ export function MyRideTab({
         history: nextHistory,
         shareInCrew,
         shareWkg,
+        autoPostStravaDescription: autoPostStravaDesc,
       });
       showNotice(
         res && res.resynced
@@ -977,6 +987,47 @@ export function MyRideTab({
                 className="w-4 h-4 accent-[#FC4C02]"
               />
             </label>
+
+            <div className="rounded-xl bg-[var(--bg-subtle)] overflow-hidden">
+              <label className="flex items-center justify-between gap-2 p-2.5 cursor-pointer">
+                <div>
+                  <div className="font-semibold text-[var(--text-primary)]">
+                    스트라바 활동 설명에 RCL 요약 자동 추가
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    새 라이딩 업로드 시 기존 설명 아래에 RCL 요약을 덧붙입니다 · 체중·W/kg·FTP 미포함 · 중복 방지 적용
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={autoPostStravaDesc}
+                  onChange={(e) => setAutoPostStravaDesc(e.target.checked)}
+                  className="w-4 h-4 accent-[#FC4C02] shrink-0"
+                />
+              </label>
+              <div className="px-2.5 pb-2.5">
+                <button
+                  type="button"
+                  onClick={() => setStravaDescPreviewOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                >
+                  <span>{stravaDescPreviewOpen ? '요약 문구 미리보기 닫기' : '요약 문구 미리보기'}</span>
+                </button>
+                {stravaDescPreviewOpen && (
+                  <pre className="mt-2 p-2.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] text-[11px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words font-sans">
+{`──────────────
+🚴 RCL · RideCrew League ${seasonYear}
+📊 시즌 누적: 1,240km (21%) · ↑14,800m (21%)
+🎯 성공 가능성: 거리 72% · 고도 65% · 에딩턴 E58
+🔥 오늘 성향: 업힐밀도 12.4m/km · 휴식 14% · VI 1.09 (밸런스형)
+⚡ 퍼포먼스: IF 0.82 (템포) · EF 1.48 (효율 상승 ▲)
+🍖 소모 에너지: 1,620kcal (🍲 국밥 2.5그릇 · 🍗 치킨 0.9마리)
+📈 모멘텀: 최근 4주 1.24x (급상승)
+👉 https://rcl2027.cloud.run`}
+                  </pre>
+                )}
+              </div>
+            </div>
           </div>
 
           <button

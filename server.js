@@ -16,6 +16,11 @@ import {
   computeContinuousCyclingTenure,
   matchGranFondoRaceResults,
 } from './server/stravaAggregator.js';
+import {
+  appendRclSummaryToDescription,
+  formatRclStravaSummary,
+  hasRclSummary,
+} from './server/stravaDescription.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -741,7 +746,8 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
             stravaReauthReason = 'token_revoked';
           } else if (
             !tokScope.includes('profile:read_all') ||
-            !tokScope.includes('activity:read_all')
+            !tokScope.includes('activity:read_all') ||
+            (existing.autoPostStravaDescription !== false && !tokScope.includes('activity:write'))
           ) {
             needsStravaReauth = true;
             stravaReauthReason = 'scope_upgrade';
@@ -782,6 +788,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
       stravaConnected: false,
       shareInCrew: true,
       shareWkg: false,
+      autoPostStravaDescription: true,
       goals2027: { distanceKm: 6000, elevationM: 70000 },
       lastSyncedAt: '미연동',
       cacheExpiresAt: '',
@@ -1139,6 +1146,9 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
 
     if (typeof req.body.shareInCrew === 'boolean') updates.shareInCrew = req.body.shareInCrew;
     if (typeof req.body.shareWkg === 'boolean') updates.shareWkg = req.body.shareWkg;
+    if (typeof req.body.autoPostStravaDescription === 'boolean') {
+      updates.autoPostStravaDescription = req.body.autoPostStravaDescription;
+    }
     if (typeof req.body.tagline === 'string') updates.tagline = req.body.tagline.trim().slice(0, 100);
     if (Array.isArray(req.body.selectedCrewUids)) {
       const cleaned = Array.from(
@@ -1261,6 +1271,9 @@ app.put('/api/me/private-settings', requireAuth, requireCrew, async (req, res) =
     const userPatch = {};
     if (typeof req.body?.shareInCrew === 'boolean') userPatch.shareInCrew = req.body.shareInCrew;
     if (typeof req.body?.shareWkg === 'boolean') userPatch.shareWkg = req.body.shareWkg;
+    if (typeof req.body?.autoPostStravaDescription === 'boolean') {
+      userPatch.autoPostStravaDescription = req.body.autoPostStravaDescription;
+    }
     if (Object.keys(userPatch).length > 0) {
       await db.collection('users').doc(uid).set(userPatch, { merge: true });
     }
@@ -1489,7 +1502,7 @@ app.get('/api/strava/connect-url', requireAuth, requireCrew, (req, res) => {
     response_type: 'code',
     redirect_uri: redirectUri,
     approval_prompt: 'force',
-    scope: 'read,profile:read_all,activity:read_all',
+    scope: 'read,profile:read_all,activity:read_all,activity:write',
     state,
   });
   return res.json({ url: `https://www.strava.com/oauth/authorize?${params.toString()}` });
@@ -1528,7 +1541,7 @@ app.get('/api/strava/callback', async (req, res) => {
       accessToken: tokenRes.access_token,
       refreshToken: tokenRes.refresh_token,
       expiresAt: Number(tokenRes.expires_at),
-      scope: String(req.query.scope || 'read,profile:read_all,activity:read_all'),
+      scope: String(req.query.scope || 'read,profile:read_all,activity:read_all,activity:write'),
       needsReauth: false,
       lastAuthError: '',
       updatedAt: new Date().toISOString(),
@@ -1638,28 +1651,117 @@ app.get('/api/strava/webhook', (req, res) => {
   return res.status(403).json({ error: 'Invalid verify token' });
 });
 
-app.post('/api/strava/webhook', async (req, res) => {
+async function maybeAppendRclDescriptionToActivity(uid, activityId) {
+  if (!uid || !activityId) return;
   try {
-    const { object_type, aspect_type, owner_id, updates } = req.body || {};
-    if (owner_id) {
+    const [userSnap, tokSnap] = await Promise.all([
+      db.collection('users').doc(uid).get(),
+      db.collection('stravaTokens').doc(uid).get(),
+    ]);
+    if (!userSnap.exists || !tokSnap.exists) return;
+    const userData = userSnap.data() || {};
+    if (userData.autoPostStravaDescription === false) return;
+
+    const tokData = tokSnap.data() || {};
+    const tokScope = String(tokData.scope || '');
+    if (!tokScope.includes('activity:write')) {
+      console.log(`skip rcl strava desc (${uid}/${activityId}): missing activity:write scope`);
+      return;
+    }
+
+    const accessToken = await refreshStravaTokenIfNeeded(uid, tokData);
+    const detailResp = await fetch(
+      `https://www.strava.com/api/v3/activities/${encodeURIComponent(String(activityId))}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!detailResp.ok) {
+      console.warn(`strava activity fetch failed (${uid}/${activityId}): ${detailResp.status}`);
+      return;
+    }
+    const activity = await detailResp.json();
+    const actType = String(activity?.sport_type || activity?.type || '');
+    const isRide = ['Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide'].includes(actType);
+    if (!isRide) return;
+
+    if (hasRclSummary(activity?.description)) {
+      return;
+    }
+
+    const startIso = String(activity?.start_date_local || activity?.start_date || '');
+    const parsedYear = Number(startIso.slice(0, 4));
+    const kstYear = new Date(Date.now() + 9 * 3600 * 1000).getUTCFullYear();
+    const seasonYear = Number.isFinite(parsedYear) && parsedYear >= 2025 && parsedYear <= 2030 ? parsedYear : kstYear;
+
+    const [summarySnap, privSnap] = await Promise.all([
+      db.collection('seasonSummaries').doc(`${seasonYear}_${uid}`).get(),
+      db.collection('userPrivateSettings').doc(uid).get(),
+    ]);
+    const summary = summarySnap.exists ? summarySnap.data() : null;
+    const privateSettings = privSnap.exists ? privSnap.data() : null;
+
+    const goalsByYear = userData.goalsByYear && typeof userData.goalsByYear === 'object' ? userData.goalsByYear : {};
+    const userGoals = goalsByYear[String(seasonYear)] || userData.goals2027 || null;
+
+    const summaryBlock = formatRclStravaSummary({
+      seasonYear,
+      activity,
+      summary,
+      userGoals,
+      privateSettings,
+    });
+    const nextDescription = appendRclSummaryToDescription(activity?.description, summaryBlock);
+    if (!nextDescription) return;
+
+    const putResp = await fetch(
+      `https://www.strava.com/api/v3/activities/${encodeURIComponent(String(activityId))}`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ description: nextDescription }),
+      }
+    );
+    if (!putResp.ok) {
+      const errText = await putResp.text().catch(() => '');
+      console.warn(
+        `strava activity update failed (${uid}/${activityId}): ${putResp.status} ${errText.slice(0, 200)}`
+      );
+      return;
+    }
+    console.log(`appended RCL summary to Strava activity ${activityId} for uid ${uid}`);
+  } catch (err) {
+    console.error(`maybeAppendRclDescriptionToActivity error (${uid}/${activityId}):`, err instanceof Error ? err.message : err);
+  }
+}
+
+app.post('/api/strava/webhook', (req, res) => {
+  const { object_type, aspect_type, object_id, owner_id, updates } = req.body || {};
+  res.status(200).json({ received: true });
+
+  if (!owner_id) return;
+  (async () => {
+    try {
       const tokenSnap = await db
         .collection('stravaTokens')
         .where('athleteId', '==', String(owner_id))
         .limit(1)
         .get();
-      if (!tokenSnap.empty) {
-        const uid = tokenSnap.docs[0].id;
-        if (object_type === 'athlete' && updates?.authorized === 'false') {
-          await purgeUserStravaData(uid);
-        } else if (object_type === 'activity' && ['create', 'update', 'delete'].includes(aspect_type)) {
-          await syncStravaForUid(uid);
+      if (tokenSnap.empty) return;
+      const uid = tokenSnap.docs[0].id;
+      if (object_type === 'athlete' && updates?.authorized === 'false') {
+        await purgeUserStravaData(uid);
+      } else if (object_type === 'activity' && ['create', 'update', 'delete'].includes(aspect_type)) {
+        await syncStravaForUid(uid);
+        if (aspect_type === 'create' && object_id) {
+          await maybeAppendRclDescriptionToActivity(uid, object_id);
         }
       }
+    } catch (err) {
+      console.error('strava webhook processing error:', err);
     }
-  } catch (err) {
-    console.error('strava webhook processing error:', err);
-  }
-  return res.status(200).json({ received: true });
+  })();
 });
 
 // ---------- App Runtime Update & Force-Logout Policy ----------
