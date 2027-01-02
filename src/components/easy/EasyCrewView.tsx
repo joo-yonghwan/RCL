@@ -263,9 +263,9 @@ export function EasyCrewView({
           <button
             type="button"
             onClick={onSwitchToDetailed}
-            className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 hover:bg-[var(--brand-soft)]/70 text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 hover:bg-[var(--brand-soft)]/70 text-[11px] font-bold text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
-            <span>상세 프로필 보기</span>
+            <span>상세 보기</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>

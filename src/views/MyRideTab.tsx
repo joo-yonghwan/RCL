@@ -635,34 +635,36 @@ export function MyRideTab({
               </div>
             </div>
 
-            {signedInUser && onEnterPreview && (
-              <button
-                type="button"
-                onClick={onEnterPreview}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <span>미리보기</span>
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {signedInUser && onEnterPreview && (
+                <button
+                  type="button"
+                  onClick={onEnterPreview}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <span>미리보기</span>
+                </button>
+              )}
 
-            {signedInUser && onSignOut ? (
-              <button
-                type="button"
-                onClick={onSignOut}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-rose-500/50 hover:text-rose-500 text-xs font-bold text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>로그아웃</span>
-              </button>
-            ) : !signedInUser && onSignIn ? (
-              <button
-                type="button"
-                onClick={onSignIn}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <span>Google 로그인</span>
-              </button>
-            ) : null}
+              {signedInUser && onSignOut ? (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-rose-500/50 hover:text-rose-500 text-xs font-bold text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>로그아웃</span>
+                </button>
+              ) : !signedInUser && onSignIn ? (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <span>Google 로그인</span>
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       </section>
