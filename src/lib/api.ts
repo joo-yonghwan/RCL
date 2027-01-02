@@ -90,6 +90,7 @@ export const api = {
     shareInCrew?: boolean;
     shareWkg?: boolean;
     autoPostStravaDescription?: boolean;
+    preferredViewMode?: 'easy' | 'detailed';
     tagline?: string;
     selectedCrewUids?: string[];
     stravaFriendUids?: string[];

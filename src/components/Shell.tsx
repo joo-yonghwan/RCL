@@ -18,6 +18,8 @@ import {
   Users,
 } from 'lucide-react';
 import type { SeasonYear, TabId, ThemeMode } from '../types';
+import { TAB_LABELS_BY_MODE, type ViewMode } from '../types/viewMode';
+import { ViewModeToggle } from './ViewModeToggle';
 
 const SEASON_OPTIONS: SeasonYear[] = [2027, 2026, 2025];
 const PULL_THRESHOLD_PX = 54;
@@ -28,6 +30,8 @@ interface ShellProps {
   onChangeTab: (tab: TabId) => void;
   seasonYear: SeasonYear;
   onChangeSeasonYear: (year: SeasonYear) => void;
+  viewMode: ViewMode;
+  onChangeViewMode: (mode: ViewMode) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenGlossary: () => void;
@@ -42,12 +46,12 @@ interface ShellProps {
   children: ReactNode;
 }
 
-const TABS: { id: TabId; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: '오버뷰', shortLabel: '오버뷰', icon: LayoutDashboard },
-  { id: 'granfondo', label: '그란폰도', shortLabel: '그란폰도', icon: Flag },
-  { id: 'compare', label: '비교·리듬', shortLabel: '비교·리듬', icon: BarChart3 },
-  { id: 'engine', label: '엔진', shortLabel: '엔진', icon: Activity },
-  { id: 'crew', label: '내 크루', shortLabel: '내 크루', icon: Users },
+const TABS: { id: Exclude<TabId, 'myride'>; icon: typeof LayoutDashboard }[] = [
+  { id: 'overview', icon: LayoutDashboard },
+  { id: 'granfondo', icon: Flag },
+  { id: 'compare', icon: BarChart3 },
+  { id: 'engine', icon: Activity },
+  { id: 'crew', icon: Users },
 ];
 
 export function Shell({
@@ -55,6 +59,8 @@ export function Shell({
   onChangeTab,
   seasonYear,
   onChangeSeasonYear,
+  viewMode,
+  onChangeViewMode,
   theme,
   onToggleTheme,
   onOpenGlossary,
@@ -284,8 +290,8 @@ export function Shell({
 
       {/* Sticky GNB */}
       <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] border-b border-[var(--border-color)] bg-[var(--bg-card)]">
-        <div className="max-w-7xl mx-auto h-14 px-3 sm:px-5 flex items-center justify-between gap-2">
-          {/* Left: Boxed RCL + Full Name (RideCrew League) + High-Contrast Slow-Blinking Season Switcher */}
+        <div className="max-w-7xl mx-auto h-14 px-2.5 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-2">
+          {/* Left: Boxed RCL + Brand Name + Compact Slow-Blinking Season Switcher */}
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
             <button
               type="button"
@@ -299,7 +305,8 @@ export function Shell({
               />
               <div className="text-left leading-tight shrink-0">
                 <div className="text-[11px] sm:text-sm font-extrabold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
-                  RideCrew League
+                  <span className="min-[390px]:hidden">RCL</span>
+                  <span className="hidden min-[390px]:inline">RideCrew League</span>
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] hidden sm:block truncate">
                   동기화 {formatLocalSyncTime(lastSyncedLabel)}
@@ -315,10 +322,11 @@ export function Shell({
                 aria-expanded={seasonMenuOpen}
                 title="클릭하여 2025 / 2026 / 2027 시즌 전환"
                 aria-label={`현재 ${seasonYear} 시즌, 클릭하여 연도 전환`}
-                className="rcl-slow-blink inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-extrabold px-2 sm:px-2.5 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54400] text-white border border-white/25 shadow-sm transition-colors shrink-0 cursor-pointer num whitespace-nowrap"
+                className="rcl-slow-blink inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-extrabold px-1.5 sm:px-2.5 py-1 rounded-lg bg-[#FC4C02] hover:bg-[#e54400] text-white border border-white/25 shadow-sm transition-colors shrink-0 cursor-pointer num whitespace-nowrap"
               >
                 <Calendar className="w-3 h-3 hidden sm:inline shrink-0" />
-                <span>{seasonYear}</span>
+                <span className="sm:hidden">{String(seasonYear).slice(2)}년</span>
+                <span className="hidden sm:inline">{seasonYear}</span>
                 <ChevronDown
                   className={`w-3 h-3 shrink-0 transition-transform ${
                     seasonMenuOpen ? 'rotate-180' : ''
@@ -367,32 +375,33 @@ export function Shell({
             {TABS.map((t) => {
               const Icon = t.icon;
               const active = activeTab === t.id;
+              const tabText = TAB_LABELS_BY_MODE[viewMode][t.id].label;
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => onChangeTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-2 rounded-xl text-xs xl:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     active
                       ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
-                  <span>{t.label}</span>
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{tabText}</span>
                 </button>
               );
             })}
           </nav>
 
-          {/* Right: Theme Toggle, Feedback, Glossary, Auth */}
+          {/* Right: Theme (sm+), Feedback, Glossary (detailed only), [간편|상세] Switch, Settings */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
               title={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
-              className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 text-amber-400" />
@@ -406,7 +415,7 @@ export function Shell({
               onClick={onOpenFeedback}
               aria-label="RCL 개선 요청 & 칭찬하기"
               title="RCL 개선 요청 & 칭찬하기"
-              className="relative inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="relative inline-flex items-center justify-center gap-1 w-[30px] h-[30px] sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <MessageSquarePlus className="w-4 h-4 text-[var(--brand)]" />
               <span className="hidden xl:inline">개선·칭찬</span>
@@ -417,16 +426,20 @@ export function Shell({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenGlossary}
-              aria-label="지표 사전 열기"
-              title="전체 지표 사전"
-              className="inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
-            >
-              <BookOpen className="w-4 h-4 text-[var(--accent-blue)]" />
-              <span className="hidden xl:inline">지표사전</span>
-            </button>
+            {viewMode === 'detailed' && (
+              <button
+                type="button"
+                onClick={onOpenGlossary}
+                aria-label="지표 사전 열기"
+                title="전체 지표 사전"
+                className="inline-flex items-center justify-center gap-1 w-[30px] h-[30px] sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4 text-[var(--accent-blue)]" />
+                <span className="hidden xl:inline">지표사전</span>
+              </button>
+            )}
+
+            <ViewModeToggle viewMode={viewMode} onChange={onChangeViewMode} size="header" />
 
             <button
               type="button"
@@ -437,7 +450,7 @@ export function Shell({
               title={
                 pendingApprovalCount > 0 ? `설정 · 가입 승인 대기 ${pendingApprovalCount}명` : '설정'
               }
-              className={`relative inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              className={`relative inline-flex items-center justify-center gap-1 w-[30px] h-[30px] sm:w-auto sm:h-9 sm:px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'myride'
                   ? 'border-[#FC4C02] bg-[#FC4C02] text-white'
                   : 'border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[var(--text-primary)]'
@@ -495,6 +508,7 @@ export function Shell({
           {TABS.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
+            const shortText = TAB_LABELS_BY_MODE[viewMode][t.id].shortLabel;
             return (
               <button
                 key={t.id}
@@ -511,7 +525,7 @@ export function Shell({
                 >
                   <Icon className="w-4 h-4" />
                 </span>
-                <span className="leading-none whitespace-nowrap">{t.shortLabel}</span>
+                <span className="leading-none whitespace-nowrap">{shortText}</span>
               </button>
             );
           })}

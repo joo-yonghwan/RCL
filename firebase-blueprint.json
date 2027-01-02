@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Approved crew member public profile, goals, and Strava connection metadata.",
+      "description": "Approved crew member public profile, goals, view mode preference, and Strava connection metadata.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
@@ -16,7 +16,10 @@
         "stravaConnected": { "type": "boolean" },
         "shareInCrew": { "type": "boolean" },
         "shareWkg": { "type": "boolean" },
+        "autoPostStravaDescription": { "type": "boolean" },
+        "preferredViewMode": { "type": "string", "enum": ["easy", "detailed"] },
         "goals2027": { "type": "object" },
+        "goalsByYear": { "type": "object" },
         "lastSyncedAt": { "type": "string", "maxLength": 64 },
         "cacheExpiresAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "maxLength": 64 }
@@ -32,6 +35,9 @@
         "weightKg": { "type": "number" },
         "ftpWatts": { "type": "number" },
         "maxHr": { "type": "number" },
+        "history": { "type": "array" },
+        "stravaProfileWeightKg": { "type": "number" },
+        "stravaProfileFtpWatts": { "type": "number" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["ownerId", "updatedAt"]
@@ -68,7 +74,7 @@
     },
     "SeasonSummary": {
       "title": "SeasonSummary",
-      "description": "Server-aggregated 2027 time-series and derived riding metrics without raw GPS.",
+      "description": "Server-aggregated 2025-2027 time-series and derived riding metrics without raw GPS.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
@@ -76,9 +82,11 @@
         "totals": { "type": "object" },
         "rhythm": { "type": "object" },
         "sensor": { "type": "object" },
+        "indoorOutdoor": { "type": "object" },
         "monthly": { "type": "array" },
         "weekly": { "type": "array" },
         "daily": { "type": "array" },
+        "rideSessions": { "type": "array" },
         "syncedAt": { "type": "string", "maxLength": 64 },
         "cacheExpiresAt": { "type": "string", "maxLength": 64 }
       },
@@ -140,7 +148,7 @@
         "id": { "type": "string", "maxLength": 80 },
         "uid": { "type": "string", "maxLength": 128 },
         "authorName": { "type": "string", "maxLength": 60 },
-        "category": { "type": "string", "enum": ["metric", "granfondo", "ui", "other"] },
+        "category": { "type": "string", "enum": ["praise", "metric", "granfondo", "ui", "other"] },
         "title": { "type": "string", "maxLength": 120 },
         "description": { "type": "string", "maxLength": 1000 },
         "status": { "type": "string", "enum": ["received", "reviewing", "in_progress", "completed"] },
@@ -149,6 +157,18 @@
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "uid", "authorName", "category", "title", "description", "status", "upvoterUids", "createdAt"]
+    },
+    "AppRuntimeConfig": {
+      "title": "AppRuntimeConfig",
+      "description": "Server-managed 3-tier update and force-logout runtime policy.",
+      "type": "object",
+      "properties": {
+        "minSupportedVersion": { "type": "string", "maxLength": 32 },
+        "forceLogoutBefore": { "type": "string", "maxLength": 40 },
+        "updateNotice": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      }
     }
   },
   "firestore": {
@@ -158,7 +178,7 @@
     },
     "/userPrivateSettings/{uid}": {
       "schema": "UserPrivateSettings",
-      "description": "Owner-only private biometric settings (weightKg, ftpWatts, maxHr)"
+      "description": "Owner-only private biometric settings (weightKg, ftpWatts, maxHr, history, stravaProfileWeightKg, stravaProfileFtpWatts)"
     },
     "/stravaTokens/{uid}": {
       "schema": "StravaToken",
@@ -170,7 +190,7 @@
     },
     "/seasonSummaries/{summaryId}": {
       "schema": "SeasonSummary",
-      "description": "Server-aggregated 2027 riding summaries (doc id: 2027_{uid})"
+      "description": "Server-aggregated 2025-2027 riding summaries (doc id: {year}_{uid})"
     },
     "/granFondos/{eventId}": {
       "schema": "GranFondoEvent",
@@ -187,6 +207,10 @@
     "/featureRequests/{requestId}": {
       "schema": "FeatureRequest",
       "description": "Crew app improvement requests, upvotes, and admin statuses"
+    },
+    "/appConfig/{docId}": {
+      "schema": "AppRuntimeConfig",
+      "description": "Server-only runtime update & force-logout policy (doc id: runtime)"
     }
   }
 }

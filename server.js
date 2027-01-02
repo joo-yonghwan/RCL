@@ -789,6 +789,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
       shareInCrew: true,
       shareWkg: false,
       autoPostStravaDescription: true,
+      preferredViewMode: 'easy',
       goals2027: { distanceKm: 6000, elevationM: 70000 },
       lastSyncedAt: '미연동',
       cacheExpiresAt: '',
@@ -946,12 +947,16 @@ app.post('/api/invites/redeem', requireAuth, async (req, res) => {
       usedAt: nowIso,
     });
     // Code verification moves user to pending_approval (Admin must approve before crewMember=true!)
+    const existingUserDoc = userSnap.exists ? userSnap.data() || {} : {};
     batch.set(
       db.collection('users').doc(uid),
       {
         crewMember: false,
         approvalStatus: 'pending_approval',
         codeVerifiedAt: nowIso,
+        ...(!existingUserDoc.preferredViewMode && !existingUserDoc.crewMember
+          ? { preferredViewMode: 'easy' }
+          : {}),
       },
       { merge: true }
     );
@@ -1148,6 +1153,9 @@ app.put('/api/me/profile', requireAuth, requireCrew, async (req, res) => {
     if (typeof req.body.shareWkg === 'boolean') updates.shareWkg = req.body.shareWkg;
     if (typeof req.body.autoPostStravaDescription === 'boolean') {
       updates.autoPostStravaDescription = req.body.autoPostStravaDescription;
+    }
+    if (req.body.preferredViewMode === 'easy' || req.body.preferredViewMode === 'detailed') {
+      updates.preferredViewMode = req.body.preferredViewMode;
     }
     if (typeof req.body.tagline === 'string') updates.tagline = req.body.tagline.trim().slice(0, 100);
     if (Array.isArray(req.body.selectedCrewUids)) {
@@ -1705,12 +1713,14 @@ async function maybeAppendRclDescriptionToActivity(uid, activityId) {
     const goalsByYear = userData.goalsByYear && typeof userData.goalsByYear === 'object' ? userData.goalsByYear : {};
     const userGoals = goalsByYear[String(seasonYear)] || userData.goals2027 || null;
 
+    const effectiveViewMode = userData.preferredViewMode === 'easy' ? 'easy' : 'detailed';
     const summaryBlock = formatRclStravaSummary({
       seasonYear,
       activity,
       summary,
       userGoals,
       privateSettings,
+      viewMode: effectiveViewMode,
     });
     const nextDescription = appendRclSummaryToDescription(activity?.description, summaryBlock);
     if (!nextDescription) return;

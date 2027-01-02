@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   collection,
@@ -12,6 +12,11 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { ExternalLink, LogIn, X } from 'lucide-react';
+import { EasyCompareView } from './components/easy/EasyCompareView';
+import { EasyCrewView } from './components/easy/EasyCrewView';
+import { EasyEngineView } from './components/easy/EasyEngineView';
+import { EasyGranFondoView } from './components/easy/EasyGranFondoView';
+import { EasyOverviewView } from './components/easy/EasyOverviewView';
 import { FeedbackDrawer } from './components/FeedbackDrawer';
 import { GlossaryDrawer } from './components/GlossaryDrawer';
 import { HomeScreenGuideModal } from './components/HomeScreenGuideModal';
@@ -22,6 +27,7 @@ import { MetricInfoModal } from './components/MetricInfoModal';
 import { NoticeModal } from './components/NoticeModal';
 import { Shell } from './components/Shell';
 import { StravaPromptModal } from './components/StravaPromptModal';
+import { ViewModeBanner } from './components/ViewModeBanner';
 import {
   LATEST_NOTICE,
   dismissNoticeForever,
@@ -29,12 +35,24 @@ import {
   shouldShowNoticePopup,
 } from './data/notices';
 import { useHomeScreenInstall } from './hooks/useHomeScreenInstall';
+import {
+  getStoredViewMode,
+  isValidViewMode,
+  isViewModeBannerDismissed,
+  setStoredViewMode,
+  setViewModeBannerDismissed,
+  type ViewMode,
+} from './types/viewMode';
 import { normalizeCrewOrderAndColors } from './utils/riderColors';
 import { scrollToPageTop } from './utils/scrollTop';
 
 const LIVE_MVP_URL = 'https://rcl2027.cloud.run';
+const IS_DEV_STAGING_HOST =
+  typeof window !== 'undefined' && window.location.hostname.startsWith('dev---');
 const IS_PREVIEW_HOST =
-  typeof window !== 'undefined' && window.location.hostname.endsWith('.run.app');
+  typeof window !== 'undefined' &&
+  window.location.hostname.endsWith('.run.app') &&
+  !IS_DEV_STAGING_HOST;
 const IDLE_OVERVIEW_RESET_MS = 30 * 60 * 1000; // 30 minutes of inactivity resets back to Overview
 const LAST_ACTIVE_STORAGE_KEY = 'rcl.lastActiveAt';
 import {
@@ -61,7 +79,9 @@ import {
   clearEphemeralClientState,
   clearLastLoginAt,
   compareVersions,
+  DEFAULT_FORCE_LOGOUT_NOTICE,
   getLastLoginAt,
+  recordFreshLoginAfterPolicy,
   recordLastLoginAt,
   runClientStorageMigration,
   type AppRuntimePolicy,
@@ -85,9 +105,6 @@ import type {
   ThemeMode,
   UserRole,
 } from './types';
-import { CompareRhythmTab } from './views/CompareRhythmTab';
-import { EngineTab } from './views/EngineTab';
-import { GranFondoTab } from './views/GranFondoTab';
 import { computeVerifiedCoRideCount, type CoRideRiderInput } from './utils/coRiding';
 import {
   computeDefaultTop5Crew,
@@ -96,7 +113,20 @@ import {
   MyCrewTab,
 } from './views/MyCrewTab';
 import { MyRideTab } from './views/MyRideTab';
-import { OverviewTab } from './views/OverviewTab';
+
+// Lazy-load ECharts-heavy Detailed views so Easy mode launches with zero ECharts bundle overhead
+const OverviewTab = lazy(() =>
+  import('./views/OverviewTab').then((m) => ({ default: m.OverviewTab }))
+);
+const GranFondoTab = lazy(() =>
+  import('./views/GranFondoTab').then((m) => ({ default: m.GranFondoTab }))
+);
+const CompareRhythmTab = lazy(() =>
+  import('./views/CompareRhythmTab').then((m) => ({ default: m.CompareRhythmTab }))
+);
+const EngineTab = lazy(() =>
+  import('./views/EngineTab').then((m) => ({ default: m.EngineTab }))
+);
 
 function getThemeStorageKey(): string {
   if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches) {
@@ -241,6 +271,7 @@ function buildEmptyRiderFromUserDoc(
     shareInCrew: u.shareInCrew !== false,
     shareWkg: Boolean(u.shareWkg),
     autoPostStravaDescription: u.autoPostStravaDescription !== false,
+    preferredViewMode: isValidViewMode(u.preferredViewMode) ? u.preferredViewMode : undefined,
     createdAt:
       typeof u.createdAt === 'string' && u.createdAt
         ? u.createdAt
@@ -414,7 +445,16 @@ export function App() {
   const [authBanner, setAuthBanner] = useState<{
     message: string;
     externalUrl?: string;
+    persistent?: boolean;
   } | null>(null);
+
+  // View Mode State (Easy vs Detailed)
+  const [explicitViewMode, setExplicitViewMode] = useState<ViewMode | null>(getStoredViewMode);
+  const [viewModeBannerDismissed, setViewModeBannerDismissedState] = useState<boolean>(
+    isViewModeBannerDismissed
+  );
+  const [viewModeToast, setViewModeToast] = useState<string>('');
+  const viewModeToastTimerRef = useRef<number | null>(null);
 
   // Notice Layer Popup State (Landing Gate + Approved Overview)
   const [noticeClosedOnGate, setNoticeClosedOnGate] = useState(false);
@@ -463,6 +503,53 @@ export function App() {
   const showInviteGate = Boolean(!IS_PREVIEW_HOST && fbUser && needsInvite && !previewMode);
   const isGateLocked = showLandingGate || showInviteGate;
 
+  // Priority: 1) Explicit saved preference (server synced or localStorage) -> 2) Existing live crew ('detailed') -> 3) Preview/New user ('easy')
+  const viewMode: ViewMode = explicitViewMode ?? (isLiveMode ? 'detailed' : 'easy');
+
+  const handleChangeViewMode = useCallback(
+    (nextMode: ViewMode) => {
+      setExplicitViewMode(nextMode);
+      setStoredViewMode(nextMode);
+      if (viewModeToastTimerRef.current) {
+        window.clearTimeout(viewModeToastTimerRef.current);
+      }
+      setViewModeToast(
+        nextMode === 'easy'
+          ? '✨ 간편 보기로 전환했어요. 언제든 상단에서 상세 보기로 바꿀 수 있어요.'
+          : '📊 상세 보기로 전환했어요. 모든 파워·심박·DNA 지표를 확인하세요.'
+      );
+      viewModeToastTimerRef.current = window.setTimeout(() => {
+        setViewModeToast('');
+        viewModeToastTimerRef.current = null;
+      }, 2200);
+
+      if (!IS_PREVIEW_HOST && fbUser && isCrewApproved) {
+        api.updateProfile({ preferredViewMode: nextMode }).catch(() => {});
+      }
+    },
+    [fbUser, isCrewApproved]
+  );
+
+  const handleDismissViewModeBanner = useCallback(() => {
+    setViewModeBannerDismissedState(true);
+    setViewModeBannerDismissed(true);
+  }, []);
+
+  const handleExpandViewModeBanner = useCallback(() => {
+    setViewModeBannerDismissedState(false);
+    setViewModeBannerDismissed(false);
+  }, []);
+
+  // Keep cross-device preferredViewMode synced when Firestore liveUserDocs updates
+  useEffect(() => {
+    if (!fbUser || !isCrewApproved) return;
+    const remoteMode = liveUserDocs[fbUser.uid]?.preferredViewMode;
+    if (isValidViewMode(remoteMode)) {
+      setExplicitViewMode(remoteMode);
+      setStoredViewMode(remoteMode);
+    }
+  }, [fbUser, isCrewApproved, liveUserDocs]);
+
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
@@ -505,7 +592,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!authBanner || authBanner.externalUrl) return;
+    if (!authBanner || authBanner.externalUrl || authBanner.persistent) return;
     const t = window.setTimeout(() => setAuthBanner(null), 5000);
     return () => window.clearTimeout(t);
   }, [authBanner]);
@@ -521,6 +608,20 @@ export function App() {
     setIsCrewApproved(st === 'approved');
     const role = res.user?.role === 'admin' ? 'admin' : 'member';
     setLiveRole(role);
+
+    // Sync ViewMode per Section 2.2 priority rules
+    const serverMode = res.user?.preferredViewMode;
+    const localMode = getStoredViewMode();
+    if (isValidViewMode(serverMode)) {
+      setExplicitViewMode(serverMode);
+      setStoredViewMode(serverMode);
+    } else if (localMode) {
+      setExplicitViewMode(localMode);
+      if (st === 'approved') {
+        api.updateProfile({ preferredViewMode: localMode }).catch(() => {});
+      }
+    }
+
     if (res.bootstrappedAsAdmin) {
       setAuthBanner({
         message: '첫 크루원으로 로그인되어 자동으로 RCL 크루장(Admin) 권한이 부여되었습니다!',
@@ -573,7 +674,7 @@ export function App() {
             return;
           }
           setPreviewMode(false);
-          if (!getLastLoginAt(user.uid) || (prevUid !== null && prevUid !== user.uid)) {
+          if (prevUid !== null && prevUid !== user.uid) {
             recordLastLoginAt(user.uid);
           }
           // On fresh sign-in / account switch without Strava OAuth return, always open Overview at top
@@ -996,11 +1097,14 @@ export function App() {
             clearLastLoginAt(fbUser.uid);
             await signOutUser().catch(() => {});
             setAuthBanner({
-              message:
-                meta.updateNotice || '서비스 정책 업데이트로 인해 다시 로그인이 필요합니다.',
+              message: meta.updateNotice || DEFAULT_FORCE_LOGOUT_NOTICE,
+              persistent: true,
             });
             return;
           }
+        }
+        if (!IS_PREVIEW_HOST && fbUser && !getLastLoginAt(fbUser.uid)) {
+          recordLastLoginAt(fbUser.uid);
         }
 
         // Level 2: Mandatory Reload if APP_VERSION < minSupportedVersion
@@ -1452,6 +1556,9 @@ export function App() {
       });
       return false;
     }
+    if (auth.currentUser) {
+      recordFreshLoginAfterPolicy(auth.currentUser.uid, appPolicy?.forceLogoutBefore);
+    }
     return false; // Auth listener will bootstrap user; next click writes to live Firestore
   };
 
@@ -1467,6 +1574,9 @@ export function App() {
         externalUrl: res.needsExternalBrowser ? res.standaloneUrl : undefined,
       });
     } else {
+      if (auth.currentUser) {
+        recordFreshLoginAfterPolicy(auth.currentUser.uid, appPolicy?.forceLogoutBefore);
+      }
       setAuthBanner(null);
     }
   };
@@ -1483,6 +1593,11 @@ export function App() {
   const handleRedeemInvite = async (code: string) => {
     const res = await api.redeemInvite(code);
     if (res.ok) {
+      const redeemedMode = (res.user as Record<string, unknown> | undefined)?.preferredViewMode;
+      if (isValidViewMode(redeemedMode)) {
+        setExplicitViewMode(redeemedMode);
+        setStoredViewMode(redeemedMode);
+      }
       if (res.approvalStatus === 'approved') {
         setApprovalStatus('approved');
         setNeedsInvite(false);
@@ -1783,6 +1898,18 @@ export function App() {
     [isLiveMode, liveUserDocs]
   );
 
+  const handleToggleTheme = useCallback(() => {
+    setTheme((t) => {
+      const next: ThemeMode = t === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem(getThemeStorageKey(), next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
   if (!IS_PREVIEW_HOST && !authReady) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-page)] text-[var(--text-primary)]">
@@ -1797,6 +1924,57 @@ export function App() {
       </div>
     );
   }
+
+  const detailedFallback = (
+    <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-8 text-center text-xs font-semibold text-[var(--text-muted)]">
+      상세 분석 차트를 불러오는 중...
+    </div>
+  );
+
+  const renderMobileHomeBanner = (positionClass: string) =>
+    homeInstall.showOverviewBanner ? (
+      <div
+        role="region"
+        aria-label="홈 화면 바로가기 추가 안내"
+        className={`md:hidden ${positionClass} rounded-2xl border border-[#FC4C02]/35 bg-[var(--bg-card)] shadow-md shadow-[#FC4C02]/10 px-3 py-2.5 flex items-center justify-between gap-2`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <img
+            src="/rcl-logo.png"
+            alt="RCL"
+            className="w-8 h-8 rounded-xl shadow-xs shrink-0 object-contain"
+          />
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-[var(--text-primary)] leading-tight truncate">
+              RCL을 앱처럼 홈 화면에 추가해 보세요
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] leading-snug truncate">
+              아이콘 한 번 터치로 바로 접속할 수 있어요
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              homeInstall.triggerInstall().catch(() => {});
+            }}
+            className="px-2.5 py-1.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-[11px] font-extrabold whitespace-nowrap cursor-pointer shadow-xs"
+          >
+            바로가기 추가
+          </button>
+          <button
+            type="button"
+            onClick={homeInstall.dismissOverviewBanner}
+            aria-label="홈 화면 추가 안내 닫기"
+            title="이미 추가했거나 닫기"
+            className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    ) : null;
 
   return (
     <>
@@ -1813,18 +1991,10 @@ export function App() {
           onChangeTab={handleChangeTab}
           seasonYear={seasonYear}
           onChangeSeasonYear={setSeasonYear}
+          viewMode={viewMode}
+          onChangeViewMode={handleChangeViewMode}
           theme={theme}
-          onToggleTheme={() =>
-            setTheme((t) => {
-              const next: ThemeMode = t === 'dark' ? 'light' : 'dark';
-              try {
-                localStorage.setItem(getThemeStorageKey(), next);
-              } catch {
-                // ignore
-              }
-              return next;
-            })
-          }
+          onToggleTheme={handleToggleTheme}
           onOpenGlossary={() => setGlossaryOpen(true)}
           onOpenFeedback={() => setFeedbackOpen(true)}
           onPullRefresh={handlePullRefresh}
@@ -1876,6 +2046,17 @@ export function App() {
             </div>
           )}
 
+          {viewModeToast && !isGateLocked && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-view-mode-toast
+              className="fixed bottom-18 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-2xl bg-slate-900/95 dark:bg-slate-800/95 border border-white/15 text-white px-4 py-2.5 text-xs font-bold shadow-xl text-center backdrop-blur-xs"
+            >
+              {viewModeToast}
+            </div>
+          )}
+
           {authBanner && !isGateLocked && (
             <div
               role="status"
@@ -1903,6 +2084,26 @@ export function App() {
                   닫기
                 </button>
               </div>
+            </div>
+          )}
+
+          {IS_DEV_STAGING_HOST && (
+            <div className="mb-3 rounded-xl border border-indigo-500/45 bg-indigo-500/10 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--text-primary)]">
+                <strong className="text-indigo-600 dark:text-indigo-400">
+                  🧪 DEV 검증서버 ({APP_VERSION})
+                </strong>{' '}
+                · 운영서버(<span className="num font-semibold">rcl2027.cloud.run</span>) 트래픽에는 반영되지 않은 개발자 검증 전용 URL입니다.
+              </span>
+              <a
+                href={LIVE_MVP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
+              >
+                현재 운영서버 열기
+                <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
           )}
 
@@ -1966,49 +2167,15 @@ export function App() {
 
           {activeTab === 'overview' && (
             <>
-              {homeInstall.showOverviewBanner && (
-                <div
-                  role="region"
-                  aria-label="홈 화면 바로가기 추가 안내"
-                  className="md:hidden mb-3 rounded-2xl border border-[#FC4C02]/35 bg-[var(--bg-card)] shadow-md shadow-[#FC4C02]/10 px-3 py-2.5 flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <img
-                      src="/rcl-logo.png"
-                      alt="RCL"
-                      className="w-8 h-8 rounded-xl shadow-xs shrink-0 object-contain"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-[var(--text-primary)] leading-tight truncate">
-                        RCL을 앱처럼 홈 화면에 추가해 보세요
-                      </div>
-                      <div className="text-[11px] text-[var(--text-muted)] leading-snug truncate">
-                        아이콘 한 번 터치로 바로 접속할 수 있어요
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        homeInstall.triggerInstall().catch(() => {});
-                      }}
-                      className="px-2.5 py-1.5 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-white text-[11px] font-extrabold whitespace-nowrap cursor-pointer shadow-xs"
-                    >
-                      바로가기 추가
-                    </button>
-                    <button
-                      type="button"
-                      onClick={homeInstall.dismissOverviewBanner}
-                      aria-label="홈 화면 추가 안내 닫기"
-                      title="이미 추가했거나 닫기"
-                      className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
+              <ViewModeBanner
+                viewMode={viewMode}
+                dismissed={viewModeBannerDismissed}
+                onToggleMode={handleChangeViewMode}
+                onDismiss={handleDismissViewModeBanner}
+                onExpand={handleExpandViewModeBanner}
+              />
+
+              {viewModeBannerDismissed && renderMobileHomeBanner('mb-3')}
 
               {isLiveMode &&
                 liveUsersLoaded &&
@@ -2107,96 +2274,169 @@ export function App() {
                   </div>
                 )}
 
-              <OverviewTab
-                key={`overview-${tabReloadKey}`}
-                riders={visibleCrewRiders}
-                allRiders={effectiveRiders}
-                currentUser={currentUser}
-                granFondos={effectiveGranFondos.filter((ev) => ev.approvalStatus !== 'pending')}
-                seasonYear={seasonYear}
-                onChangeSeasonYear={setSeasonYear}
-                theme={theme}
-                onSelectMetricInfo={setActiveMetricInfoId}
-                onToggleRsvp={handleToggleRsvp}
-                onGoToGranFondo={(evId) => {
-                  setSelectedEventId(evId);
-                  handleChangeTab('granfondo');
-                }}
-              />
+              {viewMode === 'easy' ? (
+                <EasyOverviewView
+                  key={`easy-overview-${tabReloadKey}`}
+                  riders={visibleCrewRiders}
+                  currentUser={currentUser}
+                  granFondos={effectiveGranFondos.filter((ev) => ev.approvalStatus !== 'pending')}
+                  seasonYear={seasonYear}
+                  onSwitchToDetailed={() => handleChangeViewMode('detailed')}
+                  onGoToCompare={() => handleChangeTab('compare')}
+                  onGoToGranFondo={(evId) => {
+                    setSelectedEventId(evId);
+                    handleChangeTab('granfondo');
+                  }}
+                />
+              ) : (
+                <Suspense fallback={detailedFallback}>
+                  <OverviewTab
+                    key={`overview-${tabReloadKey}`}
+                    riders={visibleCrewRiders}
+                    allRiders={effectiveRiders}
+                    currentUser={currentUser}
+                    granFondos={effectiveGranFondos.filter((ev) => ev.approvalStatus !== 'pending')}
+                    seasonYear={seasonYear}
+                    onChangeSeasonYear={setSeasonYear}
+                    theme={theme}
+                    onSelectMetricInfo={setActiveMetricInfoId}
+                    onToggleRsvp={handleToggleRsvp}
+                    onGoToGranFondo={(evId) => {
+                      setSelectedEventId(evId);
+                      handleChangeTab('granfondo');
+                    }}
+                  />
+                </Suspense>
+              )}
+
+              {!viewModeBannerDismissed && renderMobileHomeBanner('mt-3')}
             </>
           )}
 
-          {activeTab === 'granfondo' && (
-            <GranFondoTab
-              key={`granfondo-${tabReloadKey}`}
-              events={effectiveGranFondos}
-              selectedEventId={selectedEventId}
-              onSelectEventId={setSelectedEventId}
-              riders={visibleCrewRiders}
-              allRiders={effectiveRiders}
-              currentUser={currentUser}
-              currentRole={effectiveRole}
-              seasonYear={seasonYear}
-              theme={theme}
-              onToggleRsvp={handleToggleRsvp}
-              onUpdateRsvpCourse={handleUpdateRsvpCourse}
-              onAddEvent={handleAddGranFondo}
-              onDeleteEvent={async (id) => {
-                if (!(await ensureSignedInForWrite())) return;
-                await api.deleteGranFondo(id);
-                setAuthBanner({ message: '선택한 그란폰도 대회가 삭제되었습니다.' });
-              }}
-              onApproveEvent={async (id) => {
-                if (!(await ensureSignedInForWrite())) return;
-                await api.approveGranFondo(id);
-                setAuthBanner({ message: '요청된 그란폰도 대회를 승인해 전체 공개했습니다!' });
-              }}
-              onRejectEvent={async (id) => {
-                if (!(await ensureSignedInForWrite())) return;
-                await api.rejectGranFondo(id);
-                setAuthBanner({ message: '요청된 그란폰도 대회를 거절했습니다.' });
-              }}
-              onSelectMetricInfo={setActiveMetricInfoId}
-            />
-          )}
+          {activeTab === 'granfondo' &&
+            (viewMode === 'easy' ? (
+              <EasyGranFondoView
+                key={`easy-granfondo-${tabReloadKey}`}
+                events={effectiveGranFondos}
+                selectedEventId={selectedEventId}
+                onSelectEventId={setSelectedEventId}
+                riders={visibleCrewRiders}
+                allRiders={effectiveRiders}
+                currentUser={currentUser}
+                seasonYear={seasonYear}
+                onToggleRsvp={handleToggleRsvp}
+                onUpdateRsvpCourse={handleUpdateRsvpCourse}
+                onSwitchToDetailed={() => handleChangeViewMode('detailed')}
+              />
+            ) : (
+              <Suspense fallback={detailedFallback}>
+                <GranFondoTab
+                  key={`granfondo-${tabReloadKey}`}
+                  events={effectiveGranFondos}
+                  selectedEventId={selectedEventId}
+                  onSelectEventId={setSelectedEventId}
+                  riders={visibleCrewRiders}
+                  allRiders={effectiveRiders}
+                  currentUser={currentUser}
+                  currentRole={effectiveRole}
+                  seasonYear={seasonYear}
+                  theme={theme}
+                  onToggleRsvp={handleToggleRsvp}
+                  onUpdateRsvpCourse={handleUpdateRsvpCourse}
+                  onAddEvent={handleAddGranFondo}
+                  onDeleteEvent={async (id) => {
+                    if (!(await ensureSignedInForWrite())) return;
+                    await api.deleteGranFondo(id);
+                    setAuthBanner({ message: '선택한 그란폰도 대회가 삭제되었습니다.' });
+                  }}
+                  onApproveEvent={async (id) => {
+                    if (!(await ensureSignedInForWrite())) return;
+                    await api.approveGranFondo(id);
+                    setAuthBanner({ message: '요청된 그란폰도 대회를 승인해 전체 공개했습니다!' });
+                  }}
+                  onRejectEvent={async (id) => {
+                    if (!(await ensureSignedInForWrite())) return;
+                    await api.rejectGranFondo(id);
+                    setAuthBanner({ message: '요청된 그란폰도 대회를 거절했습니다.' });
+                  }}
+                  onSelectMetricInfo={setActiveMetricInfoId}
+                />
+              </Suspense>
+            ))}
 
-          {activeTab === 'compare' && (
-            <CompareRhythmTab
-              key={`compare-${tabReloadKey}`}
-              riders={visibleCrewRiders}
-              currentUserUid={currentUser.uid}
-              seasonYear={seasonYear}
-              theme={theme}
-              onSelectMetricInfo={setActiveMetricInfoId}
-            />
-          )}
+          {activeTab === 'compare' &&
+            (viewMode === 'easy' ? (
+              <EasyCompareView
+                key={`easy-compare-${tabReloadKey}`}
+                riders={visibleCrewRiders}
+                currentUserUid={currentUser.uid}
+                seasonYear={seasonYear}
+                onSwitchToDetailed={() => handleChangeViewMode('detailed')}
+              />
+            ) : (
+              <Suspense fallback={detailedFallback}>
+                <CompareRhythmTab
+                  key={`compare-${tabReloadKey}`}
+                  riders={visibleCrewRiders}
+                  currentUserUid={currentUser.uid}
+                  seasonYear={seasonYear}
+                  theme={theme}
+                  onSelectMetricInfo={setActiveMetricInfoId}
+                />
+              </Suspense>
+            ))}
 
-          {activeTab === 'engine' && (
-            <EngineTab
-              key={`engine-${tabReloadKey}`}
-              riders={visibleCrewRiders}
-              currentUser={currentUser}
-              seasonYear={seasonYear}
-              theme={theme}
-              onSelectMetricInfo={setActiveMetricInfoId}
-            />
-          )}
+          {activeTab === 'engine' &&
+            (viewMode === 'easy' ? (
+              <EasyEngineView
+                key={`easy-engine-${tabReloadKey}`}
+                currentUser={currentUser}
+                seasonYear={seasonYear}
+                onSwitchToDetailed={() => handleChangeViewMode('detailed')}
+                onOpenSettings={() => handleChangeTab('myride')}
+              />
+            ) : (
+              <Suspense fallback={detailedFallback}>
+                <EngineTab
+                  key={`engine-${tabReloadKey}`}
+                  riders={visibleCrewRiders}
+                  currentUser={currentUser}
+                  seasonYear={seasonYear}
+                  theme={theme}
+                  onSelectMetricInfo={setActiveMetricInfoId}
+                />
+              </Suspense>
+            ))}
 
-          {activeTab === 'crew' && (
-            <MyCrewTab
-              key={`crew-${tabReloadKey}`}
-              allRiders={effectiveRiders}
-              currentUser={currentUser}
-              seasonYear={seasonYear}
-              coRidesSince2025ByUid={coRidesSince2025ByUid}
-              savedSelectedUids={effectiveSelectedCrewUids}
-              hasSavedSelection={effectiveHasSavedCrewSelection}
-              onSaveCrewSelection={handleSaveCrewSelection}
-              onSelectMetricInfo={setActiveMetricInfoId}
-              onSyncStrava={handleManualSync}
-              onOpenSettings={() => setActiveTab('myride')}
-            />
-          )}
+          {activeTab === 'crew' &&
+            (viewMode === 'easy' ? (
+              <EasyCrewView
+                key={`easy-crew-${tabReloadKey}`}
+                allRiders={effectiveRiders}
+                currentUser={currentUser}
+                seasonYear={seasonYear}
+                coRidesSince2025ByUid={coRidesSince2025ByUid}
+                savedSelectedUids={effectiveSelectedCrewUids}
+                onSaveCrewSelection={handleSaveCrewSelection}
+                onSyncStrava={handleManualSync}
+                onOpenSettings={() => setActiveTab('myride')}
+                onSwitchToDetailed={() => handleChangeViewMode('detailed')}
+              />
+            ) : (
+              <MyCrewTab
+                key={`crew-${tabReloadKey}`}
+                allRiders={effectiveRiders}
+                currentUser={currentUser}
+                seasonYear={seasonYear}
+                coRidesSince2025ByUid={coRidesSince2025ByUid}
+                savedSelectedUids={effectiveSelectedCrewUids}
+                hasSavedSelection={effectiveHasSavedCrewSelection}
+                onSaveCrewSelection={handleSaveCrewSelection}
+                onSelectMetricInfo={setActiveMetricInfoId}
+                onSyncStrava={handleManualSync}
+                onOpenSettings={() => setActiveTab('myride')}
+              />
+            ))}
 
           {activeTab === 'myride' && (
             <MyRideTab
@@ -2204,6 +2444,13 @@ export function App() {
               currentUser={currentUser}
               currentRole={effectiveRole}
               seasonYear={seasonYear}
+              viewMode={viewMode}
+              onChangeViewMode={handleChangeViewMode}
+              viewModeBannerDismissed={viewModeBannerDismissed}
+              onResetViewModeBanner={handleExpandViewModeBanner}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+              onOpenGlossary={() => setGlossaryOpen(true)}
               myStatsByYear={myStatsByYear}
               isLiveAuthenticated={isLiveMode}
               stravaConfigured={stravaConfigured}
@@ -2273,6 +2520,12 @@ export function App() {
         errorMessage={authBanner?.message}
         externalUrl={authBanner?.externalUrl}
       />
+
+      {IS_DEV_STAGING_HOST && showLandingGate && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[80] px-3 py-1 rounded-full bg-indigo-600 text-white text-[11px] font-extrabold shadow-lg whitespace-nowrap pointer-events-none">
+          🧪 DEV 검증서버 ({APP_VERSION}) · 운영 무영향
+        </div>
+      )}
 
       <MetricInfoModal
         metricId={activeMetricInfoId}

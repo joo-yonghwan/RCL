@@ -34,6 +34,9 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+export const DEFAULT_FORCE_LOGOUT_NOTICE =
+  'RCL v0.92.9b 업데이트(간편·상세 보기 도입) 적용을 위해 다시 로그인해 주세요.';
+
 const LAST_LOGIN_PREFIX = 'rcl.lastLoginAt.';
 
 export function getLastLoginAt(uid: string): string | null {
@@ -52,6 +55,20 @@ export function recordLastLoginAt(uid: string, iso: string = new Date().toISOStr
   }
 }
 
+/**
+ * Records a fresh interactive sign-in timestamp guaranteed to be newer than
+ * `forceLogoutBefore` even if the client clock is slightly behind the server,
+ * preventing infinite force-logout loops after re-authentication.
+ */
+export function recordFreshLoginAfterPolicy(uid: string, forceLogoutBefore?: string): void {
+  const cutoffMs = forceLogoutBefore ? Date.parse(forceLogoutBefore) : 0;
+  const safeMs =
+    Number.isFinite(cutoffMs) && cutoffMs > 0
+      ? Math.max(Date.now(), cutoffMs + 1000)
+      : Date.now();
+  recordLastLoginAt(uid, new Date(safeMs).toISOString());
+}
+
 export function clearLastLoginAt(uid: string): void {
   try {
     localStorage.removeItem(`${LAST_LOGIN_PREFIX}${uid}`);
@@ -61,8 +78,9 @@ export function clearLastLoginAt(uid: string): void {
 }
 
 /**
- * Safely clears only ephemeral UI selection caches while preserving user preferences
- * (theme, mobile font size, notice dismissals, home screen banner state).
+ * Safely clears only ephemeral UI selection caches while strictly preserving user preferences:
+ * - `rcl.viewMode` & `rcl.viewModeBannerDismissed` (Easy/Detailed view mode preference)
+ * - theme, mobile font size, notice dismissals, home screen banner state
  */
 export function clearEphemeralClientState(): void {
   try {

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatLocalSyncTime } from '../utils/formatTime';
 import {
   Bike,
+  BookOpen,
   Calendar,
   Check,
   ChevronDown,
@@ -12,10 +13,13 @@ import {
   LogOut,
   MapPin,
   Megaphone,
+  Moon,
   Plus,
   RefreshCw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
+  Sun,
   Target,
   Trash2,
   Type,
@@ -26,6 +30,7 @@ import {
 import { FeedbackBoard } from '../components/FeedbackDrawer';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
+import { ViewModeToggle } from '../components/ViewModeToggle';
 import { PILOT_STRAVA_LIMIT } from '../data/mock2027Data';
 import {
   LATEST_NOTICE,
@@ -34,7 +39,7 @@ import {
   resetNoticeDismissal,
 } from '../data/notices';
 import { APP_DEVELOPER, APP_DEVELOPER_INSTAGRAM_URL, APP_VERSION } from '../version';
-import type { AppRuntimePolicy } from '../utils/appPolicy';
+import { DEFAULT_FORCE_LOGOUT_NOTICE, type AppRuntimePolicy } from '../utils/appPolicy';
 import type {
   BiometricHistoryEntry,
   FeedbackCategory,
@@ -44,7 +49,9 @@ import type {
   PendingApprovalUser,
   RiderProfile,
   SeasonYear,
+  ThemeMode,
   UserRole,
+  ViewMode,
 } from '../types';
 
 const GOAL_YEARS: SeasonYear[] = [2025, 2026, 2027];
@@ -62,6 +69,13 @@ interface MyRideTabProps {
   currentUser: RiderProfile;
   currentRole: UserRole;
   seasonYear: SeasonYear;
+  viewMode: ViewMode;
+  onChangeViewMode: (mode: ViewMode) => void;
+  viewModeBannerDismissed: boolean;
+  onResetViewModeBanner: () => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  onOpenGlossary: () => void;
   myStatsByYear: Record<SeasonYear, YearGoalStats>;
   isLiveAuthenticated: boolean;
   stravaConfigured: boolean;
@@ -124,6 +138,13 @@ export function MyRideTab({
   currentUser,
   currentRole,
   seasonYear,
+  viewMode,
+  onChangeViewMode,
+  viewModeBannerDismissed,
+  onResetViewModeBanner,
+  theme,
+  onToggleTheme,
+  onOpenGlossary,
   myStatsByYear,
   isLiveAuthenticated,
   stravaConfigured,
@@ -206,7 +227,12 @@ export function MyRideTab({
     currentUser.autoPostStravaDescription !== false
   );
   const [stravaDescPreviewOpen, setStravaDescPreviewOpen] = useState(false);
+  const [stravaPreviewMode, setStravaPreviewMode] = useState<ViewMode>(viewMode);
   const [savingPrivate, setSavingPrivate] = useState(false);
+
+  useEffect(() => {
+    setStravaPreviewMode(viewMode);
+  }, [viewMode]);
 
   // Collapsible dated biometric history state (Option 1)
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -232,6 +258,12 @@ export function MyRideTab({
   useEffect(() => {
     setGoalYear(seasonYear);
   }, [seasonYear]);
+
+  useEffect(() => {
+    if (viewMode === 'easy') {
+      setHistoryOpen(false);
+    }
+  }, [viewMode]);
 
   useEffect(() => {
     const g = currentUser.goalsByYear?.[goalYear] ?? currentUser.goals2027;
@@ -545,6 +577,76 @@ export function MyRideTab({
         </div>
       </section>
 
+      {/* 0.5. View Mode (간편 / 상세) & Theme Card */}
+      <section className="rounded-2xl border border-[#FC4C02]/30 bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] shrink-0 mt-0.5">
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                화면 보기 모드 (간편 / 상세)
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                {viewMode === 'easy'
+                  ? '간편 보기: 핵심 숫자·응원 메시지·크루 순위를 쉬운 카드 형태로 가볍게 보여드립니다.'
+                  : '상세 보기: 파워(NP·IF·VI·CTL/TSB), 심박 강도, DNA 6축 등 모든 전문 분석 차트를 보여드립니다.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <ViewModeToggle viewMode={viewMode} onChange={onChangeViewMode} size="settings" />
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-bold text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  <span>라이트 테마</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-slate-700" />
+                  <span>다크 테마</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-2 border-t border-[var(--border-color)]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+          <span>
+            상단 [간편 | 상세] 스위치로 언제든 바꿀 수 있으며, 스트라바 자동 업로드 요약 문구도 선택한 모드에 맞춰 자동 연동됩니다.
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {viewModeBannerDismissed && (
+              <button
+                type="button"
+                onClick={() => {
+                  onResetViewModeBanner();
+                  showNotice('홈 상단의 모드 상태 안내 배너가 다시 펼쳐집니다.');
+                }}
+                className="px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+              >
+                상단 모드 안내 펼치기
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenGlossary}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-3 h-3 text-[var(--accent-blue)]" />
+              <span>RCL 지표 사전 열기</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* 1. My Annual Goals (Per-Year Independent Storage + Inline Year Tabs) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <form
@@ -853,7 +955,13 @@ export function MyRideTab({
             >
               <span className="inline-flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[#FC4C02]" />
-                <span>날짜별 변화 이력 관리</span>
+                <span>
+                  {viewMode === 'easy'
+                    ? historyOpen
+                      ? '고급 신체·센서 이력 접기'
+                      : '고급 신체·센서 이력 펼치기'
+                    : '날짜별 변화 이력 관리'}
+                </span>
                 <span className="num px-1.5 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[10px] text-[var(--text-muted)]">
                   {sortedHistoryDesc.length}건
                 </span>
@@ -1010,12 +1118,19 @@ export function MyRideTab({
 
             <div className="rounded-xl bg-[var(--bg-subtle)] overflow-hidden">
               <label className="flex items-center justify-between gap-2 p-2.5 cursor-pointer">
-                <div>
-                  <div className="font-semibold text-[var(--text-primary)]">
-                    스트라바 활동 설명에 RCL 요약 자동 추가
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      스트라바 활동 설명에 RCL 요약 자동 추가
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] whitespace-nowrap">
+                      {viewMode === 'easy'
+                        ? '간편 보기 연동 · 쉬운 요약'
+                        : '상세 보기 연동 · 전문 지표'}
+                    </span>
                   </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    새 라이딩 업로드 시 기존 설명 아래에 RCL 요약을 덧붙입니다 · 체중·W/kg·FTP 미포함 · 중복 방지 적용
+                  <div className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    선택한 <strong>화면 보기 모드(간편/상세)</strong>에 맞춰 쉬운 일상어 요약 또는 전문 지표 요약이 자동 연동됩니다 · 체중·W/kg·FTP 미포함 · 중복 방지 적용
                   </div>
                 </div>
                 <input
@@ -1034,17 +1149,60 @@ export function MyRideTab({
                   <span>{stravaDescPreviewOpen ? '요약 문구 미리보기 닫기' : '요약 문구 미리보기'}</span>
                 </button>
                 {stravaDescPreviewOpen && (
-                  <pre className="mt-2 p-2.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] text-[11px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words font-sans">
-{`──────────────
-🚴 RCL · RideCrew League ${seasonYear}
+                  <div className="mt-2 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-card)] p-0.5 border border-[var(--border-color)] text-[10px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setStravaPreviewMode('easy')}
+                          className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${
+                            stravaPreviewMode === 'easy'
+                              ? 'bg-[#FC4C02] text-white'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          간편 보기 문구{viewMode === 'easy' ? ' (적용 중)' : ''}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStravaPreviewMode('detailed')}
+                          className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${
+                            stravaPreviewMode === 'detailed'
+                              ? 'bg-[#FC4C02] text-white'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          상세 보기 문구{viewMode === 'detailed' ? ' (적용 중)' : ''}
+                        </button>
+                      </div>
+                      <span className="text-[10px] text-[var(--text-muted)]">
+                        상단 [간편 | 상세] 전환 시 다음 업로드부터 자동 반영
+                      </span>
+                    </div>
+                    <pre className="p-2.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] text-[11px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words font-sans">
+                      {stravaPreviewMode === 'easy'
+                        ? `──────────────
+🏁 ${seasonYear}년 시즌 현황
+📊 올해 누적: 1,240km (목표 21%) · 오르막 ↑14,800m
+🎯 연말 목표 신호등: 🟢 순항 중 (달성 확률 72%)
+🔥 오늘 코스는: 오르막 보통(12.4m/km) · 쉬어감 14% · 밸런스형 주행
+⚡ 오늘 컨디션: 기분 좋은 중강도 페이스 · 심폐 효율 평소보다 상승 ▲
+🍖 태운 칼로리: 1,620kcal (🍲 국밥 2.5그릇 · 🍗 치킨 0.9마리)
+📈 최근 흐름: 최근 4주 라이딩 상승세 🔥
+🚴 RCL · RideCrew League ${seasonYear} (베타)
+👉 https://rcl2027.cloud.run`
+                        : `──────────────
+🏁 ${seasonYear}년 시즌 현황
 📊 시즌 누적: 1,240km (21%) · ↑14,800m (21%)
 🎯 성공 가능성: 거리 72% · 고도 65% · 에딩턴 E58
 🔥 오늘 성향: 업힐밀도 12.4m/km · 휴식 14% · VI 1.09 (밸런스형)
 ⚡ 퍼포먼스: IF 0.82 (템포) · EF 1.48 (효율 상승 ▲)
 🍖 소모 에너지: 1,620kcal (🍲 국밥 2.5그릇 · 🍗 치킨 0.9마리)
 📈 모멘텀: 최근 4주 1.24x (급상승)
+🚴 RCL · RideCrew League ${seasonYear}
 👉 https://rcl2027.cloud.run`}
-                  </pre>
+                    </pre>
+                  </div>
                 )}
               </div>
             </div>
@@ -1457,9 +1615,7 @@ export function MyRideTab({
                       await onUpdateAppPolicy({
                         minSupportedVersion: policyMinVersion.trim(),
                         forceLogoutBefore: new Date().toISOString(),
-                        updateNotice:
-                          policyNotice.trim() ||
-                          '서비스 정책 업데이트로 인해 다시 로그인이 필요합니다.',
+                        updateNotice: policyNotice.trim() || DEFAULT_FORCE_LOGOUT_NOTICE,
                       });
                     } finally {
                       setSavingPolicy(false);

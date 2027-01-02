@@ -1,3 +1,4 @@
+export type { ViewMode } from './types/viewMode';
 export type TabId = 'overview' | 'granfondo' | 'compare' | 'engine' | 'crew' | 'myride';
 export type CompareSubTab = 'style' | 'rhythm' | 'synergy';
 export type SeasonYear = 2025 | 2026 | 2027;
@@ -157,6 +158,7 @@ export interface RiderProfile {
   shareInCrew: boolean;
   shareWkg: boolean;
   autoPostStravaDescription?: boolean;
+  preferredViewMode?: 'easy' | 'detailed';
   createdAt?: string;
   lastSyncedAt: string;
   cacheExpiresAt: string;
