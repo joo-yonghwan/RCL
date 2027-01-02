@@ -46,6 +46,7 @@ import type {
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
+  GranFondoEvent,
   MobileFontSize,
   PendingApprovalUser,
   RiderProfile,
@@ -137,6 +138,8 @@ interface MyRideTabProps {
   }) => Promise<void>;
   loginLogs?: LoginLogEntry[];
   onRefreshLoginLogs?: () => Promise<void> | void;
+  reauthByUid?: Record<string, string>;
+  granFondos?: GranFondoEvent[];
 }
 
 export function MyRideTab({
@@ -189,6 +192,8 @@ export function MyRideTab({
   onOpenRegisteredMeCrew,
   loginLogs = [],
   onRefreshLoginLogs,
+  reauthByUid = {},
+  granFondos = [],
 }: MyRideTabProps) {
   const [policyMinVersion, setPolicyMinVersion] = useState(appPolicy?.minSupportedVersion || '');
   const [policyNotice, setPolicyNotice] = useState(appPolicy?.updateNotice || '');
@@ -214,6 +219,85 @@ export function MyRideTab({
   const todayKst = useMemo(() => getKstTodayIso(), []);
   const currentCalendarYear = useMemo(() => getKstCurrentYear(), []);
   const homeTabName = viewMode === 'easy' ? '홈' : '오버뷰';
+
+  const adminInsights = useMemo(() => {
+    const nowMs = Date.now();
+    const ms7d = 7 * 24 * 60 * 60 * 1000;
+    const ms14d = 14 * 24 * 60 * 60 * 1000;
+
+    // 1) Per-member activity from 7-week loginLogs
+    const visits7dByUid = new Map<string, number>();
+    const dur7dByUid = new Map<string, number>();
+    const lastLoginMsByUid = new Map<string, number>();
+    const active7dUids = new Set<string>();
+    let totalVisits7d = 0;
+
+    for (const log of loginLogs) {
+      const ms = Date.parse(log.loginAt);
+      if (!Number.isFinite(ms)) continue;
+      const prevLast = lastLoginMsByUid.get(log.uid) ?? 0;
+      if (ms > prevLast) lastLoginMsByUid.set(log.uid, ms);
+      if (nowMs - ms <= ms7d) {
+        totalVisits7d += 1;
+        active7dUids.add(log.uid);
+        visits7dByUid.set(log.uid, (visits7dByUid.get(log.uid) ?? 0) + 1);
+        dur7dByUid.set(log.uid, (dur7dByUid.get(log.uid) ?? 0) + Math.max(0, log.durationSec || 0));
+      }
+    }
+
+    const inactive14dNames: string[] = [];
+    if (loginLogs.length > 0) {
+      for (const m of crewMembers) {
+        const lastMs = lastLoginMsByUid.get(m.uid) ?? 0;
+        if (!lastMs || nowMs - lastMs >= ms14d) {
+          inactive14dNames.push(m.name);
+        }
+      }
+    }
+
+    // 2) Crew relation counts (how many each member selected vs how many selected them)
+    const registeredMeCountByUid = new Map<string, number>();
+    for (const m of crewMembers) {
+      if (!Array.isArray(m.selectedCrewUids)) continue;
+      for (const targetUid of m.selectedCrewUids) {
+        if (targetUid !== m.uid) {
+          registeredMeCountByUid.set(targetUid, (registeredMeCountByUid.get(targetUid) ?? 0) + 1);
+        }
+      }
+    }
+
+    // 3) Feedback post counts per uid
+    const feedbackCountByUid = new Map<string, number>();
+    for (const fb of feedbackItems) {
+      feedbackCountByUid.set(fb.uid, (feedbackCountByUid.get(fb.uid) ?? 0) + 1);
+    }
+
+    // 4) Upcoming GranFondo RSVP status
+    const upcomingEvent =
+      granFondos
+        .filter((ev) => ev.approvalStatus !== 'pending' && ev.eventDate >= todayKst)
+        .sort((a, b) => a.eventDate.localeCompare(b.eventDate))[0] ?? null;
+    const rsvpByUid = new Map<string, { attending: boolean }>();
+    if (upcomingEvent) {
+      for (const r of upcomingEvent.rsvps) {
+        rsvpByUid.set(r.uid, { attending: r.attending });
+      }
+    }
+
+    return {
+      active7dCount: active7dUids.size,
+      totalVisits7d,
+      inactive14dNames,
+      visits7dByUid,
+      dur7dByUid,
+      lastLoginMsByUid,
+      registeredMeCountByUid,
+      feedbackCountByUid,
+      upcomingEvent,
+      rsvpByUid,
+      nowMs,
+    };
+  }, [crewMembers, feedbackItems, granFondos, loginLogs, todayKst]);
 
   const [goalYear, setGoalYear] = useState<SeasonYear>(seasonYear);
   const activeYearGoal = currentUser.goalsByYear?.[goalYear] ?? currentUser.goals2027;
@@ -1830,12 +1914,38 @@ export function MyRideTab({
                   m.stravaConnected && m.lastSyncedAt && m.lastSyncedAt !== '미연동'
                     ? formatLocalSyncTime(m.lastSyncedAt)
                     : '미동기화';
+                const reauthReason = reauthByUid[m.uid] || '';
+                const visits7d = adminInsights.visits7dByUid.get(m.uid) ?? 0;
+                const dur7dSec = adminInsights.dur7dByUid.get(m.uid) ?? 0;
+                const dur7dMin = Math.round(dur7dSec / 60);
+                const lastLoginMs = adminInsights.lastLoginMsByUid.get(m.uid) ?? 0;
+                const daysAgo = lastLoginMs
+                  ? Math.max(0, Math.floor((adminInsights.nowMs - lastLoginMs) / 86400000))
+                  : null;
+                const lastLoginLabel =
+                  daysAgo === null ? '기록 없음' : daysAgo === 0 ? '오늘' : `${daysAgo}일 전`;
+                const selectedCrewCnt = Array.isArray(m.selectedCrewUids)
+                  ? m.selectedCrewUids.length
+                  : 0;
+                const regMeCnt = adminInsights.registeredMeCountByUid.get(m.uid) ?? 0;
+                const fbCnt = adminInsights.feedbackCountByUid.get(m.uid) ?? 0;
+                const rsvpInfo = adminInsights.upcomingEvent
+                  ? adminInsights.rsvpByUid.get(m.uid)
+                  : undefined;
+                const rsvpLabel = !adminInsights.upcomingEvent
+                  ? '예정 대회 없음'
+                  : rsvpInfo
+                    ? rsvpInfo.attending
+                      ? '대회 참가 확정'
+                      : '대회 미참석'
+                    : '대회 미응답';
+
                 return (
                   <div
                     key={m.uid}
                     className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                   >
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -1869,13 +1979,33 @@ export function MyRideTab({
                             {autoSummaryOn ? '자동요약 ON' : '자동요약 OFF'}
                           </span>
                         )}
+                        {reauthReason && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded border font-bold whitespace-nowrap shrink-0 bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/35">
+                            재인증 필요 ({reauthReason})
+                          </span>
+                        )}
                         {isSelf && <MeBadge />}
                       </div>
-                      {m.stravaConnected && (
-                        <div className="num text-[11px] text-[var(--text-muted)] pl-4">
-                          마지막 동기화: {syncTimeText}
+
+                      <div className="num text-[11px] text-[var(--text-muted)] pl-4 space-y-0.5">
+                        <div>
+                          {m.stravaConnected ? `마지막 동기화: ${syncTimeText} · ` : ''}
+                          최근 7일 {visits7d}회 ({dur7dSec > 0 ? `${dur7dMin}분` : '0분'}) · 최종 접속{' '}
+                          <span
+                            className={
+                              daysAgo !== null && daysAgo >= 14
+                                ? 'font-bold text-amber-600 dark:text-amber-400'
+                                : ''
+                            }
+                          >
+                            {lastLoginLabel}
+                          </span>
                         </div>
-                      )}
+                        <div>
+                          크루 {selectedCrewCnt}명 선택 / 나를 등록 {regMeCnt}명 · {rsvpLabel} · 게시판{' '}
+                          {fbCnt}건
+                        </div>
+                      </div>
                     </div>
                     {!isSelf && (
                       <button
@@ -1913,7 +2043,7 @@ export function MyRideTab({
                   최근 7주일 로그인 기록 (KST · {loginLogs.length}건)
                 </h4>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  일시(요일 포함), 이름, 체류시간, 스트라바 연동 유무, 크루 명수를 확인합니다
+                  일시(요일 포함), 이름, 접속 기기, 뷰 모드, 체류시간, 스트라바 연동, 크루 명수를 확인합니다
                 </p>
               </div>
               {onRefreshLoginLogs && (
@@ -1936,6 +2066,30 @@ export function MyRideTab({
                   새로고침
                 </button>
               )}
+            </div>
+
+            <div className="num rounded-xl bg-[var(--bg-subtle)]/80 border border-[var(--border-color)] px-3 py-2 text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>
+                이번 주(7일) 활성 크루원{' '}
+                <strong className="text-[var(--text-primary)]">{adminInsights.active7dCount}명</strong>
+                {' '}(총 {adminInsights.totalVisits7d}회 방문)
+              </span>
+              <span className="text-[var(--text-muted)]">·</span>
+              <span>
+                14일 이상 미접속{' '}
+                <strong
+                  className={
+                    adminInsights.inactive14dNames.length > 0
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                  }
+                >
+                  {adminInsights.inactive14dNames.length}명
+                </strong>
+                {adminInsights.inactive14dNames.length > 0
+                  ? ` (${adminInsights.inactive14dNames.slice(0, 3).join(', ')}${adminInsights.inactive14dNames.length > 3 ? ` 외 ${adminInsights.inactive14dNames.length - 3}명` : ''})`
+                  : ''}
+              </span>
             </div>
 
             {loginLogs.length === 0 ? (
@@ -1966,6 +2120,8 @@ export function MyRideTab({
                     if (h > 0) return m > 0 ? `${h}시간 ${m}분` : `${h}시간`;
                     return rem > 0 ? `${m}분 ${rem}초` : `${m}분`;
                   })();
+                  const deviceLabel = log.deviceType === 'mobile' ? '📱 모바일' : '💻 PC';
+                  const modeLabel = log.viewMode === 'easy' ? '간편' : '상세';
                   return (
                     <div
                       key={log.id}
@@ -1981,6 +2137,9 @@ export function MyRideTab({
                               크루장
                             </span>
                           )}
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-color)] text-[var(--text-secondary)] font-semibold whitespace-nowrap">
+                            {deviceLabel} · {modeLabel}
+                          </span>
                           <span
                             className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold whitespace-nowrap ${
                               log.stravaConnected

@@ -896,6 +896,7 @@ app.post('/api/auth/session-ping', requireAuth, async (req, res) => {
         crewCount: Array.isArray(u.selectedCrewUids)
           ? u.selectedCrewUids.length
           : Number(d.crewCount) || 0,
+        viewMode: u.preferredViewMode === 'easy' ? 'easy' : (d.viewMode === 'easy' ? 'easy' : 'detailed'),
       },
       { merge: true }
     );
@@ -909,7 +910,7 @@ app.post('/api/auth/session-ping', requireAuth, async (req, res) => {
 app.get('/api/admin/login-logs', requireAuth, requireCrew, requireAdmin, async (_req, res) => {
   try {
     const cutoffIso = new Date(Date.now() - 49 * 24 * 60 * 60 * 1000).toISOString();
-    const [logsSnap, usersSnap] = await Promise.all([
+    const [logsSnap, usersSnap, tokensSnap] = await Promise.all([
       db
         .collection('loginLogs')
         .where('loginAt', '>=', cutoffIso)
@@ -917,10 +918,32 @@ app.get('/api/admin/login-logs', requireAuth, requireCrew, requireAdmin, async (
         .limit(300)
         .get(),
       db.collection('users').get(),
+      db.collection('stravaTokens').get(),
     ]);
     const userMap = new Map();
     for (const uDoc of usersSnap.docs) {
       userMap.set(uDoc.id, uDoc.data() || {});
+    }
+    const tokenMap = new Map();
+    for (const tDoc of tokensSnap.docs) {
+      tokenMap.set(tDoc.id, tDoc.data() || {});
+    }
+    const reauthByUid = {};
+    for (const [uid, u] of userMap.entries()) {
+      if (!u.stravaConnected) continue;
+      const tok = tokenMap.get(uid);
+      const tokScope = String(tok?.scope || '');
+      if (!tok || !tok.refreshToken) {
+        reauthByUid[uid] = '토큰 없음';
+      } else if (tok.needsReauth) {
+        reauthByUid[uid] = '토큰 만료';
+      } else if (
+        !tokScope.includes('profile:read_all') ||
+        !tokScope.includes('activity:read_all') ||
+        (u.autoPostStravaDescription !== false && !tokScope.includes('activity:write'))
+      ) {
+        reauthByUid[uid] = '권한 부족';
+      }
     }
     const logs = logsSnap.docs.map((doc) => {
       const d = doc.data() || {};
@@ -938,10 +961,10 @@ app.get('/api/admin/login-logs', requireAuth, requireCrew, requireAdmin, async (
           ? u.selectedCrewUids.length
           : Math.max(0, Math.round(Number(d.crewCount) || 0)),
         deviceType: d.deviceType === 'mobile' ? 'mobile' : 'desktop',
-        viewMode: d.viewMode === 'easy' ? 'easy' : 'detailed',
+        viewMode: (d.viewMode || u?.preferredViewMode) === 'easy' ? 'easy' : 'detailed',
       };
     });
-    return res.json({ logs });
+    return res.json({ logs, reauthByUid });
   } catch (err) {
     console.error('admin login-logs error:', err);
     return res.status(500).json({ error: '로그인 기록 조회에 실패했습니다.' });

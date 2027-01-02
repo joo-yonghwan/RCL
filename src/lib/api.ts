@@ -74,7 +74,10 @@ export const api = {
     }),
 
   listAdminLoginLogs: () =>
-    apiRequest<{ logs: LoginLogEntry[] }>('/api/admin/login-logs', { method: 'GET' }),
+    apiRequest<{ logs: LoginLogEntry[]; reauthByUid?: Record<string, string> }>(
+      '/api/admin/login-logs',
+      { method: 'GET' }
+    ),
 
   requestSelfInvite: () =>
     apiRequest<{ ok: boolean; email?: string; expiresMinutes?: number; alreadyApproved?: boolean }>(

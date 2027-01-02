@@ -513,6 +513,7 @@ export function App() {
   const [liveFeedback, setLiveFeedback] = useState<FeedbackItem[]>([]);
   const [pendingUsers, setPendingUsers] = useState<PendingApprovalUser[]>([]);
   const [adminLoginLogs, setAdminLoginLogs] = useState<LoginLogEntry[]>([]);
+  const [adminReauthByUid, setAdminReauthByUid] = useState<Record<string, string>>({});
   const sessionLogIdRef = useRef<string>('');
   const sessionStartMsRef = useRef<number>(Date.now());
 
@@ -895,7 +896,10 @@ export function App() {
         .catch(() => {});
       api
         .listAdminLoginLogs()
-        .then((res) => setAdminLoginLogs(res.logs))
+        .then((res) => {
+          setAdminLoginLogs(res.logs);
+          setAdminReauthByUid(res.reauthByUid || {});
+        })
         .catch(() => {});
     }
 
@@ -1876,6 +1880,7 @@ export function App() {
     if (!isLiveMode) return;
     const res = await api.listAdminLoginLogs();
     setAdminLoginLogs(res.logs);
+    setAdminReauthByUid(res.reauthByUid || {});
   };
 
   const prevSeasonDailyForCurrentUser = useMemo<DailyActivityBucket[]>(() => {
@@ -2668,6 +2673,8 @@ export function App() {
               onRefreshPendingUsers={handleRefreshPendingUsers}
               loginLogs={effectiveLoginLogs}
               onRefreshLoginLogs={handleRefreshLoginLogs}
+              reauthByUid={isLiveMode ? adminReauthByUid : {}}
+              granFondos={effectiveGranFondos}
               crewMembers={effectiveRiders}
               registeredMeCount={myRegisteredMeCount}
               onOpenRegisteredMeCrew={handleOpenRegisteredMeCrew}
