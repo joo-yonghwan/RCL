@@ -127,6 +127,7 @@ export const api = {
           maxHr: number | null;
         }>;
         stravaProfileWeightKg?: number | null;
+        stravaProfileFtpWatts?: number | null;
       };
       resynced: boolean;
     }>('/api/me/private-settings', {

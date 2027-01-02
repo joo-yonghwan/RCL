@@ -138,6 +138,7 @@ function buildEmptyRiderFromUserDoc(
     maxHr?: number | null;
     history?: BiometricHistoryEntry[];
     stravaProfileWeightKg?: number | null;
+    stravaProfileFtpWatts?: number | null;
   },
   summary?: Record<string, unknown>,
   summary2026?: Record<string, unknown>
@@ -259,6 +260,7 @@ function buildEmptyRiderFromUserDoc(
       maxHr: priv?.maxHr ?? null,
       history: priv?.history ?? [],
       stravaProfileWeightKg: priv?.stravaProfileWeightKg ?? null,
+      stravaProfileFtpWatts: priv?.stravaProfileFtpWatts ?? null,
     },
     totals: sTotals ?? {
       distanceKm: 0,
@@ -335,6 +337,7 @@ function parsePrivateSettingsDoc(d: Record<string, unknown>): {
   maxHr?: number | null;
   history?: BiometricHistoryEntry[];
   stravaProfileWeightKg?: number | null;
+  stravaProfileFtpWatts?: number | null;
 } {
   const rawHist = Array.isArray(d.history) ? d.history : [];
   const history: BiometricHistoryEntry[] = rawHist
@@ -359,6 +362,8 @@ function parsePrivateSettingsDoc(d: Record<string, unknown>): {
     history,
     stravaProfileWeightKg:
       typeof d.stravaProfileWeightKg === 'number' ? d.stravaProfileWeightKg : null,
+    stravaProfileFtpWatts:
+      typeof d.stravaProfileFtpWatts === 'number' ? d.stravaProfileFtpWatts : null,
   };
 }
 
@@ -433,6 +438,7 @@ export function App() {
     maxHr?: number | null;
     history?: BiometricHistoryEntry[];
     stravaProfileWeightKg?: number | null;
+    stravaProfileFtpWatts?: number | null;
   }>({});
   const [liveGfDocs, setLiveGfDocs] = useState<Omit<GranFondoEvent, 'rsvps' | 'results'>[]>([]);
   const [liveRsvps, setLiveRsvps] = useState<(GranFondoRsvp & { eventId: string })[]>([]);

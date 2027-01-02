@@ -106,7 +106,7 @@ function resolveFtpForDate(privateSettings, activityDateIso) {
     }
     if (matched !== null) return matched;
   }
-  const fallback = Number(privateSettings.ftpWatts);
+  const fallback = Number(privateSettings.ftpWatts ?? privateSettings.stravaProfileFtpWatts);
   return Number.isFinite(fallback) && fallback > 0 ? fallback : null;
 }
 

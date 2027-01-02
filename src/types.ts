@@ -171,6 +171,7 @@ export interface RiderProfile {
     maxHr: number | null;
     history?: BiometricHistoryEntry[];
     stravaProfileWeightKg?: number | null;
+    stravaProfileFtpWatts?: number | null;
   };
   totals: {
     distanceKm: number;

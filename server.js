@@ -1263,6 +1263,9 @@ app.put('/api/me/private-settings', requireAuth, requireCrew, async (req, res) =
       ...(typeof existingPriv.stravaProfileWeightKg === 'number'
         ? { stravaProfileWeightKg: existingPriv.stravaProfileWeightKg }
         : {}),
+      ...(typeof existingPriv.stravaProfileFtpWatts === 'number'
+        ? { stravaProfileFtpWatts: existingPriv.stravaProfileFtpWatts }
+        : {}),
       updatedAt: new Date().toISOString(),
     };
 

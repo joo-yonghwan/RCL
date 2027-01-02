@@ -809,17 +809,37 @@ export function MyRideTab({
               <span>
                 저장 시 <strong className="num text-[var(--text-secondary)]">{todayKst}</strong> 기준 이력으로 기록되어 과거 활동의 W/kg·IF 왜곡을 방지합니다.
               </span>
-              {!weightKg && currentUser.privateSettings.stravaProfileWeightKg && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setWeightKg(String(currentUser.privateSettings.stravaProfileWeightKg))
-                  }
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] font-bold cursor-pointer whitespace-nowrap"
-                >
-                  Strava 체중({currentUser.privateSettings.stravaProfileWeightKg}kg) 불러오기
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!ftpWatts && currentUser.privateSettings.stravaProfileFtpWatts && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFtpWatts(String(currentUser.privateSettings.stravaProfileFtpWatts))
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    Strava FTP({currentUser.privateSettings.stravaProfileFtpWatts}W) 불러오기
+                  </button>
+                )}
+                {ftpWatts &&
+                  currentUser.privateSettings.stravaProfileFtpWatts &&
+                  Number(ftpWatts) === currentUser.privateSettings.stravaProfileFtpWatts && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
+                      Strava FTP({currentUser.privateSettings.stravaProfileFtpWatts}W) 자동 연동
+                    </span>
+                  )}
+                {!weightKg && currentUser.privateSettings.stravaProfileWeightKg && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWeightKg(String(currentUser.privateSettings.stravaProfileWeightKg))
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    Strava 체중({currentUser.privateSettings.stravaProfileWeightKg}kg) 불러오기
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
