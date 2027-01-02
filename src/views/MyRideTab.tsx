@@ -1943,9 +1943,9 @@ export function MyRideTab({
                 return (
                   <div
                     key={m.uid}
-                    className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 px-3 py-2.5 flex items-start justify-between gap-2 text-xs"
                   >
-                    <div className="min-w-0 space-y-1">
+                    <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -1987,23 +1987,39 @@ export function MyRideTab({
                         {isSelf && <MeBadge />}
                       </div>
 
-                      <div className="num text-[11px] text-[var(--text-muted)] pl-4 space-y-0.5">
-                        <div>
-                          {m.stravaConnected ? `마지막 동기화: ${syncTimeText} · ` : ''}
-                          최근 7일 {visits7d}회 ({dur7dSec > 0 ? `${dur7dMin}분` : '0분'}) · 최종 접속{' '}
-                          <span
-                            className={
-                              daysAgo !== null && daysAgo >= 14
-                                ? 'font-bold text-amber-600 dark:text-amber-400'
-                                : ''
-                            }
-                          >
-                            {lastLoginLabel}
+                      <div className="text-[11px] text-[var(--text-muted)] pl-4 space-y-0.5 leading-snug tabular-nums">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          {m.stravaConnected && (
+                            <>
+                              <span>마지막 동기화: {syncTimeText}</span>
+                              <span>·</span>
+                            </>
+                          )}
+                          <span>
+                            최근 7일 {visits7d}회 ({dur7dSec > 0 ? `${dur7dMin}분` : '0분'})
+                          </span>
+                          <span>·</span>
+                          <span>
+                            최종 접속{' '}
+                            <span
+                              className={
+                                daysAgo !== null && daysAgo >= 14
+                                  ? 'font-bold text-amber-600 dark:text-amber-400'
+                                  : ''
+                              }
+                            >
+                              {lastLoginLabel}
+                            </span>
                           </span>
                         </div>
-                        <div>
-                          크루 {selectedCrewCnt}명 선택 / 나를 등록 {regMeCnt}명 · {rsvpLabel} · 게시판{' '}
-                          {fbCnt}건
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span>
+                            크루 {selectedCrewCnt}명 선택 / 나를 등록 {regMeCnt}명
+                          </span>
+                          <span>·</span>
+                          <span>{rsvpLabel}</span>
+                          <span>·</span>
+                          <span>게시판 {fbCnt}건</span>
                         </div>
                       </div>
                     </div>
