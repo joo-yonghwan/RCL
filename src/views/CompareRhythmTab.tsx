@@ -610,8 +610,8 @@ export function CompareRhythmTab({
   const CLASS_META = RIDER_CLASS_META;
 
   const riderClassProfiles = useMemo(
-    () => computeRiderClassProfiles(selectedRiders, activeRiders),
-    [activeRiders, selectedRiders]
+    () => computeRiderClassProfiles(selectedRiders, undefined, seasonYear),
+    [selectedRiders, seasonYear]
   );
 
   const isSoloCompare = selectedRiders.length <= 1;

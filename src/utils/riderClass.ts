@@ -23,24 +23,42 @@ export interface RiderClassProfile {
   topClass: RiderClassMeta;
 }
 
+function getSeasonProgressFactor(seasonYear?: number): number {
+  const nowKst = new Date(Date.now() + 9 * 3600 * 1000);
+  const curYear = nowKst.getUTCFullYear();
+  if (!seasonYear || seasonYear < curYear) return 1;
+  if (seasonYear > curYear) return 0.25;
+  const startMs = Date.UTC(curYear, 0, 1);
+  const endMs = Date.UTC(curYear + 1, 0, 1);
+  const totalDays = Math.round((endMs - startMs) / 86400000);
+  const elapsedDays = Math.max(
+    1,
+    Math.floor((Date.UTC(nowKst.getUTCFullYear(), nowKst.getUTCMonth(), nowKst.getUTCDate()) - startMs) / 86400000) + 1
+  );
+  return Math.max(0.15, Math.min(1, elapsedDays / totalDays));
+}
+
 export function computeRiderClassProfiles(
   targetRiders: RiderProfile[],
-  cohortRiders: RiderProfile[]
+  _cohortRiders?: RiderProfile[],
+  seasonYear?: number
 ): RiderClassProfile[] {
   const clamp = (v: number, lo = 10, hi = 100) => Math.max(lo, Math.min(hi, Math.round(v)));
-  const maxAdj = Math.max(...cohortRiders.map((r) => r.totals.adjustedDistanceKm), 1500);
-  const maxElev = Math.max(...cohortRiders.map((r) => r.totals.elevationM), 15000);
-  const maxDays = Math.max(...cohortRiders.map((r) => r.rhythm.activeDays), 30);
+  // Crew-independent absolute annual benchmarks (scaled by elapsed days for in-progress seasons)
+  const progress = getSeasonProgressFactor(seasonYear);
+  const adjBenchmark = Math.max(1000, Math.round(6000 * progress));
+  const elevBenchmark = Math.max(10000, Math.round(60000 * progress));
+  const daysBenchmark = Math.max(20, Math.round(120 * progress));
 
   return targetRiders.map((r) => {
     const climbIdxScore = Math.min(100, (r.totals.climbingIndexMPerKm / 18) * 100);
-    const elevScore = Math.min(100, (r.totals.elevationM / maxElev) * 100);
+    const elevScore = Math.min(100, (r.totals.elevationM / elevBenchmark) * 100);
     const spdScore = Math.min(100, Math.max(0, ((r.totals.avgSpeedKmh - 18) / 16) * 100));
     const gasScore = Math.min(100, Math.max(0, ((r.totals.gradeAdjustedSpeedKmh - 20) / 16) * 100));
     const longScore = Math.min(100, (r.totals.longestRideKm / 150) * 100);
     const steadyScore = Math.max(0, Math.min(100, 100 - r.totals.coffeeRatioPct * 2.4));
-    const adjScore = Math.min(100, (r.totals.adjustedDistanceKm / maxAdj) * 100);
-    const daysScore = Math.min(100, (r.rhythm.activeDays / maxDays) * 100);
+    const adjScore = Math.min(100, (r.totals.adjustedDistanceKm / adjBenchmark) * 100);
+    const daysScore = Math.min(100, (r.rhythm.activeDays / daysBenchmark) * 100);
 
     const wkgScore = r.sensor.ftpWPerKg
       ? Math.min(100, Math.max(0, ((r.sensor.ftpWPerKg - 1.8) / 2.7) * 100))

@@ -234,10 +234,11 @@ export function MyCrewTab({
     const cohort = allRiders.filter((r) => r.shareInCrew || r.uid === currentUser.uid);
     const profiles = computeRiderClassProfiles(
       cohort.length > 0 ? cohort : [currentUser],
-      cohort.length > 0 ? cohort : [currentUser]
+      undefined,
+      seasonYear
     );
     return new Map(profiles.map((p) => [p.rider.uid, p.topClass]));
-  }, [allRiders, currentUser]);
+  }, [allRiders, currentUser, seasonYear]);
 
   const peers = useMemo(() => {
     const others = allRiders.filter((r) => r.shareInCrew && r.uid !== currentUser.uid);
