@@ -97,37 +97,40 @@ export function EasyOverviewView({
   return (
     <div className="space-y-4">
       {/* 1. Hero Briefing Card */}
-      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 shadow-xs space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <PersonaAvatarSvg classKey={persona.classKey} size={52} />
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5">
+      <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 shadow-xs space-y-3.5">
+        <div className="space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <PersonaAvatarSvg classKey={persona.classKey} size={48} />
+              <div className="min-w-0 flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] text-[11px] font-extrabold whitespace-nowrap">
                   <span>{persona.emoji}</span>
                   <span>{persona.title}</span>
                 </span>
-                <span className="num text-[11px] font-bold text-[var(--text-muted)]">
+                <span className="num text-[11px] font-bold text-[var(--text-muted)] whitespace-nowrap">
                   {seasonYear} 시즌
                 </span>
               </div>
-              <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)] leading-snug">
-                {briefing.headline}
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                {briefing.subline}
-              </p>
             </div>
+
+            <button
+              type="button"
+              onClick={onSwitchToDetailed}
+              className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer pt-0.5"
+            >
+              <span>상세 차트 보기</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onSwitchToDetailed}
-            className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>상세 차트 보기</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="space-y-1">
+            <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)] leading-snug">
+              {briefing.headline}
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {briefing.subline}
+            </p>
+          </div>
         </div>
 
         {/* Core 3 KPI Big Numbers */}

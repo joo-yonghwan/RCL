@@ -152,6 +152,7 @@ export function EasyCircularGauge({
   goalText,
   probabilityText,
   status,
+  centerText,
 }: {
   pct: number;
   color?: string;
@@ -160,6 +161,7 @@ export function EasyCircularGauge({
   goalText: string;
   probabilityText?: string | null;
   status: TrafficLightStatus;
+  centerText?: string;
 }) {
   const safePct = Math.max(0, Math.round((pct || 0) * 10) / 10);
   const clamped = Math.min(100, safePct);
@@ -194,7 +196,7 @@ export function EasyCircularGauge({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="num text-[13px] font-extrabold text-[var(--text-primary)] leading-none">
-            {formatGoalPct(safePct)}%
+            {centerText ?? `${formatGoalPct(safePct)}%`}
           </span>
         </div>
       </div>
@@ -402,6 +404,25 @@ export function EasyDotCalendar28({
           최근 4주 중 <strong className="text-[var(--brand)]">{activeCount}일</strong> 라이딩
         </span>
       </div>
+      <div
+        aria-label="요일"
+        className="grid grid-cols-7 gap-1.5 pb-0.5 text-center"
+      >
+        {EASY_WEEKDAYS.map((dow, idx) => (
+          <span
+            key={dow}
+            className={`text-[10px] font-bold leading-none ${
+              idx === 5
+                ? 'text-sky-600 dark:text-sky-400'
+                : idx === 6
+                  ? 'text-rose-500 dark:text-rose-400'
+                  : 'text-[var(--text-muted)]'
+            }`}
+          >
+            {dow}
+          </span>
+        ))}
+      </div>
       <div className="grid grid-cols-7 gap-1.5">
         {days.map((d) => {
           const level = d.isFuture
@@ -432,25 +453,6 @@ export function EasyDotCalendar28({
             </div>
           );
         })}
-      </div>
-      <div
-        aria-label="요일"
-        className="grid grid-cols-7 gap-1.5 pt-0.5 text-center"
-      >
-        {EASY_WEEKDAYS.map((dow, idx) => (
-          <span
-            key={dow}
-            className={`text-[10px] font-bold leading-none ${
-              idx === 5
-                ? 'text-sky-600 dark:text-sky-400'
-                : idx === 6
-                  ? 'text-rose-500 dark:text-rose-400'
-                  : 'text-[var(--text-muted)]'
-            }`}
-          >
-            {dow}
-          </span>
-        ))}
       </div>
     </div>
   );

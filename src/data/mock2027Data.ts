@@ -1006,8 +1006,8 @@ export const INITIAL_GRAN_FONDOS: GranFondoEvent[] = [
     location: '강원 인제군 상남면',
     isFeatured: true,
     courses: [
-      { id: 'seorak-gran', name: '그란폰도 (208km)', distanceKm: 208, elevationM: 3600, cutoffHours: 12 },
-      { id: 'seorak-medio', name: '메디오폰도 (105km)', distanceKm: 105, elevationM: 2050, cutoffHours: 7 },
+      { id: 'seorak-gran', name: '그란폰도', distanceKm: 208, elevationM: 3600, cutoffHours: 12 },
+      { id: 'seorak-medio', name: '메디오폰도', distanceKm: 105, elevationM: 2050, cutoffHours: 7 },
     ],
     rsvps: [
       { uid: 'rider-doyun', courseId: 'seorak-gran', attending: true, targetTimeMin: 540 },

@@ -702,6 +702,59 @@ function resolveApprovalStatus(userDoc) {
 }
 
 // ---------- Auth Bootstrap & First Admin ----------
+const LOGIN_SESSION_REUSE_MS = 30 * 60 * 1000;
+
+async function recordOrReuseLoginLog(uid, userObj, req) {
+  try {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const existingId =
+      typeof req.body?.existingSessionLogId === 'string'
+        ? req.body.existingSessionLogId.trim().slice(0, 80)
+        : '';
+    if (existingId) {
+      const existingDoc = await db.collection('loginLogs').doc(existingId).get();
+      if (existingDoc.exists) {
+        const d = existingDoc.data() || {};
+        const loginMs = Date.parse(String(d.loginAt || ''));
+        if (d.uid === uid && Number.isFinite(loginMs) && nowMs - loginMs < LOGIN_SESSION_REUSE_MS) {
+          await existingDoc.ref.set(
+            {
+              lastSeenAt: nowIso,
+              stravaConnected: Boolean(userObj?.stravaConnected),
+              crewCount: Array.isArray(userObj?.selectedCrewUids)
+                ? userObj.selectedCrewUids.length
+                : 0,
+            },
+            { merge: true }
+          );
+          return existingId;
+        }
+      }
+    }
+    const ua = String(req.headers['user-agent'] || '');
+    const deviceType = /Mobi|Android|iPhone|iPad/i.test(ua) ? 'mobile' : 'desktop';
+    const docRef = await db.collection('loginLogs').add({
+      uid,
+      displayName: String(userObj?.displayName || '라이더').slice(0, 40),
+      role: userObj?.role === 'admin' ? 'admin' : 'member',
+      stravaConnected: Boolean(userObj?.stravaConnected),
+      crewCount: Array.isArray(userObj?.selectedCrewUids)
+        ? userObj.selectedCrewUids.length
+        : 0,
+      loginAt: nowIso,
+      lastSeenAt: nowIso,
+      durationSec: 0,
+      deviceType,
+      viewMode: userObj?.preferredViewMode === 'easy' ? 'easy' : 'detailed',
+    });
+    return docRef.id;
+  } catch (err) {
+    console.warn('loginLogs record skipped:', err?.message || err);
+    return '';
+  }
+}
+
 app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
   try {
     const { uid, email = '', name = '', picture = '' } = req.authUser;
@@ -757,6 +810,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
         }
       }
       const approvalStatus = resolveApprovalStatus(existing);
+      const sessionLogId = await recordOrReuseLoginLog(uid, existing, req);
       return res.json({
         user: existing,
         approvalStatus,
@@ -764,6 +818,7 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
         bootstrappedAsAdmin: promoted,
         needsStravaReauth,
         stravaReauthReason,
+        sessionLogId,
         stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
         mailConfigured: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
       });
@@ -800,18 +855,96 @@ app.post('/api/auth/bootstrap', requireAuth, async (req, res) => {
     if (isFirstAdmin) {
       await ensureDefaultGranFondos(uid);
     }
+    const sessionLogId = await recordOrReuseLoginLog(uid, newUser, req);
 
     return res.json({
       user: newUser,
       approvalStatus: newUser.approvalStatus,
       needsInvite: !newUser.crewMember,
       bootstrappedAsAdmin: isFirstAdmin,
+      sessionLogId,
       stravaConfigured: Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
       mailConfigured: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
     });
   } catch (err) {
     console.error('bootstrap error:', err);
     return res.status(500).json({ error: '사용자 초기화 중 오류가 발생했습니다.' });
+  }
+});
+
+app.post('/api/auth/session-ping', requireAuth, async (req, res) => {
+  try {
+    const sessionLogId =
+      typeof req.body?.sessionLogId === 'string' ? req.body.sessionLogId.trim().slice(0, 80) : '';
+    if (!sessionLogId) return res.json({ ok: true });
+    const ref = db.collection('loginLogs').doc(sessionLogId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.json({ ok: true });
+    const d = snap.data() || {};
+    if (d.uid !== req.authUser.uid) {
+      return res.status(403).json({ error: '권한이 없습니다.' });
+    }
+    const incomingSec = Math.min(86400, Math.max(0, Math.round(Number(req.body?.durationSec) || 0)));
+    const nextSec = Math.max(Number(d.durationSec) || 0, incomingSec);
+    const userSnap = await db.collection('users').doc(req.authUser.uid).get();
+    const u = userSnap.exists ? userSnap.data() || {} : {};
+    await ref.set(
+      {
+        lastSeenAt: new Date().toISOString(),
+        durationSec: nextSec,
+        stravaConnected: Boolean(u.stravaConnected ?? d.stravaConnected),
+        crewCount: Array.isArray(u.selectedCrewUids)
+          ? u.selectedCrewUids.length
+          : Number(d.crewCount) || 0,
+      },
+      { merge: true }
+    );
+    return res.json({ ok: true });
+  } catch (err) {
+    console.warn('session-ping error:', err?.message || err);
+    return res.status(500).json({ error: '세션 기록 갱신 실패' });
+  }
+});
+
+app.get('/api/admin/login-logs', requireAuth, requireCrew, requireAdmin, async (_req, res) => {
+  try {
+    const cutoffIso = new Date(Date.now() - 49 * 24 * 60 * 60 * 1000).toISOString();
+    const [logsSnap, usersSnap] = await Promise.all([
+      db
+        .collection('loginLogs')
+        .where('loginAt', '>=', cutoffIso)
+        .orderBy('loginAt', 'desc')
+        .limit(300)
+        .get(),
+      db.collection('users').get(),
+    ]);
+    const userMap = new Map();
+    for (const uDoc of usersSnap.docs) {
+      userMap.set(uDoc.id, uDoc.data() || {});
+    }
+    const logs = logsSnap.docs.map((doc) => {
+      const d = doc.data() || {};
+      const u = userMap.get(d.uid);
+      return {
+        id: doc.id,
+        uid: String(d.uid || ''),
+        displayName: String(u?.displayName || d.displayName || '라이더'),
+        role: (u?.role || d.role) === 'admin' ? 'admin' : 'member',
+        loginAt: String(d.loginAt || ''),
+        lastSeenAt: String(d.lastSeenAt || d.loginAt || ''),
+        durationSec: Math.max(0, Math.round(Number(d.durationSec) || 0)),
+        stravaConnected: Boolean(u ? u.stravaConnected : d.stravaConnected),
+        crewCount: u && Array.isArray(u.selectedCrewUids)
+          ? u.selectedCrewUids.length
+          : Math.max(0, Math.round(Number(d.crewCount) || 0)),
+        deviceType: d.deviceType === 'mobile' ? 'mobile' : 'desktop',
+        viewMode: d.viewMode === 'easy' ? 'easy' : 'detailed',
+      };
+    });
+    return res.json({ logs });
+  } catch (err) {
+    console.error('admin login-logs error:', err);
+    return res.status(500).json({ error: '로그인 기록 조회에 실패했습니다.' });
   }
 });
 

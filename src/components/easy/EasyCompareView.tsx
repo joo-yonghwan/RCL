@@ -14,13 +14,14 @@ import {
   EasyHorizontalRankBars,
   PersonaAvatarSvg,
 } from './EasyCharts';
-import type { RiderProfile, SeasonYear } from '../../types';
+import type { CompareSubTab, DailyActivityBucket, RiderProfile, SeasonYear } from '../../types';
 
 interface EasyCompareViewProps {
   riders: RiderProfile[];
   currentUserUid: string;
   seasonYear: SeasonYear;
-  onSwitchToDetailed: () => void;
+  prevSeasonDaily?: DailyActivityBucket[];
+  onSwitchToDetailed: (subTab?: CompareSubTab) => void;
   onSelectMetricInfo?: (metricId: string) => void;
 }
 
@@ -35,6 +36,7 @@ export function EasyCompareView({
   riders,
   currentUserUid,
   seasonYear,
+  prevSeasonDaily,
   onSwitchToDetailed,
   onSelectMetricInfo,
 }: EasyCompareViewProps) {
@@ -47,6 +49,19 @@ export function EasyCompareView({
     () => riders.find((r) => r.uid === currentUserUid) ?? riders[0],
     [currentUserUid, riders]
   );
+
+  const mergedHabitDaily = useMemo(() => {
+    if (!currentUser) return [];
+    if (!prevSeasonDaily || prevSeasonDaily.length === 0) return currentUser.daily;
+    const byDate = new Map<string, DailyActivityBucket>();
+    for (const d of prevSeasonDaily) {
+      byDate.set(d.date, d);
+    }
+    for (const d of currentUser.daily) {
+      byDate.set(d.date, d);
+    }
+    return Array.from(byDate.values());
+  }, [currentUser, prevSeasonDaily]);
 
   const rankings = useMemo(
     () => buildCrewRankings(riders, currentUserUid, { seasonYear, isFinishedSeason }),
@@ -115,7 +130,7 @@ export function EasyCompareView({
 
           <button
             type="button"
-            onClick={onSwitchToDetailed}
+            onClick={() => onSwitchToDetailed('rhythm')}
             className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>상세 차트 보기</span>
@@ -155,8 +170,10 @@ export function EasyCompareView({
         {category === 'consistency' && (
           <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs">
             <div className="min-w-0 leading-snug text-[var(--text-secondary)]">
-              <strong className="text-[var(--text-primary)]">🔥 꾸준왕 점수(E)란?</strong>{' '}
-              예: <strong className="num text-[var(--brand)]">E50</strong> = 하루에 50km 이상 탄 날이 50일 이상!
+              <div className="font-bold text-[var(--text-primary)]">🔥 꾸준왕 점수(E)란?</div>
+              <div className="mt-0.5">
+                예: <strong className="num text-[var(--brand)]">E50</strong> = 하루에 50km 이상 탄 날이 50일 이상!
+              </div>
             </div>
             {onSelectMetricInfo && (
               <MetricInfoButton metricId="eddington" onSelect={onSelectMetricInfo} size="md" />
@@ -227,7 +244,7 @@ export function EasyCompareView({
             </div>
             <button
               type="button"
-              onClick={onSwitchToDetailed}
+              onClick={() => onSwitchToDetailed('style')}
               className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--brand)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>6축 DNA 상세 보기</span>
@@ -305,7 +322,7 @@ export function EasyCompareView({
           </div>
         </div>
 
-        <EasyDotCalendar28 daily={currentUser.daily} seasonYear={seasonYear} />
+        <EasyDotCalendar28 daily={mergedHabitDaily} seasonYear={seasonYear} />
 
         {persona && (
           <div className="rounded-xl bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)]">
@@ -327,7 +344,7 @@ export function EasyCompareView({
           </div>
           <button
             type="button"
-            onClick={onSwitchToDetailed}
+            onClick={() => onSwitchToDetailed('synergy')}
             className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>시너지 상세</span>

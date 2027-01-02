@@ -33,8 +33,22 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+export interface LoginLogEntry {
+  id: string;
+  uid: string;
+  displayName: string;
+  role: 'admin' | 'member';
+  loginAt: string;
+  lastSeenAt: string;
+  durationSec: number;
+  stravaConnected: boolean;
+  crewCount: number;
+  deviceType?: 'mobile' | 'desktop';
+  viewMode?: 'easy' | 'detailed';
+}
+
 export const api = {
-  bootstrap: () =>
+  bootstrap: (existingSessionLogId?: string) =>
     apiRequest<{
       user: Record<string, unknown>;
       approvalStatus: 'approved' | 'pending_approval' | 'rejected' | 'code_required';
@@ -42,9 +56,25 @@ export const api = {
       bootstrappedAsAdmin?: boolean;
       needsStravaReauth?: boolean;
       stravaReauthReason?: 'token_missing' | 'token_revoked' | 'scope_upgrade' | '';
+      sessionLogId?: string;
       stravaConfigured: boolean;
       mailConfigured?: boolean;
-    }>('/api/auth/bootstrap', { method: 'POST' }),
+    }>('/api/auth/bootstrap', {
+      method: 'POST',
+      body: JSON.stringify(
+        existingSessionLogId ? { existingSessionLogId } : {}
+      ),
+    }),
+
+  pingSession: (sessionLogId: string, durationSec: number) =>
+    apiRequest<{ ok: boolean }>('/api/auth/session-ping', {
+      method: 'POST',
+      keepalive: true,
+      body: JSON.stringify({ sessionLogId, durationSec }),
+    }),
+
+  listAdminLoginLogs: () =>
+    apiRequest<{ logs: LoginLogEntry[] }>('/api/admin/login-logs', { method: 'GET' }),
 
   requestSelfInvite: () =>
     apiRequest<{ ok: boolean; email?: string; expiresMinutes?: number; alreadyApproved?: boolean }>(

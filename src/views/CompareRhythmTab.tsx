@@ -18,6 +18,8 @@ interface CompareRhythmTabProps {
   seasonYear: SeasonYear;
   theme: ThemeMode;
   onSelectMetricInfo: (metricId: string) => void;
+  initialSubTab?: CompareSubTab;
+  onConsumeInitialSubTab?: () => void;
 }
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
@@ -94,6 +96,8 @@ export function CompareRhythmTab({
   seasonYear,
   theme,
   onSelectMetricInfo,
+  initialSubTab,
+  onConsumeInitialSubTab,
 }: CompareRhythmTabProps) {
   const sharedRiders = useMemo(
     () =>
@@ -115,7 +119,14 @@ export function CompareRhythmTab({
     [sharedRiders, currentUserUid, showUnconnected]
   );
   const storageKey = `rcl.compare.selectedUids.${currentUserUid}`;
-  const [subTab, setSubTab] = useState<CompareSubTab>('style');
+  const [subTab, setSubTab] = useState<CompareSubTab>(initialSubTab ?? 'style');
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+      onConsumeInitialSubTab?.();
+    }
+  }, [initialSubTab, onConsumeInitialSubTab]);
   const [selectedUids, setSelectedUids] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(storageKey);

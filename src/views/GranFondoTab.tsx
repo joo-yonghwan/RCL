@@ -594,15 +594,19 @@ export function GranFondoTab({
               {event.title}
             </h2>
             <div className="flex flex-wrap gap-2 pt-1">
-              {event.courses.map((c) => (
-                <div
-                  key={c.id}
-                  className="text-xs px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-secondary)] num"
-                >
-                  <strong className="text-[var(--text-primary)]">{c.name}</strong> · ↑
-                  {c.elevationM.toLocaleString()}m · 컷오프 {c.cutoffHours}시간
-                </div>
-              ))}
+              {event.courses.map((c) => {
+                const cleanCourseName = c.name.replace(/\s*\(\d+(?:\.\d+)?km\)\s*$/i, '').trim();
+                return (
+                  <div
+                    key={c.id}
+                    className="text-xs px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-secondary)] num"
+                  >
+                    <strong className="text-[var(--text-primary)]">{cleanCourseName}</strong> · 거리{' '}
+                    {c.distanceKm.toLocaleString()}km · ↑{c.elevationM.toLocaleString()}m · 컷오프{' '}
+                    {c.cutoffHours}시간
+                  </div>
+                );
+              })}
             </div>
           </div>
 

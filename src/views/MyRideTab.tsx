@@ -31,7 +31,7 @@ import {
 import { FeedbackBoard } from '../components/FeedbackDrawer';
 import { MeBadge } from '../components/MeBadge';
 import { MetricInfoButton } from '../components/MetricInfoModal';
-import { ViewModeToggle } from '../components/ViewModeToggle';
+import type { LoginLogEntry } from '../lib/api';
 import { PILOT_STRAVA_LIMIT } from '../data/mock2027Data';
 import {
   LATEST_NOTICE,
@@ -135,6 +135,8 @@ interface MyRideTabProps {
     forceLogoutBefore: string;
     updateNotice: string;
   }) => Promise<void>;
+  loginLogs?: LoginLogEntry[];
+  onRefreshLoginLogs?: () => Promise<void> | void;
 }
 
 export function MyRideTab({
@@ -185,10 +187,24 @@ export function MyRideTab({
   onUpdateAppPolicy,
   registeredMeCount = 0,
   onOpenRegisteredMeCrew,
+  loginLogs = [],
+  onRefreshLoginLogs,
 }: MyRideTabProps) {
   const [policyMinVersion, setPolicyMinVersion] = useState(appPolicy?.minSupportedVersion || '');
   const [policyNotice, setPolicyNotice] = useState(appPolicy?.updateNotice || '');
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const [refreshingLoginLogs, setRefreshingLoginLogs] = useState(false);
+
+  const joinDateLabel = useMemo(() => {
+    if (!currentUser.createdAt) return '미리보기';
+    const dt = new Date(currentUser.createdAt);
+    if (Number.isNaN(dt.getTime())) return String(currentUser.createdAt).slice(0, 10);
+    const kst = new Date(dt.getTime() + 9 * 3600 * 1000);
+    const y = kst.getUTCFullYear();
+    const m = String(kst.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(kst.getUTCDate()).padStart(2, '0');
+    return `${y}.${m}.${d}`;
+  }, [currentUser.createdAt]);
 
   useEffect(() => {
     setPolicyMinVersion(appPolicy?.minSupportedVersion || '');
@@ -533,18 +549,10 @@ export function MyRideTab({
           </div>
 
           <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--border-color)]">
-            <div className="flex items-center gap-3 text-xs num">
-              <div>
-                <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 누적 거리</div>
-                <div className="font-extrabold text-[var(--text-primary)] whitespace-nowrap">
-                  {Math.round(currentUser.totals.distanceKm).toLocaleString()} km
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-[var(--text-muted)]">{seasonYear} 획득고도</div>
-                <div className="font-extrabold text-[var(--text-primary)] whitespace-nowrap">
-                  ↑{Math.round(currentUser.totals.elevationM).toLocaleString()} m
-                </div>
+            <div className="text-xs num">
+              <div className="text-[10px] text-[var(--text-muted)]">RCL 가입일</div>
+              <div className="font-extrabold text-[var(--text-primary)] whitespace-nowrap">
+                {joinDateLabel}
               </div>
             </div>
 
@@ -552,7 +560,7 @@ export function MyRideTab({
               <button
                 type="button"
                 onClick={onEnterPreview}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#FC4C02] hover:bg-[#e54400] text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>미리보기</span>
               </button>
@@ -609,8 +617,35 @@ export function MyRideTab({
                   : '상세 보기: 파워(NP·IF·VI·CTL/TSB), 심박 강도, DNA 6축 등 모든 전문 분석 차트를 보여드립니다.'}
               </p>
             </div>
-            <div className="shrink-0 self-start sm:self-center">
-              <ViewModeToggle viewMode={viewMode} onChange={onChangeViewMode} size="settings" />
+            <div
+              role="radiogroup"
+              aria-label="화면 보기 모드"
+              className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-color)] self-stretch sm:self-auto shrink-0"
+            >
+              {(
+                [
+                  { id: 'easy', label: '간편 보기' },
+                  { id: 'detailed', label: '상세 보기' },
+                ] as const
+              ).map((opt) => {
+                const active = viewMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => onChangeViewMode(opt.id)}
+                    className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#FC4C02] text-white shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1790,34 +1825,57 @@ export function MyRideTab({
             <div className="space-y-1.5">
               {crewMembers.map((m) => {
                 const isSelf = m.uid === currentUser.uid;
+                const autoSummaryOn = m.autoPostStravaDescription !== false;
+                const syncTimeText =
+                  m.stravaConnected && m.lastSyncedAt && m.lastSyncedAt !== '미연동'
+                    ? formatLocalSyncTime(m.lastSyncedAt)
+                    : '미동기화';
                 return (
                   <div
                     key={m.uid}
                     className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                   >
-                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: m.color }}
-                      />
-                      <span className="font-bold text-[var(--text-primary)] truncate">
-                        {m.name}
-                      </span>
-                      {m.role === 'admin' && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] shrink-0">
-                          크루장
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: m.color }}
+                        />
+                        <span className="font-bold text-[var(--text-primary)] truncate">
+                          {m.name}
                         </span>
+                        {m.role === 'admin' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] shrink-0">
+                            크루장
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold whitespace-nowrap shrink-0 ${
+                            m.stravaConnected
+                              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                              : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
+                          }`}
+                        >
+                          {m.stravaConnected ? 'Strava 연동' : 'Strava 미연동'}
+                        </span>
+                        {m.stravaConnected && (
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold whitespace-nowrap shrink-0 ${
+                              autoSummaryOn
+                                ? 'bg-[var(--brand-soft)]/70 text-[var(--brand)] border-[#FC4C02]/30'
+                                : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
+                            }`}
+                          >
+                            {autoSummaryOn ? '자동요약 ON' : '자동요약 OFF'}
+                          </span>
+                        )}
+                        {isSelf && <MeBadge />}
+                      </div>
+                      {m.stravaConnected && (
+                        <div className="num text-[11px] text-[var(--text-muted)] pl-4">
+                          마지막 동기화: {syncTimeText}
+                        </div>
                       )}
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold whitespace-nowrap shrink-0 ${
-                          m.stravaConnected
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                            : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
-                        }`}
-                      >
-                        {m.stravaConnected ? 'Strava 연동' : 'Strava 미연동'}
-                      </span>
-                      {isSelf && <MeBadge />}
                     </div>
                     {!isSelf && (
                       <button
@@ -1845,6 +1903,109 @@ export function MyRideTab({
                 );
               })}
             </div>
+          </div>
+
+          {/* 7-Week Login History (KST) */}
+          <div className="pt-3 border-t border-[var(--border-color)] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold text-[var(--text-primary)]">
+                  최근 7주일 로그인 기록 (KST · {loginLogs.length}건)
+                </h4>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  일시(요일 포함), 이름, 체류시간, 스트라바 연동 유무, 크루 명수를 확인합니다
+                </p>
+              </div>
+              {onRefreshLoginLogs && (
+                <button
+                  type="button"
+                  disabled={refreshingLoginLogs}
+                  onClick={async () => {
+                    setRefreshingLoginLogs(true);
+                    try {
+                      await onRefreshLoginLogs();
+                    } catch (err) {
+                      showError(err);
+                    } finally {
+                      setRefreshingLoginLogs(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-subtle)] hover:border-[var(--brand)]/50 text-[11px] font-semibold text-[var(--text-secondary)] cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${refreshingLoginLogs ? 'animate-spin' : ''}`} />
+                  새로고침
+                </button>
+              )}
+            </div>
+
+            {loginLogs.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--bg-page)]/50 px-3.5 py-3 text-xs text-[var(--text-muted)]">
+                최근 7주일 내 기록된 로그인 내역이 아직 없습니다.
+              </div>
+            ) : (
+              <div className="max-h-80 overflow-y-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-page)]/50 divide-y divide-[var(--border-color)]/70">
+                {loginLogs.map((log) => {
+                  const dt = new Date(log.loginAt);
+                  const kstLabel = (() => {
+                    if (Number.isNaN(dt.getTime())) return log.loginAt || '—';
+                    const kst = new Date(dt.getTime() + 9 * 3600 * 1000);
+                    const y = kst.getUTCFullYear();
+                    const m = String(kst.getUTCMonth() + 1).padStart(2, '0');
+                    const d = String(kst.getUTCDate()).padStart(2, '0');
+                    const hh = String(kst.getUTCHours()).padStart(2, '0');
+                    const mm = String(kst.getUTCMinutes()).padStart(2, '0');
+                    const dow = ['일', '월', '화', '수', '목', '금', '토'][kst.getUTCDay()];
+                    return `${y}.${m}.${d} (${dow}) ${hh}:${mm}`;
+                  })();
+                  const durLabel = (() => {
+                    const s = Math.max(0, Math.round(log.durationSec || 0));
+                    if (s < 60) return s > 0 ? `${s}초` : '1분 미만';
+                    const h = Math.floor(s / 3600);
+                    const m = Math.floor((s % 3600) / 60);
+                    const rem = s % 60;
+                    if (h > 0) return m > 0 ? `${h}시간 ${m}분` : `${h}시간`;
+                    return rem > 0 ? `${m}분 ${rem}초` : `${m}분`;
+                  })();
+                  return (
+                    <div
+                      key={log.id}
+                      className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-[var(--text-primary)] truncate">
+                            {log.displayName}
+                          </span>
+                          {log.role === 'admin' && (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--brand-soft)] text-[var(--brand)] font-bold">
+                              크루장
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold whitespace-nowrap ${
+                              log.stravaConnected
+                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-color)]'
+                            }`}
+                          >
+                            {log.stravaConnected ? 'Strava 연동' : 'Strava 미연동'}
+                          </span>
+                          <span className="num text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-semibold whitespace-nowrap">
+                            크루 {log.crewCount}명
+                          </span>
+                        </div>
+                        <div className="num text-[11px] text-[var(--text-muted)]">
+                          {kstLabel} KST
+                        </div>
+                      </div>
+                      <div className="num text-[11px] font-bold text-[var(--text-primary)] whitespace-nowrap shrink-0">
+                        체류 {durLabel}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Service Update & Force-Logout Policy (Admin Control) */}

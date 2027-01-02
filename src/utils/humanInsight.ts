@@ -367,20 +367,59 @@ const PERSONA_MAP: Record<
   },
 };
 
-function buildHabitOneLiner(rider: RiderProfile): string {
+function buildHabitOneLiner(rider: RiderProfile, year: SeasonYear): string {
   if (rider.totals.rides <= 0) {
     return '첫 라이딩이 기록되면 나만의 주요 라이딩 시간대를 알려드려요 🌱';
   }
   const wk = rider.rhythm.weekendRatioPct ?? 50;
   const dayPart = wk >= 65 ? '주로 주말' : wk <= 40 ? '주로 평일' : '평일·주말 가리지 않고';
   const { dawn = 0, day = 0, night = 0 } = rider.rhythm.goldenTimePct ?? {};
+  const indoorPct = Math.max(
+    0,
+    Math.min(100, Math.round(rider.indoorOutdoor?.indoorDistanceSharePct ?? 0))
+  );
+
+  // Determine seasonal context in KST for active season (winter: Dec~Feb, summer: Jun~Aug)
+  const kstMonth = Number(getKstTodayIso().slice(5, 7)) || 1;
+  const isActiveYear = year === getKstCurrentYear();
+  const isWinter = isActiveYear && (kstMonth === 12 || kstMonth <= 2);
+  const isSummer = isActiveYear && kstMonth >= 6 && kstMonth <= 8;
+
+  if (indoorPct >= 50) {
+    if (dawn >= day && dawn >= night && dawn > 0) {
+      return `${dayPart} 이른 아침 실내 로라 위에서 땀 흘리는 부지런한 인도어 라이더 🏠`;
+    }
+    if (night >= dawn && night >= day && night > 0) {
+      return `${dayPart} 저녁 시간 실내 로라에서 꾸준히 페달을 돌리는 인도어 야라파 🏠`;
+    }
+    return `${dayPart} 날씨에 구애받지 않고 실내에서 집중 트레이닝을 즐기는 로라 장인 🏠`;
+  }
+
+  if (indoorPct >= 20) {
+    if (dawn >= day && dawn >= night && dawn > 0) {
+      return `${dayPart} 오전·새벽에 야외와 실내 로라를 균형 있게 달리는 아침형 라이더 🌅`;
+    }
+    if (night >= dawn && night >= day && night > 0) {
+      return `${dayPart} 저녁 시간대 야외 야라와 실내 로라를 유연하게 오가는 하이브리드 라이더 🌙`;
+    }
+    return `${dayPart} 낮 시간대 야외 주행과 실내 트레이닝을 조화롭게 이어가는 라이더 ☀️`;
+  }
+
   if (dawn >= day && dawn >= night && dawn > 0) {
-    return `${dayPart} 상쾌한 오전·새벽 공기를 가르는 아침형 라이더 🌅`;
+    return isWinter
+      ? `${dayPart} 차가운 겨울 아침 공기를 가르며 하루를 여는 열정 아침형 라이더 🌅`
+      : `${dayPart} 상쾌한 오전·새벽 공기를 가르는 아침형 라이더 🌅`;
   }
   if (night >= dawn && night >= day && night > 0) {
-    return `${dayPart} 선선한 저녁·밤바람을 즐기는 감성 야라파 라이더 🌙`;
+    return isWinter
+      ? `${dayPart} 추운 겨울 밤공기도 뚫고 달리는 열정 야라파 라이더 🌙`
+      : isSummer
+        ? `${dayPart} 한낮 더위를 피해 시원한 저녁·밤 공기를 달리는 야라파 라이더 🌙`
+        : `${dayPart} 선선한 저녁·밤 공기를 가르는 감성 야라파 라이더 🌙`;
   }
-  return `${dayPart} 따스한 낮 햇살 아래 달리는 정석 주간 라이더 ☀️`;
+  return isWinter
+    ? `${dayPart} 포근한 한낮 햇살을 골라 달리는 겨울철 주간 라이더 ☀️`
+    : `${dayPart} 따스한 낮 햇살 아래 달리는 정석 주간 라이더 ☀️`;
 }
 
 /**
@@ -415,7 +454,7 @@ export function getRiderPersona(rider: RiderProfile, year: SeasonYear): RiderPer
     outdoorPct,
     indoorPct,
     indoorStyleLabel,
-    habitOneLiner: buildHabitOneLiner(rider),
+    habitOneLiner: buildHabitOneLiner(rider, year),
   };
 }
 

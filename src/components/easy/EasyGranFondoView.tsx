@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock,
   Flag,
-  Gauge,
   MapPin,
   Minus,
   Plus,
@@ -14,9 +13,15 @@ import {
 } from 'lucide-react';
 import { computeGranFondoReadiness, daysBetween, formatMinutes } from '../../data/mock2027Data';
 import { getKstTodayIso } from '../../utils/kstDate';
+import type { TrafficLightStatus } from '../../utils/humanInsight';
+import { EasyCircularGauge } from './EasyCharts';
 import { MeBadge } from '../MeBadge';
 import { MetricInfoButton } from '../MetricInfoModal';
 import type { GranFondoEvent, RiderProfile, SeasonYear } from '../../types';
+
+function cleanCourseName(name: string): string {
+  return name.replace(/\s*\(\d+(?:\.\d+)?km\)\s*$/i, '').trim();
+}
 
 interface EasyGranFondoViewProps {
   events: GranFondoEvent[];
@@ -143,6 +148,66 @@ export function EasyGranFondoView({
         </div>
       )}
 
+      {/* 0. Primary Readiness Traffic Light Card (matching Home Goal Traffic Light UI) */}
+      {!isFinished && myReadiness && selectedCourse && (() => {
+        const readinessStatus: TrafficLightStatus =
+          myReadiness.totalScore >= 80
+            ? { emoji: '🟢', label: '출전 준비 완료', tone: 'emerald' }
+            : myReadiness.totalScore >= 55
+              ? { emoji: '🟡', label: '순조로운 준비', tone: 'amber' }
+              : myReadiness.totalScore >= 30
+                ? { emoji: '🔵', label: '체력 쌓기 중', tone: 'sky' }
+                : { emoji: '🌱', label: '이제 시작', tone: 'slate' };
+        const ringColor =
+          myReadiness.totalScore >= 80
+            ? '#10B981'
+            : myReadiness.totalScore >= 55
+              ? '#F59E0B'
+              : '#FC4C02';
+        return (
+          <section className="rounded-2xl border border-[#FC4C02]/35 bg-[var(--bg-card)] p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-sm sm:text-base font-extrabold text-[var(--text-primary)]">
+                    🏁 내 대회 준비도
+                  </h2>
+                  {onSelectMetricInfo && (
+                    <MetricInfoButton metricId="granFondoReadiness" onSelect={onSelectMetricInfo} />
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {event.title} · {cleanCourseName(selectedCourse.name)} 기준 현재 준비 상태예요
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onSwitchToDetailed}
+                className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--brand)] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>상세 준비도</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <EasyCircularGauge
+              pct={myReadiness.totalScore}
+              color={ringColor}
+              label={`${cleanCourseName(selectedCourse.name)} 준비 점수`}
+              valueText={`${myReadiness.totalScore}점 / 100점`}
+              goalText="100점"
+              centerText={`${myReadiness.totalScore}점`}
+              probabilityText={`${selectedCourse.distanceKm}km · ↑${selectedCourse.elevationM.toLocaleString()}m`}
+              status={readinessStatus}
+            />
+
+            <div className="rounded-xl bg-[var(--brand-soft)]/70 border border-[#FC4C02]/25 px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)]">
+              💡 {myReadiness.advice}
+            </div>
+          </section>
+        );
+      })()}
+
       {/* 1. Large D-Day Countdown Hero Card */}
       <section className="rounded-2xl border border-[#FC4C02]/35 bg-[var(--bg-card)] p-4 sm:p-5 shadow-xs space-y-4">
         <div className="flex items-start justify-between gap-3">
@@ -187,7 +252,8 @@ export function EasyGranFondoView({
                 <span className="inline-flex items-center gap-1 num font-semibold text-[var(--text-primary)]">
                   <Flag className="w-3.5 h-3.5 text-[#FC4C02]" />
                   <span>
-                    {selectedCourse.name} · {selectedCourse.distanceKm}km · ↑{selectedCourse.elevationM.toLocaleString()}m
+                    {cleanCourseName(selectedCourse.name)} · {selectedCourse.distanceKm}km · ↑
+                    {selectedCourse.elevationM.toLocaleString()}m
                   </span>
                 </span>
               )}
@@ -203,37 +269,6 @@ export function EasyGranFondoView({
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
-
-        {/* My 1-Line Readiness Summary (upcoming & attending) */}
-        {!isFinished && isAttending && myReadiness && (
-          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-subtle)]/70 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="flex items-start sm:items-center gap-2 min-w-0">
-              <Gauge className="w-4 h-4 text-[#FC4C02] shrink-0 mt-0.5 sm:mt-0" />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-extrabold text-[var(--text-primary)]">내 대회 준비도</span>
-                  <span
-                    className={`num px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap ${
-                      myReadiness.totalScore >= 80
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : myReadiness.totalScore >= 60
-                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                          : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                    }`}
-                  >
-                    {myReadiness.totalScore}점 / 100
-                  </span>
-                  {onSelectMetricInfo && (
-                    <MetricInfoButton metricId="granFondoReadiness" onSelect={onSelectMetricInfo} />
-                  )}
-                </div>
-                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                  {myReadiness.advice}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Completed Race Celebration Card */}
         {isFinished && (myResult || allResults.length > 0) && (
@@ -324,7 +359,7 @@ export function EasyGranFondoView({
                               : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
                           }`}
                         >
-                          {c.name} ({c.distanceKm}km)
+                          {cleanCourseName(c.name)} ({c.distanceKm}km)
                         </button>
                       );
                     })}

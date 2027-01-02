@@ -69,7 +69,7 @@ import {
   INITIAL_RIDERS_2025,
   INITIAL_RIDERS_2026,
 } from './data/mock2027Data';
-import { api, setAuthExpiredHandler } from './lib/api';
+import { api, setAuthExpiredHandler, type LoginLogEntry } from './lib/api';
 import {
   auth,
   db,
@@ -93,6 +93,8 @@ import { APP_VERSION } from './version';
 import type {
   ApprovalStatus,
   BiometricHistoryEntry,
+  CompareSubTab,
+  DailyActivityBucket,
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
@@ -510,6 +512,9 @@ export function App() {
   const [liveResults, setLiveResults] = useState<(GranFondoResult & { eventId: string })[]>([]);
   const [liveFeedback, setLiveFeedback] = useState<FeedbackItem[]>([]);
   const [pendingUsers, setPendingUsers] = useState<PendingApprovalUser[]>([]);
+  const [adminLoginLogs, setAdminLoginLogs] = useState<LoginLogEntry[]>([]);
+  const sessionLogIdRef = useRef<string>('');
+  const sessionStartMsRef = useRef<number>(Date.now());
 
   // Demo Preview State (shown before signing in)
   const [demoRole, setDemoRole] = useState<UserRole>('admin');
@@ -528,13 +533,25 @@ export function App() {
   const showInviteGate = Boolean(!IS_PREVIEW_HOST && fbUser && needsInvite && !previewMode);
   const isGateLocked = showLandingGate || showInviteGate;
 
-  // Priority: 1) Explicit saved preference (server synced or localStorage) -> 2) Existing live crew ('detailed') -> 3) Preview/New user ('easy')
+  // Priority: 1) Explicit saved preference (localStorage or user toggle) -> 2) Existing live crew ('detailed') -> 3) Preview/New user ('easy')
   const viewMode: ViewMode = explicitViewMode ?? (isLiveMode ? 'detailed' : 'easy');
+  const userLockedViewModeRef = useRef<ViewMode | null>(getStoredViewMode());
 
   const handleChangeViewMode = useCallback(
     (nextMode: ViewMode) => {
+      userLockedViewModeRef.current = nextMode;
       setExplicitViewMode(nextMode);
       setStoredViewMode(nextMode);
+      if (fbUser) {
+        setLiveUserDocs((prev) => {
+          const cur = prev[fbUser.uid];
+          if (!cur) return prev;
+          return {
+            ...prev,
+            [fbUser.uid]: { ...cur, preferredViewMode: nextMode },
+          };
+        });
+      }
       if (viewModeToastTimerRef.current) {
         window.clearTimeout(viewModeToastTimerRef.current);
       }
@@ -564,16 +581,6 @@ export function App() {
     setViewModeBannerDismissedState(false);
     setViewModeBannerDismissed(false);
   }, []);
-
-  // Keep cross-device preferredViewMode synced when Firestore liveUserDocs updates
-  useEffect(() => {
-    if (!fbUser || !isCrewApproved) return;
-    const remoteMode = liveUserDocs[fbUser.uid]?.preferredViewMode;
-    if (isValidViewMode(remoteMode)) {
-      setExplicitViewMode(remoteMode);
-      setStoredViewMode(remoteMode);
-    }
-  }, [fbUser, isCrewApproved, liveUserDocs]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -623,7 +630,24 @@ export function App() {
   }, [authBanner]);
 
   const runBootstrap = async () => {
-    const res = await api.bootstrap();
+    let existingSessionLogId = '';
+    try {
+      existingSessionLogId = sessionStorage.getItem('rcl.sessionLogId') || '';
+    } catch {
+      // ignore
+    }
+    const res = await api.bootstrap(existingSessionLogId || undefined);
+    if (res.sessionLogId) {
+      sessionLogIdRef.current = res.sessionLogId;
+      if (res.sessionLogId !== existingSessionLogId) {
+        sessionStartMsRef.current = Date.now();
+      }
+      try {
+        sessionStorage.setItem('rcl.sessionLogId', res.sessionLogId);
+      } catch {
+        // ignore
+      }
+    }
     setStravaConfigured(Boolean(res.stravaConfigured));
     setNeedsStravaReauth(Boolean(res.needsStravaReauth));
     setStravaReauthReason(res.stravaReauthReason || '');
@@ -634,17 +658,20 @@ export function App() {
     const role = res.user?.role === 'admin' ? 'admin' : 'member';
     setLiveRole(role);
 
-    // Sync ViewMode per Section 2.2 priority rules
+    // Sync ViewMode: never overwrite an explicit user setting stored on this device
     const serverMode = res.user?.preferredViewMode;
-    const localMode = getStoredViewMode();
-    if (isValidViewMode(serverMode)) {
-      setExplicitViewMode(serverMode);
-      setStoredViewMode(serverMode);
-    } else if (localMode) {
+    const localMode = userLockedViewModeRef.current ?? getStoredViewMode();
+    if (localMode) {
+      userLockedViewModeRef.current = localMode;
       setExplicitViewMode(localMode);
-      if (st === 'approved') {
+      setStoredViewMode(localMode);
+      if (st === 'approved' && serverMode !== localMode) {
         api.updateProfile({ preferredViewMode: localMode }).catch(() => {});
       }
+    } else if (isValidViewMode(serverMode)) {
+      userLockedViewModeRef.current = serverMode;
+      setExplicitViewMode(serverMode);
+      setStoredViewMode(serverMode);
     }
 
     if (res.bootstrappedAsAdmin) {
@@ -866,12 +893,42 @@ export function App() {
         .listPendingUsers()
         .then((res) => setPendingUsers(res.pending))
         .catch(() => {});
+      api
+        .listAdminLoginLogs()
+        .then((res) => setAdminLoginLogs(res.logs))
+        .catch(() => {});
     }
 
     return () => {
       unsubs.forEach((u) => u());
     };
   }, [fbUser, isCrewApproved, liveRole]);
+
+  // Periodically report session duration for live authenticated users
+  useEffect(() => {
+    if (!fbUser) return;
+    const sendPing = () => {
+      const sid = sessionLogIdRef.current;
+      if (!sid) return;
+      const elapsedSec = Math.max(0, Math.round((Date.now() - sessionStartMsRef.current) / 1000));
+      api.pingSession(sid, elapsedSec).catch(() => {});
+    };
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        sendPing();
+      }
+    }, 60 * 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') sendPing();
+    };
+    window.addEventListener('pagehide', sendPing);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', sendPing);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [fbUser]);
 
   const [tabReloadKey, setTabReloadKey] = useState(0);
   const lastAutoSyncTriggerRef = useRef<number>(0);
@@ -1066,9 +1123,11 @@ export function App() {
   }, [activeTab]);
 
   const [crewFilterPreset, setCrewFilterPreset] = useState<CrewFilterMode | null>(null);
+  const [compareSubTabPreset, setCompareSubTabPreset] = useState<CompareSubTab | null>(null);
 
   const handleChangeTab = useCallback((nextTab: TabId) => {
     setCrewFilterPreset(null);
+    setCompareSubTabPreset(null);
     setActiveTab(nextTab);
     setTabReloadKey((k) => k + 1);
     scrollToPageTop();
@@ -1813,6 +1872,85 @@ export function App() {
     setPendingUsers(res.pending);
   };
 
+  const handleRefreshLoginLogs = async () => {
+    if (!isLiveMode) return;
+    const res = await api.listAdminLoginLogs();
+    setAdminLoginLogs(res.logs);
+  };
+
+  const prevSeasonDailyForCurrentUser = useMemo<DailyActivityBucket[]>(() => {
+    if (seasonYear <= 2025) return [];
+    const prevYear = (seasonYear - 1) as SeasonYear;
+    if (isLiveMode && fbUser) {
+      const s = liveSummaryDocs[`${prevYear}_${fbUser.uid}`] as
+        | { daily?: DailyActivityBucket[] }
+        | undefined;
+      return Array.isArray(s?.daily) ? s.daily : [];
+    }
+    const prevSampleList = prevYear === 2026 ? INITIAL_RIDERS_2026 : INITIAL_RIDERS_2025;
+    return prevSampleList.find((r) => r.uid === currentUser.uid)?.daily ?? [];
+  }, [currentUser.uid, fbUser, isLiveMode, liveSummaryDocs, seasonYear]);
+
+  const effectiveLoginLogs = useMemo<LoginLogEntry[]>(() => {
+    if (isLiveMode) return adminLoginLogs;
+    // Sample 7-week login logs in Preview mode when role === 'admin'
+    const now = Date.now();
+    return [
+      {
+        id: 'preview-log-1',
+        uid: CURRENT_USER_UID,
+        displayName: currentUser.name,
+        role: 'admin',
+        loginAt: new Date(now - 2 * 3600 * 1000).toISOString(),
+        lastSeenAt: new Date(now - 10 * 60 * 1000).toISOString(),
+        durationSec: 495,
+        stravaConnected: true,
+        crewCount: effectiveSelectedCrewUids.length,
+        deviceType: 'mobile',
+        viewMode: 'easy',
+      },
+      {
+        id: 'preview-log-2',
+        uid: 'rider-seoyeon',
+        displayName: '박서연',
+        role: 'member',
+        loginAt: new Date(now - 18 * 3600 * 1000).toISOString(),
+        lastSeenAt: new Date(now - 17 * 3600 * 1000).toISOString(),
+        durationSec: 320,
+        stravaConnected: true,
+        crewCount: 3,
+        deviceType: 'mobile',
+        viewMode: 'easy',
+      },
+      {
+        id: 'preview-log-3',
+        uid: 'rider-junho',
+        displayName: '이준호',
+        role: 'member',
+        loginAt: new Date(now - 5 * 24 * 3600 * 1000).toISOString(),
+        lastSeenAt: new Date(now - 5 * 24 * 3600 * 1000 + 180000).toISOString(),
+        durationSec: 185,
+        stravaConnected: true,
+        crewCount: 3,
+        deviceType: 'desktop',
+        viewMode: 'detailed',
+      },
+      {
+        id: 'preview-log-4',
+        uid: 'rider-jiwoo',
+        displayName: '한지우',
+        role: 'member',
+        loginAt: new Date(now - 21 * 24 * 3600 * 1000).toISOString(),
+        lastSeenAt: new Date(now - 21 * 24 * 3600 * 1000 + 95000).toISOString(),
+        durationSec: 95,
+        stravaConnected: false,
+        crewCount: 2,
+        deviceType: 'mobile',
+        viewMode: 'easy',
+      },
+    ];
+  }, [adminLoginLogs, currentUser.name, effectiveSelectedCrewUids.length, isLiveMode]);
+
   const handleApproveUser = async (uid: string) => {
     if (!(await ensureSignedInForWrite())) return;
     await api.approveUser(uid);
@@ -2420,7 +2558,11 @@ export function App() {
                 riders={visibleCrewRiders}
                 currentUserUid={currentUser.uid}
                 seasonYear={seasonYear}
-                onSwitchToDetailed={() => handleChangeViewMode('detailed')}
+                prevSeasonDaily={prevSeasonDailyForCurrentUser}
+                onSwitchToDetailed={(subTab) => {
+                  setCompareSubTabPreset(subTab ?? null);
+                  handleChangeViewMode('detailed');
+                }}
                 onSelectMetricInfo={setActiveMetricInfoId}
               />
             ) : (
@@ -2432,6 +2574,8 @@ export function App() {
                   seasonYear={seasonYear}
                   theme={theme}
                   onSelectMetricInfo={setActiveMetricInfoId}
+                  initialSubTab={compareSubTabPreset ?? undefined}
+                  onConsumeInitialSubTab={() => setCompareSubTabPreset(null)}
                 />
               </Suspense>
             ))}
@@ -2522,6 +2666,8 @@ export function App() {
               onApproveUser={handleApproveUser}
               onRejectUser={handleRejectUser}
               onRefreshPendingUsers={handleRefreshPendingUsers}
+              loginLogs={effectiveLoginLogs}
+              onRefreshLoginLogs={handleRefreshLoginLogs}
               crewMembers={effectiveRiders}
               registeredMeCount={myRegisteredMeCount}
               onOpenRegisteredMeCrew={handleOpenRegisteredMeCrew}
